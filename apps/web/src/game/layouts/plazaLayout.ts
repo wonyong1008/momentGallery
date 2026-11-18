@@ -1,0 +1,146 @@
+// 메인 광장: 원형 광장 둘레에 12개 자리가 30° 간격으로 있다.
+// 짝수 자리 = 주제별 전시 거리 입구(게이트), 홀수 자리 = 그 주제의 대표 전시관 건물.
+import { CATEGORIES } from '../../data/categories';
+import { listGalleriesByCategory } from '../../data/galleries';
+import type { Category, Gallery } from '../../data/types';
+import type { Collider } from '../collision';
+import { BUILDING, link, type SceneLayout, type Spawn, type Waypoint } from './common';
+
+export const PLAZA_RADIUS = 30;
+export const FOUNTAIN_RADIUS = 3.6;
+const GATE_RADIUS = 26.5;
+const BUILDING_FRONT_RADIUS = 24;
+const SLOT_COUNT = 12;
+
+export interface PlazaGate {
+  category: Category;
+  x: number;
+  z: number;
+  rotY: number;
+  /** 거리에서 돌아왔을 때 서는 자리 */
+  spawn: Spawn;
+}
+
+export interface PlazaBuilding {
+  gallery: Gallery;
+  x: number;
+  z: number;
+  rotY: number;
+  door: { x: number; z: number };
+  /** 전시관에서 나왔을 때 서는 자리 */
+  spawn: Spawn;
+}
+
+export interface PlazaProp {
+  x: number;
+  z: number;
+  rotY: number;
+}
+
+const slotAngle = (i: number) => (i * Math.PI * 2) / SLOT_COUNT;
+const polar = (angle: number, r: number) => ({ x: Math.sin(angle) * r, z: Math.cos(angle) * r });
+/** 광장 중심을 바라보는 방향 */
+const facingCenter = (angle: number) => angle + Math.PI;
+
+export interface PlazaLayout extends SceneLayout {
+  gates: PlazaGate[];
+  buildings: PlazaBuilding[];
+  lamps: PlazaProp[];
+  benches: PlazaProp[];
+  /** 시작 지점 옆의 안내 표지판 */
+  infoSign: PlazaProp;
+}
+
+function build(): PlazaLayout {
+  const gates: PlazaGate[] = [];
+  const buildings: PlazaBuilding[] = [];
+  const colliders: Collider[] = [{ type: 'circle', x: 0, z: 0, r: FOUNTAIN_RADIUS }];
+
+  CATEGORIES.forEach((category, k) => {
+    const ga = slotAngle(k * 2);
+    const gp = polar(ga, GATE_RADIUS);
+    const gs = polar(ga, GATE_RADIUS - 5);
+    gates.push({ category, ...gp, rotY: facingCenter(ga), spawn: { ...gs, yaw: facingCenter(ga) } });
+    // 게이트 기둥 두 개
+    for (const side of [-1, 1]) {
+      colliders.push({
+        type: 'circle',
+        x: gp.x + Math.cos(ga) * side * 3.2,
+        z: gp.z - Math.sin(ga) * side * 3.2,
+        r: 0.55,
+      });
+    }
+
+    const gallery = listGalleriesByCategory(category.id)[0];
+    if (!gallery) return;
+    const ba = slotAngle(k * 2 + 1);
+    const center = polar(ba, BUILDING_FRONT_RADIUS + BUILDING.depth / 2);
+    const door = polar(ba, BUILDING_FRONT_RADIUS);
+    const stand = polar(ba, BUILDING_FRONT_RADIUS - 2.2);
+    buildings.push({
+      gallery,
+      ...center,
+      rotY: facingCenter(ba),
+      door,
+      spawn: { ...stand, yaw: facingCenter(ba) },
+    });
+    colliders.push({
+      type: 'box',
+      ...center,
+      hw: BUILDING.width / 2,
+      hd: BUILDING.depth / 2,
+      rot: facingCenter(ba),
+    });
+  });
+
+  // 가로등과 벤치: 자리 사이(15° 어긋난 각도)에 번갈아 둔다.
+  const lamps: PlazaProp[] = [];
+  const benches: PlazaProp[] = [];
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const a = slotAngle(i) + Math.PI / SLOT_COUNT;
+    const p = polar(a, 12.5);
+    if (i % 2 === 0) {
+      lamps.push({ ...p, rotY: a });
+      // 가로등 둘레의 화단까지 포함한 크기
+      colliders.push({ type: 'circle', ...p, r: 1.05, low: true });
+    } else {
+      benches.push({ ...p, rotY: facingCenter(a) });
+      colliders.push({ type: 'box', ...p, hw: 1.1, hd: 0.45, rot: facingCenter(a), low: true });
+    }
+  }
+
+  // 분수와 안쪽 산책로 사이: 시작 지점에서 정면 왼쪽에 보인다.
+  const infoSign: PlazaProp = { x: -2.7, z: 5.0, rotY: 0.3 };
+  colliders.push({ type: 'circle', x: infoSign.x, z: infoSign.z, r: 0.6, low: true });
+
+  // NPC 이동 그래프: 안쪽 링(분수 주변) / 중간 링 / 바깥 지점(건물·게이트 앞)
+  const waypoints: Waypoint[] = [];
+  for (const r of [8, 17, 21.3]) {
+    for (let i = 0; i < SLOT_COUNT; i++) waypoints.push({ ...polar(slotAngle(i), r), links: [] });
+  }
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const next = (i + 1) % SLOT_COUNT;
+    link(waypoints, i, next);
+    link(waypoints, SLOT_COUNT + i, SLOT_COUNT + next);
+    link(waypoints, i, SLOT_COUNT + i);
+    link(waypoints, SLOT_COUNT + i, SLOT_COUNT * 2 + i);
+  }
+  // 건물 앞 지점은 건물을 바라보며 머무는 자리
+  buildings.forEach((b, k) => {
+    waypoints[SLOT_COUNT * 2 + k * 2 + 1].look = { x: b.x, z: b.z };
+  });
+
+  return {
+    bounds: { type: 'circle', r: PLAZA_RADIUS },
+    colliders,
+    waypoints,
+    defaultSpawn: { x: 0, z: 13, yaw: Math.PI },
+    gates,
+    buildings,
+    lamps,
+    benches,
+    infoSign,
+  };
+}
+
+export const plazaLayout = build();

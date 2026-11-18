@@ -1,0 +1,121 @@
+// 키보드·마우스·터치 입력을 input 전역 상태에 연결한다.
+import { useEffect, type RefObject } from 'react';
+import { useGame } from '../store';
+import { input, rotateCamera, zoomCamera } from './input';
+
+const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+}
+
+/** 확대 보기에서 이전/다음 작품으로 넘긴다. */
+export function stepLightbox(direction: 1 | -1): void {
+  const { lightbox, openLightbox } = useGame.getState();
+  if (!lightbox) return;
+  const list = lightbox.gallery.artworks;
+  const i = list.findIndex((a) => a.id === lightbox.artwork.id);
+  openLightbox(lightbox.gallery, list[(i + direction + list.length) % list.length]);
+}
+
+export function useKeyboard(): void {
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const game = useGame.getState();
+
+      if (e.code === 'Escape') {
+        if (game.lightbox) game.closeLightbox();
+        else if (game.panel) game.setPanel(null);
+        return;
+      }
+      if (game.lightbox && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+        stepLightbox(e.code === 'ArrowRight' ? 1 : -1);
+        e.preventDefault();
+        return;
+      }
+      // 상호작용: E 는 언제나, Enter/Space 는 버튼에 포커스가 없을 때만
+      const onButton = e.target instanceof HTMLElement && e.target.closest('button, a');
+      if (e.code === 'KeyE' || (!onButton && (e.code === 'Enter' || e.code === 'Space'))) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (game.lightbox) game.closeLightbox();
+        else if (!game.panel) game.prompt?.action();
+        return;
+      }
+      if (MOVE_KEYS.has(e.code)) {
+        input.keys.add(e.code);
+        if (e.code.startsWith('Arrow')) e.preventDefault();
+      }
+    };
+    const onUp = (e: KeyboardEvent) => input.keys.delete(e.code);
+    const clear = () => input.keys.clear();
+
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', clear);
+    // 확대 보기나 패널이 열려 있으면 캐릭터가 움직이지 않게 한다.
+    const unsubscribe = useGame.subscribe((s) => {
+      input.locked = Boolean(s.lightbox || s.panel);
+    });
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', clear);
+      unsubscribe();
+      clear();
+    };
+  }, []);
+}
+
+/** 3D 화면을 드래그(마우스·터치)해서 시점을 돌리고, 휠로 거리를 조절한다. */
+export function useLookControls(ref: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let pointerId: number | null = null;
+    let lastX = 0;
+    let lastY = 0;
+
+    const onDown = (e: PointerEvent) => {
+      if (pointerId !== null) return;
+      pointerId = e.pointerId;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      // 살짝 누른 것(클릭)은 드래그로 보지 않는다.
+      if (Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY) > 0) input.dragging = true;
+      rotateCamera(e.clientX - lastX, e.clientY - lastY);
+      lastX = e.clientX;
+      lastY = e.clientY;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      pointerId = null;
+      input.dragging = false;
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomCamera(e.deltaY * 0.008);
+    };
+    const onContext = (e: Event) => e.preventDefault();
+
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('contextmenu', onContext);
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      input.dragging = false;
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('contextmenu', onContext);
+    };
+  }, [ref]);
+}
