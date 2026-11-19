@@ -1,98 +1,200 @@
 # 아키텍처
 
-최종 수정: 2026-11-18
+최종 수정: 2026-11-19
 
-## 1. 전체 그림
+## 1. 전체 그림 (로컬 개발 환경)
 
 ```
-브라우저 (모든 3D 렌더링 · NPC 시뮬레이션)
- ├─ 정적 파일: SPA 번들, 운영자 작품 SVG        ← 정적 호스팅 (S3 + CloudFront)
- ├─ REST API: 전시관·작품·인증·업로드 URL       ← API Gateway(HTTP) + Lambda + DynamoDB   [Phase 4, 미구현]
- ├─ 이미지: 사용자 업로드                        ← S3 (사전 서명 URL)                      [Phase 4, 미구현]
- └─ 실시간: Room 단위 위치·행동 중계             ← WebSocket Room 서버                     [Phase 5, 미구현]
+브라우저 ─ 모든 3D 렌더링 · NPC 시뮬레이션 · 캐릭터 조작
+   │  http://localhost:5173
+   ▼
+웹 개발 서버 (Vite)            apps/web
+   │  정적 파일: 앱, 운영자 작품 SVG, CC0 텍스처
+   │  /api/*  → 프록시
+   ▼
+API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
+   ├─ PostgreSQL 17            Docker        127.0.0.1:5432   사용자·세션·전시관·작품·배치
+   ├─ 로컬 파일 저장소          apps/api/storage/uploads       올린 사진 (WebP)
+   └─ Mailpit                  Docker        127.0.0.1:1025 / 8025   비밀번호 재설정 메일
 ```
 
-현재 저장소에는 **브라우저 쪽(`apps/web`)만** 있습니다. 서버 구성은 계획이며 [AWS_COST.md](AWS_COST.md)에 후보와 비용을 정리했습니다.
+서버는 3D 를 그리지 않습니다. 실시간 멀티플레이어 서버는 아직 없습니다. 배포(AWS 등)는 보류 중입니다 (D-024).
 
 ## 2. 기술 스택 (설치된 버전)
 
-React 19.3 · TypeScript 7.0 · Vite 8.3 · three.js 0.187 · @react-three/fiber 9.8 · @react-three/drei 10.7 · zustand 5.1 · react-router-dom 7.18 · Vitest 5.1. npm workspaces (`apps/*`).
+| 영역 | 구성 |
+| --- | --- |
+| 웹 | React 19.3 · TypeScript 7.0 · Vite 8.3 · three.js 0.187 · @react-three/fiber 9.8 · @react-three/drei 10.7 · zustand 5.1 · react-router-dom 7.18 |
+| API | Hono 4.13 · @hono/node-server 2.1 · Zod 4.6 · Drizzle ORM 0.45 (drizzle-kit 0.31) · pg 8.23 · @node-rs/argon2 2.2 · sharp 0.35 · nodemailer 10.6 · tsx 4.23 |
+| 공통 | npm workspaces (`apps/*`, `packages/*`) · Vitest 5.1 · PostgreSQL 17 (Docker Compose) |
 
-## 3. 프론트엔드 구조
+## 3. 공용 패키지 (`packages/shared`)
+
+주제 목록, 내부 테마·외관 목록, 외벽 색, 캐릭터 팔레트, 각종 제한(`LIMITS`), API 응답 타입(DTO)을 한 곳에 둡니다. 빌드 없이 TypeScript 소스를 웹(Vite)과 API(tsx)가 직접 가져다 씁니다. 서버의 입력 검증과 화면의 선택지가 같은 목록을 쓰므로 어긋날 수 없습니다.
+
+## 4. 백엔드 (`apps/api`)
 
 ```
 src/
-  main.tsx, App.tsx      진입점. 경로 → 장면 결정, Canvas, HUD
-  store.ts               UI 상태(zustand): 상호작용 안내, 확대 보기, 패널, 화면 전환, 옷 색
-  data/                  types, categories, galleries(시드 접근), seed/galleries.json
-  game/                  ── three.js·React 없이 동작하는 로직 ──
-    collision.ts         원·회전 사각형 충돌, 경계, 카메라 가림 판정
-    input.ts             키·조이스틱·카메라 각도·클릭 이동 목적지 (전역 객체)
-    controls.ts          키보드/포인터 이벤트 → input
-    nav.ts               장면 전환(goTo), 시작 위치, 전시관 복귀 지점
-    galleryExit.ts       전시관 나가기 규칙
-    quality.ts           기기별 품질(그림자·반사·DPR)
-    playerState.ts       현재 플레이어 위치
-    layouts/             plaza / street / gallery 의 좌표·충돌체·NPC 경로·시작 위치
-    npc/npcSim.ts        NPC 유한 상태 머신
-  three/                 Player, CharacterCrowd, NpcCrowd, GalleryBuilding, Gate, Scenery,
-                         Instanced, TextPlane/textTexture, proceduralTextures, useImageTexture
-  scenes/                PlazaScene, StreetScene, GalleryScene
-  ui/                    Hud, Panels, Lightbox, Joystick
+  server.ts        기동 (저장소·메일러를 만들어 app 에 주입)
+  app.ts           Hono 앱 조립: 보안 헤더, Origin 검사, 본문 크기 제한, 세션 로딩, 라우트, 오류 변환
+  env.ts           환경 변수 검증 (zod). 값이 없으면 docker-compose 기본값으로 동작
+  session.ts       세션 쿠키 발급·확인·연장·삭제
+  validation.ts    공용 zod 스키마 (packages/shared 의 목록 사용)
+  galleryData.ts   GalleryDto 조립, 열람·소유 검사
+  routes/          auth · me · galleries · artworks · files
+  lib/             crypto(Argon2id, 토큰) · images(sharp) · storage · mailer · rateLimit · slots · errors
+  db/              schema(Drizzle) · client(연결 풀) · migrate · seed
+drizzle/           마이그레이션 SQL (커밋 대상)
+test/              통합 테스트 — 실제 PostgreSQL(`gallery_town_test`) 사용
 ```
 
-### 3.1 장면과 라우팅
+계층을 더 두지 않았습니다. 추상화는 두 개뿐입니다.
 
-- 경로가 곧 장면(Room)입니다: `/` 광장, `/street/{category}` 거리, `/gallery/{id}` 전시관.
-- `<Canvas>` 는 하나만 두고 그 안의 장면 컴포넌트를 경로를 key 로 교체합니다. 장면이 바뀌면 이전 장면의 지오메트리·재질·텍스처가 해제됩니다. 전시관 작품 텍스처는 그 전시관에 들어갈 때만 로드됩니다.
-- 캔버스 안에서는 라우터 훅을 쓰지 않고 `game/nav.ts` 를 통해 이동합니다(`App` 이 `navigate` 를 등록). 이동 시 화면을 잠깐 어둡게 하고, 목적지 경로에 맞는 시작 위치(`spawnFor`)를 넘깁니다.
-- 전시관에 걸어서 들어오면 들어온 건물 앞을 기억했다가 그 자리로, 공유 링크로 들어왔으면 그 전시관이 있는 주제 거리의 건물 앞으로 나갑니다.
+- `Storage { put, get, delete }` — 지금은 로컬 디스크. 객체 저장소(S3 등)로 바꿀 때 이 구현만 교체.
+- `Mailer { send }` — `SMTP_HOST` 가 있으면 SMTP(Mailpit), 없으면 콘솔 출력.
 
-### 3.2 좌표와 레이아웃
+DB 는 어디에 배포하든 PostgreSQL 을 유지합니다.
 
-- Y 가 위, 바닥은 XZ 평면. `yaw = 0` → +Z, `yaw = π/2` → +X. 건물·액자의 정면은 로컬 +Z.
-- 장면의 모든 수치(건물 위치, 문, 충돌체, 경계, NPC 지점, 시작 위치)는 `game/layouts/*` 가 만들고, 장면 컴포넌트는 그 값을 그리기만 합니다. 덕분에 "NPC 경로가 장애물을 지나지 않는가" 같은 것을 단위 테스트로 검증합니다.
-- 광장: 반지름 30 의 원. 둘레 12자리(30° 간격) 중 짝수 자리는 거리 입구, 홀수 자리는 그 주제의 대표 전시관.
-- 거리: +Z 로 뻗은 직선(폭 14, 길이 57). 양옆 3개씩 6개 부지에 해당 주제 전시관을 앞에서부터 채우고, 남는 부지는 "입주 준비 중".
-- 전시관: 14×20×5 방. 액자 슬롯 10곳(안쪽 벽 2, 양옆 벽 3+3, 문 옆 2). 작품의 `slot` 값이 자리.
+### 4.1 데이터 모델
 
-### 3.3 이동·충돌·카메라
+```
+users ─┬─< auth_identities        로그인 수단 (provider, provider_user_id, password_hash)
+       ├─< sessions               id = 세션 토큰의 SHA-256
+       ├─< password_reset_tokens  token_hash, expires_at, used_at
+       └─< galleries >── categories
+              ├─< artworks        image_path, sort_order
+              └── gallery_layouts layout_data (JSONB)
+```
 
-- 물리 엔진 없이 캐릭터(원)와 장애물(원/회전 사각형)을 밀어내는 2D 충돌만 씁니다.
-- 이동은 카메라 기준. 걷는 동안 카메라가 캐릭터 방향으로 서서히 따라 돌고(뒤로 걸을 때 제외), 드래그 중에는 수동 시점입니다.
-- 카메라는 캐릭터에서 원하는 위치까지 14단계로 나아가다 막히기 직전까지만 물러납니다. 실내는 방 경계와 천장도 막고, 야외는 건물만 막습니다. 카메라가 캐릭터에 1.7m 안으로 붙으면 캐릭터를 숨깁니다.
-- 상호작용: 장면이 `Interactable[]`(위치·반경·문구·동작)을 주면 플레이어가 6프레임마다 가장 가까운 것을 스토어에 올리고, E 키나 안내 버튼이 그 동작을 실행합니다.
+| 테이블 | 주요 열 | 제약·인덱스 |
+| --- | --- | --- |
+| `users` | id(uuid), email, nickname, avatar(JSONB), role, email_verified_at | role ∈ user·operator·admin. **email 은 유일하지 않음** |
+| `auth_identities` | user_id, provider, provider_user_id, password_hash | UNIQUE(provider, provider_user_id), 인덱스(user_id) |
+| `sessions` | id(토큰 해시), user_id, expires_at, last_seen_at, user_agent | 인덱스(user_id) |
+| `password_reset_tokens` | token_hash, user_id, expires_at, used_at | — |
+| `categories` | id, slug, name, sort_order | UNIQUE(slug) |
+| `galleries` | id(text), owner_id, title, description, category_id, theme, exterior, exterior_color, visibility | visibility ∈ public·private. 인덱스(category_id, visibility), (owner_id) |
+| `artworks` | id(text), gallery_id, title, description, image_path, sort_order | 인덱스(gallery_id, sort_order), (image_path) |
+| `gallery_layouts` | gallery_id(PK), layout_data(JSONB), updated_at | — |
 
-### 3.4 NPC
+외래 키는 모두 `ON DELETE CASCADE` 입니다 (사용자를 지우면 전시관·작품·세션이 함께 지워짐).
 
-- `NpcSim` 은 지점 그래프 위에서 IDLE → WALK → LOOK_AT_ART → IDLE 을 도는 순수 클래스입니다. 시드 난수라 재현 가능합니다.
-- 렌더링(`NpcCrowd` → `CharacterCrowd`)과 분리되어 있어, 나중에 행동 모델을 바꾸거나(대화형 도슨트) 서버 시뮬레이션으로 옮길 수 있습니다.
-- NPC 는 서로·플레이어와 충돌하지 않습니다(알려진 제한).
+설계 메모:
 
-### 3.5 렌더링과 성능
+- **사용자와 로그인 수단 분리** (D-027): 이메일 가입은 `provider='email'`, `provider_user_id=정규화한 이메일`. 나중에 Google·Kakao·Naver 를 같은 테이블에 추가합니다. 이메일이 같아도 계정을 자동으로 합치지 않습니다.
+- **전시관 수 제한** (D-028): DB 제약이 아니라 트랜잭션 안에서 사용자 행을 잠그고 개수를 셉니다. `LIMITS.galleriesPerUser` 만 올리면 여러 개를 허용할 수 있습니다.
+- **배치 데이터** (D-029): `layout_data = { version: 1, slots: { 작품ID: 자리 }, frameStyle? }`. 응답의 `artworks[].slot` 은 여기서 풀어 줍니다.
+- **image_path**: `/` 로 시작하면 웹의 정적 파일(운영자 시드), 아니면 저장소 키.
+- theme·exterior 는 CHECK 제약 없이 API 경계에서 검증합니다 (테마 추가에 마이그레이션이 필요 없도록).
+
+### 4.2 인증과 보안
+
+| 항목 | 구현 |
+| --- | --- |
+| 비밀번호 | Argon2id 해시만 저장. 8~128자 |
+| 세션 | 무작위 32바이트 토큰을 쿠키로, DB 에는 SHA-256 만. HttpOnly · SameSite=Lax · 30일 · 절반 이하로 남으면 연장. 운영 환경에서는 Secure |
+| CSRF | SameSite=Lax + 상태 변경 요청의 Origin 허용 목록 검사. CORS 미사용 |
+| 계정 유무 노출 방지 | 로그인 실패는 한 가지 응답, 없는 계정에도 해시 검증 시간을 씀. 재설정 요청은 항상 204 |
+| 재설정 토큰 | 해시 저장, 30분, 1회용, 새 요청 시 이전 것 무효. 성공하면 모든 세션 삭제 |
+| 비밀번호 변경 | 다른 세션 모두 삭제 |
+| 요청 제한 | 가입·로그인·재설정: IP 당 분당 10회, IP+이메일 당 5회 (프로세스 메모리) |
+| 권한 | 쓰기는 로그인 필요(401). 남의 것: 비공개 404, 공개 403. 운영자 전시관은 수정 불가 |
+| 업로드 | 8MB 제한, 실제 디코딩으로 형식 확인, WebP 재인코딩(메타데이터 제거), 무작위 키, 전시관당 10장 |
+| 비공개 이미지 | `/api/files/*` 가 전시관 공개 여부와 주인을 확인 |
+| 입력 검증 | 모든 본문을 zod 로 검증. ID 는 허용 문자만 통과 |
+| DB 연결 | 연결이 끊겨도 프로세스가 죽지 않고 다음 요청에서 다시 연결 |
+
+배포 전에 손봐야 할 것은 [TODO.md](TODO.md) "배포 전 보안" 에 있습니다 (프록시 뒤 IP 판별, 요청 제한 저장소 공유, 이메일 인증 등).
+
+### 4.3 시드
+
+`npm run db:seed` 는 주제 6개, 운영자 계정(로그인 수단이 없어 로그인 불가), 운영자 전시관 12곳과 작품 72점을 upsert 합니다. 원본은 `apps/web/src/data/seed/galleries.json` 하나이며 웹의 번들 시드와 같은 파일입니다. 여러 번 실행해도 중복되지 않고 사용자 데이터는 건드리지 않습니다.
+
+## 5. 프론트엔드 (`apps/web`)
+
+```
+src/
+  main.tsx, App.tsx    진입점. 경로 → 장면, Canvas, HUD, 시작 시 세션·전시관 로딩
+  store.ts             UI·설정 상태(zustand): 안내, 확대 보기, 패널, 캐릭터 외형, 품질, dataVersion
+  api/                 client(fetch 래퍼) · auth(로그인 상태)
+  data/                types · categories · galleries(전시관 캐시) · seed/galleries.json
+  game/                collision · input · controls · nav · galleryExit · quality · playerState · rng
+    layouts/           plaza / street / gallery 의 좌표·충돌체·NPC 경로
+    npc/npcSim.ts      NPC 유한 상태 머신
+  three/               Player · CharacterCrowd · NpcCrowd · GalleryBuilding · Gate · Scenery · Instanced
+                       TextPlane · textTexture · proceduralTextures · useSurface · useImageTexture
+  scenes/              PlazaScene · StreetScene · GalleryScene · galleryThemes
+  ui/                  Hud · Panels · AccountPanel · Lightbox · Joystick
+```
+
+### 5.1 데이터 흐름
+
+- 시작할 때 `data/galleries.ts` 는 번들된 운영자 시드로 채워져 있고, 곧바로 `GET /api/galleries` 결과로 교체됩니다. API 가 없으면 시드로 계속 동작합니다 (D-033).
+- 목록에 없는 전시관 주소(방금 만든 것, 내 비공개 전시관)는 `GET /api/galleries/:id` 로 따로 받습니다. 없으면 "찾을 수 없음".
+- 전시관을 만들거나 고치면 캐시에 반영하고 `dataVersion` 을 올립니다. 거리의 부지, 건물 간판, 전시관 내부가 이 값을 보고 다시 그려집니다.
+- 로그인 상태는 `api/auth.ts`. 세션 쿠키는 HttpOnly 라 자바스크립트는 사용자 정보만 가집니다.
+- 캐릭터 외형: 비회원은 localStorage, 로그인하면 계정의 외형을 받아 적용하고, 바꿀 때마다 `PATCH /api/me` 로 저장합니다. 가입할 때는 지금 외형을 함께 보냅니다 (D-035).
+
+### 5.2 장면과 라우팅
+
+경로가 곧 장면입니다: `/` 광장, `/street/{category}` 거리, `/gallery/{id}` 전시관. `<Canvas>` 는 하나이고 장면 컴포넌트를 경로를 key 로 교체해 이전 장면의 리소스를 해제합니다. 캔버스 안에서는 `game/nav.ts` 로 이동합니다.
+
+### 5.3 좌표와 레이아웃
+
+Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layouts/*` 가 만들고 단위 테스트로 검증합니다.
+
+- 광장: 반지름 30. 둘레 12자리 중 짝수는 거리 입구, 홀수는 주제 대표 전시관. 그 사이에 돌 화단 12개.
+- 거리: 폭 14, 길이 57. 부지 6개에 그 주제의 공개 전시관을 운영자 것부터 채웁니다. 사용자 전시관이 생기면 빈 부지에 건물이 섭니다.
+- 전시관: 14×20×5 방, 액자 슬롯 10곳. 테마가 달라도 구조는 같습니다.
+
+### 5.4 이동·충돌·카메라
+
+물리 엔진 없이 2D 원/회전 사각형 충돌. 이동은 카메라 기준이고 걷는 동안 카메라가 캐릭터 방향으로 따라 돕니다(뒤로 걸을 때 제외). 카메라는 벽·건물에 가리면 당겨 오고, 세로로 긴 화면에서는 시야각을 넓힙니다.
+
+### 5.5 캐릭터
+
+플레이어와 NPC 모두 `CharacterCrowd` 가 그립니다. 몸통·머리·머리카락·다리·발·팔·손·눈을 각각 InstancedMesh 로 두어 인원과 무관하게 드로우콜이 같습니다. 외형 색(머리카락·상의·바지·신발)은 인스턴스 색으로만 바꾸므로 모델을 다시 만들지 않고 다른 캐릭터에 영향도 없습니다 (D-036). 서 있을 때 숨 쉬는 움직임, 걸을 때 몸 기울임과 팔다리 흔들림이 있습니다.
+
+### 5.6 그래픽
+
+| 공간 | 방향 |
+| --- | --- |
+| 야외 | 면이 살아 있는 플랫 셰이딩 로우폴리. 그라데이션 하늘, 각진 설산과 구름, 벚나무와 초록 나무, 돌 화단, 줄눈이 보이는 돌바닥, 파스텔 벽과 주제색 지붕, 목재 기둥 |
+| 실내 | 사진 기반 재질(CC0)과 조명 연출. 천장보, 벽 기둥, 빛나는 목재 패널, 매달린 스포트라이트와 펜던트 조명, 벽·바닥의 빛, 반사 바닥 |
+
+내부 테마 6종은 `scenes/galleryThemes.ts` 의 설정값입니다: 화이트 갤러리, 우드 살롱, 다크 로프트, 콘크리트 모던, 세이지 살롱, 브릭 스튜디오.
+
+### 5.7 품질 단계와 성능
+
+| | 낮음 | 보통 | 높음 |
+| --- | --- | --- | --- |
+| 해상도 배율 상한 | 1.25 | 1.5 | 2 |
+| 안티앨리어싱 | 끔 | 켬 | 켬 |
+| 그림자 맵 | 없음 (발밑 둥근 그림자) | 1024 | 2048 |
+| 전시관 바닥 반사 | 끔 | 끔 | 켬 |
+| 사진 재질 텍스처 | 끔 (코드로 그린 무늬) | 켬 | 켬 |
+| 실내 점광원 | 없음 | 3개 | 3개 |
+| 건물 세부 표시 거리 | 30m | 40m | 48m |
+| 캐릭터 애니메이션·이름표 거리 | 18m | 26m | 30m |
+| 배경 나무 | 55% | 80% | 100% |
+
+기본값은 터치 기기 낮음, 코어 4개 이하이거나 메모리 4GB 이하인 PC 는 보통, 그 외 높음이며 설정에서 바꿀 수 있습니다. 프레임이 계속 떨어지면 해상도 배율을 1로 낮춥니다. 특정 프레임을 보장하지는 않습니다.
 
 | 기법 | 구현 |
 | --- | --- |
-| InstancedMesh | 캐릭터 전원(부위별 9개 메시), 나무·가로등·벤치·꽃·화단 |
-| 리소스 재사용 | 절차적 무늬 텍스처는 (종류, 반복) 조합당 1개를 전 장면에서 공유 |
-| 텍스처 최적화 | 작품 텍스처는 긴 변 1024px 로 축소, 간판은 캔버스 텍스처 |
-| 거리 기반 상세도 | 건물은 44m 안에서만 문·창·간판·대표 이미지를 그림. NPC 는 28m 밖에서 팔다리 애니메이션·이름표 생략 |
-| 지연 로딩 | 전시관 내부와 작품은 입장할 때 로드 |
-| 모바일 | DPR 최대 1.5, 그림자 맵·바닥 반사·안티앨리어싱 끔, 프레임 저하 시 DPR 1 |
-| 해제 | 장면 교체 시 R3F 가 자동 dispose, 직접 만든 텍스처·지오메트리는 effect 정리에서 dispose |
+| InstancedMesh | 캐릭터 전원, 나무·가로등·벤치·꽃·화단, 구름, 실내의 보·기둥·패널·몰딩·조명 기구·빛 웅덩이 |
+| 병합 | 설산과 언덕 전체를 지오메트리 하나로 |
+| 리소스 재사용 | 무늬·사진 텍스처를 (종류, 반복)별로 한 번만 만들어 전 장면에서 공유 |
+| 텍스처 크기 제한 | 작품 1024px, 건물 외벽의 대표 이미지 512px, 사진 재질 1024px |
+| 거리 기반 상세도 | 건물 세부, 캐릭터 애니메이션·이름표 |
+| 지연 로딩 | 전시관 내부·작품·사진 재질은 입장할 때 로드 |
+| 그림자 제한 | 그림자를 만드는 조명은 장면당 1개 |
+| 해제 | 장면 교체 시 dispose |
 
-조명: 반구광 + 그림자를 드리우는 방향광 1개(플레이어를 따라다니는 2048 그림자 맵). 하늘은 그라데이션 셰이더 돔, 먼 산은 안개에 묻히는 능선 메시 2겹.
+측정값은 [PROGRESS.md](PROGRESS.md) 에 있습니다.
 
-## 4. 백엔드 계획 (Phase 4~5)
+## 6. 앞으로
 
-- `apps/api`: TypeScript. 핸들러는 순수 함수로 두고, 로컬에서는 Node HTTP 서버가, AWS 에서는 Lambda 가 같은 핸들러를 호출합니다.
-- 저장소 인터페이스 두 개만 추상화합니다: `GalleryStore`(로컬: JSON 파일 / AWS: DynamoDB), `ImageStore`(로컬: 디스크 / AWS: S3). 그 이상의 계층은 만들지 않습니다.
-- 프론트는 `src/data/galleries.ts` 의 함수 본문만 fetch 로 바꿉니다(호출부 유지).
-- 실시간: `RoomTransport` 인터페이스(입장·퇴장·상태 송수신) 뒤에 로컬 WebSocket 서버를 먼저 붙이고, AWS 어댑터를 나중에 붙입니다. 메시지당 과금 서비스는 위치 동기화에 비싸므로 소형 상시 서버가 1순위 후보입니다(AWS_COST.md §4).
-- API 명세 초안은 [API.md](API.md).
-
-## 5. 보안 설계 메모 (Phase 4 에 구현)
-
-- 비공개 전시관: API 가 소유자에게만 반환하고, 이미지는 추측 불가능한 키 + 짧은 만료의 서명 URL 로만 제공. 공유 미리보기 메타데이터에도 넣지 않음.
-- 업로드: 브라우저에서 캔버스로 다시 그려 EXIF 제거·리사이즈 → 서버가 매직 바이트로 형식 확인, 크기·개수 제한, 소유자 확인 → 서버가 정한 키로 저장.
-- 인증 토큰은 HttpOnly 쿠키 또는 메모리 보관. 비밀키는 환경 변수/Secrets 로만.
+- 실시간 멀티플레이어: Room(광장·거리·전시관) 단위 WebSocket 서버. 캐릭터 외형은 `AvatarCustomization` 그대로 전달하고 `CharacterCrowd` 로 그립니다. 프로토콜 초안은 [API.md](API.md).
+- 배포: DB 는 PostgreSQL 유지, 이미지는 `Storage` 구현 교체. 비용 검토는 [AWS_COST.md](AWS_COST.md) (DB 선택이 바뀌어 다시 계산해야 함).

@@ -1,7 +1,9 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { getGallery } from '../data/galleries';
 import { enterGallery, goTo, spawnFor } from '../game/nav';
+import { useGame } from '../store';
 import { FOUNTAIN_RADIUS, PLAZA_RADIUS, plazaLayout } from '../game/layouts/plazaLayout';
 import { makeRng } from '../game/rng';
 import { Gate } from '../three/Gate';
@@ -10,16 +12,21 @@ import { Instanced, type InstanceItem } from '../three/Instanced';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
-import { Benches, Flowers, Lamps, OutdoorEnvironment, styleTrees, Trees } from '../three/Scenery';
+import { Benches, Flowers, FOLIAGE_BLOSSOM, Lamps, OutdoorEnvironment, Planters, styleTrees, Trees, type TreeItem } from '../three/Scenery';
 import { TextPlane } from '../three/TextPlane';
 
 const NPC_COUNT = 12;
-const STONE = '#d8cab0';
-const PATH = '#efe4cd';
+const STONE = '#c9b8a6';
+const PATH = '#eadfcb';
 
 export function PlazaScene() {
-  const layout = plazaLayout;
-  const spawn = useMemo(() => spawnFor('/', layout.defaultSpawn), [layout]);
+  const base = plazaLayout;
+  // 건물 위치는 고정이고, 건물에 걸리는 전시관 정보(제목·대표 이미지)는 서버에서 받은 최신 것을 쓴다.
+  const dataVersion = useGame((s) => s.dataVersion);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const layout = useMemo(() => ({ ...base, buildings: base.buildings.map((b) => ({ ...b, gallery: getGallery(b.gallery.id) ?? b.gallery })) }), [base, dataVersion]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const spawn = useMemo(() => spawnFor('/', base.defaultSpawn), []);
 
   const interactables = useMemo<Interactable[]>(
     () => [
@@ -51,8 +58,19 @@ export function PlazaScene() {
       const r = PLAZA_RADIUS + 6 + rng() * 26;
       out.push({ x: Math.sin(a) * r, z: Math.cos(a) * r, rotY: rng() * 6, scale: 1 + rng() * 0.9 });
     }
-    return styleTrees(out, 21);
-  }, []);
+    // 광장 안 돌 화단마다 한 그루씩: 벚나무와 초록 나무를 번갈아 심는다.
+    const planted: TreeItem[] = layout.planters.map((p, i) => ({
+      x: p.x,
+      z: p.z,
+      y: 0.5,
+      rotY: i * 1.3,
+      scale: 0.82 + (i % 3) * 0.06,
+      kind: 'round',
+      color: i % 2 === 0 ? FOLIAGE_BLOSSOM[i % FOLIAGE_BLOSSOM.length] : ['#6fab5c', '#5c9a55', '#83b665'][i % 3],
+    }));
+    return [...styleTrees(out, 21, 0.3), ...planted];
+  }, [layout]);
+  const planterFlowers = useMemo(() => layout.planters.map((p) => ({ x: p.x, z: p.z, r: 1.15, y: 0.62 })), [layout]);
   const beds = useMemo(() => layout.lamps.map((l) => ({ x: l.x, z: l.z, r: 0.95 })), [layout]);
   const bedItems = useMemo<InstanceItem[]>(() => beds.map((b) => ({ x: b.x, z: b.z, y: 0.09, scale: [b.r + 0.12, 1, b.r + 0.12] })), [beds]);
 
@@ -63,11 +81,11 @@ export function PlazaScene() {
       {/* 바닥: 잔디 → 돌 광장 → 산책로 */}
       <mesh rotation-x={-Math.PI / 2} position-y={-0.05} receiveShadow onClick={walkToClick}>
         <circleGeometry args={[430, 48]} />
-        <meshStandardMaterial color="#8fbf68" map={patternTexture('grass', 150)} roughness={1} />
+        <meshStandardMaterial color="#86c46a" map={patternTexture('grass', 150)} roughness={1} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} receiveShadow onClick={walkToClick}>
         <circleGeometry args={[PLAZA_RADIUS + 1.5, 72]} />
-        <meshStandardMaterial color={STONE} map={patternTexture('cobble', 34)} roughness={0.95} />
+        <meshStandardMaterial color={STONE} map={patternTexture('cobble', 22)} roughness={0.95} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.04} receiveShadow>
         <ringGeometry args={[PLAZA_RADIUS + 1.5, PLAZA_RADIUS + 2.2, 72]} />
@@ -136,6 +154,8 @@ export function PlazaScene() {
         <meshStandardMaterial color="#8d7a66" roughness={1} />
       </Instanced>
       <Flowers spots={beds} seed={5} />
+      <Planters items={layout.planters} />
+      <Flowers spots={planterFlowers} seed={9} />
       <Lamps items={layout.lamps} />
       <Benches items={layout.benches} />
 

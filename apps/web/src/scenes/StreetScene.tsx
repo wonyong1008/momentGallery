@@ -8,6 +8,7 @@ import { Gate } from '../three/Gate';
 import { GalleryBuilding, VacantLot } from '../three/GalleryBuilding';
 import type { InstanceItem } from '../three/Instanced';
 import { NpcCrowd } from '../three/NpcCrowd';
+import { useGame } from '../store';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
 import { Flowers, Lamps, OutdoorEnvironment, styleTrees, Trees } from '../three/Scenery';
@@ -17,8 +18,13 @@ const NPC_COUNT = 6;
 
 export function StreetScene({ category }: { category: Category }) {
   const path = `/street/${category.id}`;
-  const layout = useMemo(() => buildStreetLayout(category.id), [category.id]);
-  const spawn = useMemo(() => spawnFor(path, layout.defaultSpawn), [path, layout]);
+  // 전시관 목록이 바뀌면(새 전시관이 생기거나 공개 여부가 바뀌면) 부지를 다시 채운다.
+  const dataVersion = useGame((s) => s.dataVersion);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const layout = useMemo(() => buildStreetLayout(category.id), [category.id, dataVersion]);
+  // 시작 위치는 장면에 들어올 때 한 번만 정한다 (목록이 갱신되어도 캐릭터가 제자리로 돌아가지 않게).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const spawn = useMemo(() => spawnFor(path, layout.defaultSpawn), [path]);
   const length = STREET.maxZ - STREET.minZ;
   const midZ = (STREET.maxZ + STREET.minZ) / 2;
 
@@ -64,7 +70,7 @@ export function StreetScene({ category }: { category: Category }) {
       t.push({ x: side * (20 + rng() * 22), z: STREET.minZ - 14 + rng() * (length + 34), scale: 1 + rng() * 0.9, rotY: rng() * 6 });
     }
     for (let i = 0; i < 8; i++) t.push({ x: -14 + i * 4 + rng() * 2, z: STREET.maxZ + 5 + rng() * 8, scale: 1.1 + rng() * 0.8 });
-    return { trees: styleTrees(t, seed), lamps: l, beds: b };
+    return { trees: styleTrees(t, seed, 0.3), lamps: l, beds: b };
   }, [category.id, length]);
 
   return (
@@ -73,15 +79,15 @@ export function StreetScene({ category }: { category: Category }) {
 
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.05, midZ]} receiveShadow onClick={walkToClick}>
         <circleGeometry args={[430, 48]} />
-        <meshStandardMaterial color="#8fbf68" map={patternTexture('grass', 150)} roughness={1} />
+        <meshStandardMaterial color="#86c46a" map={patternTexture('grass', 150)} roughness={1} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0, midZ]} receiveShadow onClick={walkToClick}>
         <planeGeometry args={[STREET.halfWidth * 2 + 1, length + 6]} />
-        <meshStandardMaterial color="#d8cab0" map={patternTexture('cobble', 9, 38)} roughness={0.95} />
+        <meshStandardMaterial color="#c9b8a6" map={patternTexture('cobble', 5, 21)} roughness={0.95} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, midZ]} receiveShadow>
         <planeGeometry args={[5, length + 6]} />
-        <meshStandardMaterial color="#efe4cd" map={patternTexture('tiles', 3.5, 44)} roughness={0.9} />
+        <meshStandardMaterial color="#eadfcb" map={patternTexture('tiles', 3.5, 44)} roughness={0.9} />
       </mesh>
       {/* 길 가장자리 경계석 */}
       {[-1, 1].map((s) => (

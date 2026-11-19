@@ -36,5 +36,50 @@ if (hasWebGL()) {
 if (import.meta.env.DEV) {
   void Promise.all([import('./three/Player'), import('./game/input'), import('./store')]).then(([player, inputModule, store]) => {
     Object.assign(window, { __gt: { player: player.playerPosition, input: inputModule.input, store: store.useGame } });
+    // 성능 측정: 약 2.5초 동안의 평균 FPS 와 렌더러 통계, 장면이 쓰는 텍스처의 추정 GPU 메모리(MB)
+    Object.assign(window, {
+      __perf: async () => {
+        const w = window as unknown as { __gl: import('three').WebGLRenderer; __scene: import('three').Scene };
+        const fps = await new Promise<number | string>((resolve) => {
+          let n = 0;
+          const t0 = performance.now();
+          const tick = () => {
+            n++;
+            const dt = performance.now() - t0;
+            if (dt >= 2500) resolve(Math.round((n / dt) * 10000) / 10);
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+          window.setTimeout(() => resolve(`화면이 숨겨져 측정 불가 (${n}프레임)`), 6000);
+        });
+        const seen = new Set<string>();
+        let bytes = 0;
+        w.__scene.traverse((obj) => {
+          const mat = (obj as import('three').Mesh).material;
+          for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+            for (const value of Object.values(m)) {
+              const tex = value as import('three').Texture | null;
+              if (!tex || !tex.isTexture || seen.has(tex.source.uuid)) continue;
+              seen.add(tex.source.uuid);
+              const img = tex.image as { width?: number; height?: number } | undefined;
+              // RGBA 8비트 + 밉맵(약 1.33배) 기준 추정
+              bytes += (img?.width ?? 0) * (img?.height ?? 0) * 4 * (tex.generateMipmaps ? 1.33 : 1);
+            }
+          }
+        });
+        const info = w.__gl.info;
+        const canvas = w.__gl.domElement;
+        return {
+          path: location.pathname,
+          fps,
+          drawCalls: info.render.calls,
+          triangles: info.render.triangles,
+          geometries: info.memory.geometries,
+          textures: info.memory.textures,
+          textureMB: Math.round((bytes / 1048576) * 10) / 10,
+          canvas: `${canvas.width}x${canvas.height}`,
+        };
+      },
+    });
   });
 }

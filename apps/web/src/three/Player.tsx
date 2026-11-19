@@ -54,10 +54,14 @@ export function walkToClick(e: ThreeEvent<MouseEvent>): void {
 }
 
 export function Player({ spawn, colliders, bounds, interactables, indoorCeiling }: Props) {
-  const shirt = useGame((s) => s.shirt);
+  const avatar = useGame((s) => s.avatar);
   const marker = useRef<THREE.Mesh>(null);
-  const me = useRef<CharacterState>({ x: spawn.x, z: spawn.z, yaw: spawn.yaw, phase: 0, stride: 0, shirt, pants: '#3a4a63', skin: '#ffd9b3', hair: '#3a2a1e' }).current;
-  me.shirt = shirt;
+  const me = useRef<CharacterState>({ x: spawn.x, z: spawn.z, yaw: spawn.yaw, phase: 0, stride: 0, shirt: '', pants: '', skin: '#ffd9b3', hair: '', shoes: '' }).current;
+  // 색만 바꾼다: 모델을 다시 만들지 않고 해당 부위의 인스턴스 색만 갱신된다.
+  me.shirt = avatar.topColor;
+  me.pants = avatar.pantsColor;
+  me.hair = avatar.hairColor;
+  me.shoes = avatar.shoesColor;
   const characters = useMemo(() => [me], [me]);
   const camColliders = useMemo(() => colliders.filter((c) => !c.low), [colliders]);
   const camBounds = indoorCeiling !== undefined ? bounds : OPEN_SKY;

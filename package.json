@@ -1,10 +1,11 @@
 {
   "name": "gallery-town",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Gallery Town — 브라우저 기반 3D 소셜 전시관 플랫폼 MVP",
   "workspaces": [
-    "apps/*"
+    "apps/*",
+    "packages/*"
   ],
   "scripts": {
     "dev": "npm run dev -w @gallery-town/web",
@@ -12,6 +13,16 @@
     "preview": "npm run preview -w @gallery-town/web",
     "test": "npm run test -w @gallery-town/web",
     "typecheck": "npm run typecheck -w @gallery-town/web",
-    "seed:art": "npm run seed:art -w @gallery-town/web"
+    "seed:art": "npm run seed:art -w @gallery-town/web",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:generate": "npm run db:generate -w @gallery-town/api",
+    "db:migrate": "npm run db:migrate -w @gallery-town/api",
+    "db:seed": "npm run db:seed -w @gallery-town/api",
+    "dev:api": "npm run dev -w @gallery-town/api",
+    "test:api": "npm run test -w @gallery-town/api",
+    "typecheck:api": "npm run typecheck -w @gallery-town/api",
+    "test:all": "npm run test -w @gallery-town/web && npm run test -w @gallery-town/api",
+    "typecheck:all": "npm run typecheck -w @gallery-town/web && npm run typecheck -w @gallery-town/api"
   }
 }

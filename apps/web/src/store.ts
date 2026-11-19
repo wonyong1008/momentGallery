@@ -1,5 +1,7 @@
 import { create } from 'zustand';
+import { AVATAR_PALETTE, DEFAULT_AVATAR, normalizeAvatar, type AvatarCustomization } from '@gallery-town/shared';
 import type { Artwork, Gallery } from './data/types';
+import { detectDefaultQuality, QUALITY_LEVELS, type QualityLevel, type QualitySettings } from './game/quality';
 
 export interface Prompt {
   id: string;
@@ -7,21 +9,42 @@ export interface Prompt {
   action: () => void;
 }
 
-export type PanelId = 'my' | 'explore' | 'topics' | 'character';
+export type PanelId = 'my' | 'explore' | 'topics' | 'character' | 'settings';
 
-export const SHIRT_COLORS = ['#e4572e', '#f2b134', '#2a9d8f', '#3a86c8', '#8e5bd0', '#ef6f9a', '#3c4a5c', '#f4f1ea'];
+const AVATAR_KEY = 'gallery-town:avatar';
+const LEGACY_KEY = 'gallery-town:character';
+const QUALITY_KEY = 'gallery-town:quality';
 
-const STORAGE_KEY = 'gallery-town:character';
-
-function loadShirt(): string {
+function read(key: string): unknown {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const saved = raw ? (JSON.parse(raw) as { shirt?: string }).shirt : undefined;
-    if (saved && SHIRT_COLORS.includes(saved)) return saved;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
   } catch {
     // 저장소를 쓸 수 없는 환경(사생활 보호 모드 등)에서는 기본값 사용
+    return null;
   }
-  return SHIRT_COLORS[0];
+}
+
+function write(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // 저장 실패는 무시 (이번 세션에서만 적용)
+  }
+}
+
+function loadAvatar(): AvatarCustomization {
+  const saved = read(AVATAR_KEY);
+  if (saved) return normalizeAvatar(saved);
+  // 이전 버전은 옷 색 하나만 저장했다.
+  const legacy = read(LEGACY_KEY) as { shirt?: string } | null;
+  const top = legacy?.shirt;
+  return top && (AVATAR_PALETTE.topColor as readonly string[]).includes(top) ? { ...DEFAULT_AVATAR, topColor: top } : { ...DEFAULT_AVATAR };
+}
+
+function loadQuality(): QualityLevel {
+  const saved = read(QUALITY_KEY);
+  return saved === 'low' || saved === 'medium' || saved === 'high' ? saved : detectDefaultQuality();
 }
 
 interface GameState {
@@ -35,8 +58,14 @@ interface GameState {
   setPanel: (p: PanelId | null) => void;
   fading: boolean;
   setFading: (f: boolean) => void;
-  shirt: string;
-  setShirt: (c: string) => void;
+  /** 내 캐릭터 외형. 비회원은 이 브라우저에, 회원은 계정에도 저장된다. */
+  avatar: AvatarCustomization;
+  setAvatar: (a: AvatarCustomization) => void;
+  quality: QualityLevel;
+  setQuality: (q: QualityLevel) => void;
+  /** 전시관 데이터가 바뀔 때마다 올라가는 번호 (목록·거리·전시관 장면이 다시 그려진다) */
+  dataVersion: number;
+  bumpData: () => void;
 }
 
 export const useGame = create<GameState>((set) => ({
@@ -49,13 +78,22 @@ export const useGame = create<GameState>((set) => ({
   setPanel: (panel) => set({ panel }),
   fading: false,
   setFading: (fading) => set({ fading }),
-  shirt: loadShirt(),
-  setShirt: (shirt) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ shirt }));
-    } catch {
-      // 저장 실패는 무시 (이번 세션에서만 적용)
-    }
-    set({ shirt });
+  avatar: loadAvatar(),
+  setAvatar: (value) => {
+    const avatar = normalizeAvatar(value);
+    write(AVATAR_KEY, avatar);
+    set({ avatar });
+  },
+  dataVersion: 0,
+  bumpData: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
+  quality: loadQuality(),
+  setQuality: (quality) => {
+    write(QUALITY_KEY, quality);
+    set({ quality });
   },
 }));
+
+/** 현재 품질 단계의 세부 설정 */
+export function useQuality(): QualitySettings {
+  return QUALITY_LEVELS[useGame((s) => s.quality)];
+}

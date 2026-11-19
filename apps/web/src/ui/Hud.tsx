@@ -8,9 +8,10 @@ import { useGame, type PanelId } from '../store';
 /** 메뉴 아이콘 (24x24 선 아이콘의 path) */
 const MENU: { id: PanelId; label: string; icon: string }[] = [
   { id: 'my', label: '내 전시관', icon: 'M4 11 12 4l8 7v9H4z M10 20v-6h4v6' },
-  { id: 'explore', label: '전시관 탐색', icon: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4' },
-  { id: 'topics', label: '주제 선택', icon: 'M4 5h7v7H4z M13 5h7v7h-7z M4 14h7v6H4z M13 14h7v6h-7z' },
-  { id: 'character', label: '캐릭터 설정', icon: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M5 20c1-4 4-5 7-5s6 1 7 5' },
+  { id: 'explore', label: '탐색', icon: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4' },
+  { id: 'topics', label: '주제', icon: 'M4 5h7v7H4z M13 5h7v7h-7z M4 14h7v6H4z M13 14h7v6h-7z' },
+  { id: 'character', label: '캐릭터', icon: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M5 20c1-4 4-5 7-5s6 1 7 5' },
+  { id: 'settings', label: '설정', icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1' },
 ];
 
 interface Props {
@@ -61,6 +62,7 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [copied, setCopied] = useState(false);
+  useGame((s) => s.dataVersion);
   const recommended = recommendGalleries(gallery, 3);
 
   const copyLink = async () => {
@@ -96,7 +98,7 @@ function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: bool
           <h3>다른 전시관 추천</h3>
           {recommended.map((g) => (
             <button type="button" key={g.id} className="gallery-row small" onClick={() => goTo(`/gallery/${g.id}`)}>
-              <img src={g.coverImageUrl} alt="" />
+              <img src={g.coverImageUrl ?? undefined} alt="" />
               <span>
                 <strong>{g.title}</strong>
               </span>

@@ -1,0 +1,29 @@
+# Gallery Town 로컬 개발 인프라. 포트는 모두 127.0.0.1 에만 연다.
+# 값은 루트 .env 에서 읽고, 없으면 아래 개발용 기본값을 쓴다.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gallery_town}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gallery_town_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-gallery_town}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - gallery_town_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # 웹 UI
+
+volumes:
+  gallery_town_pgdata:

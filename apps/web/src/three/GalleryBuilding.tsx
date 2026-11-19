@@ -5,6 +5,8 @@ import { getCategory } from '../data/categories';
 import type { Gallery } from '../data/types';
 import { BUILDING } from '../game/layouts/common';
 import { playerPosition } from '../game/playerState';
+import { useQuality } from '../store';
+import { Instanced } from './Instanced';
 import { glowTexture, patternTexture } from './proceduralTextures';
 import { TextPlane } from './TextPlane';
 import { useImageTexture } from './useImageTexture';
@@ -16,8 +18,6 @@ interface Props {
   rotY: number;
 }
 
-/** 이 거리 안에 들어와야 문·창·간판·대표 이미지 같은 세부를 그린다 (멀리 있는 건물은 몸체와 지붕만). */
-const DETAIL_DISTANCE = 44;
 
 const W = BUILDING.width;
 const D = BUILDING.depth;
@@ -25,6 +25,9 @@ const H = BUILDING.height;
 const FRONT = D / 2;
 const WARM_LIGHT = '#ffdf9e';
 const TRIM_LIGHT = '#f6f0e4';
+const TIMBER = '#5e4435';
+/** 네 모서리의 목재 기둥 */
+const POSTS = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ x: sx * (W / 2), z: sz * (D / 2), y: H / 2 })));
 
 function shade(hex: string, factor: number): string {
   return `#${new THREE.Color(hex).multiplyScalar(factor).getHexString()}`;
@@ -32,6 +35,8 @@ function shade(hex: string, factor: number): string {
 
 /** 전시관 건물 외관. 원점은 건물 바닥 중심, 정면(문)은 +Z 쪽. */
 export function GalleryBuilding({ gallery, x, z, rotY }: Props) {
+  // 이 거리 안에 들어와야 문·창·간판·대표 이미지 같은 세부를 그린다 (멀리 있는 건물은 몸체와 지붕만).
+  const DETAIL_DISTANCE = useQuality().buildingDetailDistance;
   const [detailed, setDetailed] = useState(() => Math.hypot(x - playerPosition.x, z - playerPosition.z) < DETAIL_DISTANCE);
   const tick = useRef(0);
   useFrame(() => {
@@ -43,7 +48,6 @@ export function GalleryBuilding({ gallery, x, z, rotY }: Props) {
   });
 
   const wall = gallery.exteriorColor;
-  const trim = useMemo(() => shade(wall, 0.62), [wall]);
   const accent = getCategory(gallery.category)?.color ?? '#555';
 
   return (
@@ -57,7 +61,12 @@ export function GalleryBuilding({ gallery, x, z, rotY }: Props) {
         <boxGeometry args={[W + 0.3, 0.4, D + 0.3]} />
         <meshStandardMaterial color="#a89f90" map={patternTexture('tiles', 6, 0.5)} roughness={1} />
       </mesh>
-      <Roof style={gallery.exterior} trim={trim} wall={wall} />
+      <Instanced items={POSTS} castShadow>
+        <boxGeometry args={[0.34, H, 0.34]} />
+        <meshStandardMaterial color={TIMBER} roughness={0.9} />
+      </Instanced>
+      {/* 지붕은 주제 색: 멀리서도 어떤 주제의 전시관인지 알 수 있다 */}
+      <Roof style={gallery.exterior} wall={wall} roof={accent} />
       {detailed && <Facade gallery={gallery} accent={accent} />}
     </group>
   );
@@ -81,12 +90,12 @@ function Gable({ w, h, d, color, shingles }: { w: number; h: number; d: number; 
   );
 }
 
-function Roof({ style, trim, wall }: { style: Gallery['exterior']; trim: string; wall: string }) {
+function Roof({ style, wall, roof }: { style: Gallery['exterior']; wall: string; roof: string }) {
   if (style === 'cottage') {
     return (
       <>
         <group position-y={H} rotation-y={Math.PI / 2}>
-          <Gable w={D + 1.4} h={2.5} d={W + 1} color={trim} shingles />
+          <Gable w={D + 1.4} h={2.5} d={W + 1} color={roof} shingles />
         </group>
         <mesh position={[2.6, H + 1.7, -1]} castShadow>
           <boxGeometry args={[0.8, 1.8, 0.8]} />
@@ -102,17 +111,17 @@ function Roof({ style, trim, wall }: { style: Gallery['exterior']; trim: string;
   if (style === 'modern') {
     return (
       <>
-        <mesh position-y={H + 0.12} castShadow>
-          <boxGeometry args={[W + 1.2, 0.24, D + 1.2]} />
-          <meshStandardMaterial color="#3a3f47" roughness={0.7} />
+        <mesh position-y={H + 0.14} castShadow>
+          <boxGeometry args={[W + 1.2, 0.28, D + 1.2]} />
+          <meshStandardMaterial color={roof} map={patternTexture('shingles', 3, 0.3)} roughness={0.8} />
         </mesh>
         <mesh position={[-W * 0.18, H + 0.95, -0.4]} castShadow>
           <boxGeometry args={[W * 0.52, 1.45, D * 0.66]} />
           <meshStandardMaterial color={shade(wall, 0.86)} map={patternTexture('speckle', 2, 1)} roughness={0.95} />
         </mesh>
         <mesh position={[-W * 0.18, H + 1.74, -0.4]}>
-          <boxGeometry args={[W * 0.52 + 0.5, 0.14, D * 0.66 + 0.5]} />
-          <meshStandardMaterial color="#3a3f47" roughness={0.7} />
+          <boxGeometry args={[W * 0.52 + 0.5, 0.16, D * 0.66 + 0.5]} />
+          <meshStandardMaterial color={roof} roughness={0.8} />
         </mesh>
         {/* 옥상 창: 따뜻한 실내 불빛 */}
         <mesh position={[-W * 0.18, H + 1, -0.4 + D * 0.33 + 0.01]}>
@@ -129,19 +138,16 @@ function Roof({ style, trim, wall }: { style: Gallery['exterior']; trim: string;
         <boxGeometry args={[W + 0.8, 0.34, D + 1.8]} />
         <meshStandardMaterial color={TRIM_LIGHT} roughness={0.9} />
       </mesh>
-      <mesh position-y={H + 0.5}>
-        <boxGeometry args={[W + 0.2, 0.34, D + 0.2]} />
-        <meshStandardMaterial color={trim} roughness={0.9} />
-      </mesh>
-      <group position={[0, H + 0.34, FRONT + 0.65]}>
-        <Gable w={W + 0.8} h={1.25} d={1.5} color={TRIM_LIGHT} />
+      <group position={[0, H + 0.34, 0.5]}>
+        <Gable w={W + 0.8} h={1.5} d={D + 1.8} color={roof} shingles />
       </group>
     </>
   );
 }
 
 function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
-  const cover = useImageTexture(gallery.coverImageUrl);
+  // 외벽의 대표 이미지는 작게 보이므로 텍스처도 작게 올린다.
+  const cover = useImageTexture(gallery.coverImageUrl, 512);
   const category = getCategory(gallery.category);
   const glow = glowTexture();
   return (

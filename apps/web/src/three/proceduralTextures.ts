@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../game/rng';
 
-export type PatternKind = 'speckle' | 'grass' | 'tiles' | 'cobble' | 'planks' | 'shingles' | 'fabric';
+export type PatternKind = 'speckle' | 'grass' | 'tiles' | 'cobble' | 'planks' | 'shingles' | 'fabric' | 'plaster' | 'brick' | 'concrete' | 'stripes';
 
 const sources = new Map<PatternKind, HTMLCanvasElement>();
 const textures = new Map<string, THREE.Texture>();
@@ -44,15 +44,39 @@ function draw(kind: PatternKind): HTMLCanvasElement {
       ctx.lineTo(x + r(-3, 3), y - r(3, 9));
       ctx.stroke();
     }
-  } else if (kind === 'tiles' || kind === 'cobble') {
-    const n = kind === 'tiles' ? 4 : 6;
+  } else if (kind === 'cobble') {
+    // 폭이 제각각인 돌을 줄 맞춰 깐 길바닥. 줄눈이 또렷하게 보인다.
+    ctx.fillStyle = gray(150);
+    ctx.fillRect(0, 0, size, size);
+    const rows = 8;
+    const h = size / rows;
+    for (let row = 0; row < rows; row++) {
+      let x = -r(0, 30);
+      while (x < size) {
+        const w = r(26, 52);
+        const v = Math.round(r(205, 255));
+        ctx.fillStyle = gray(v);
+        ctx.beginPath();
+        ctx.roundRect(x + 2, row * h + 2, w - 4, h - 4, 5);
+        ctx.fill();
+        // 돌 윗면의 밝은 쪽과 어두운 쪽
+        ctx.fillStyle = gray(255, 0.35);
+        ctx.fillRect(x + 4, row * h + 3, w - 8, 3);
+        ctx.fillStyle = gray(120, 0.22);
+        ctx.fillRect(x + 4, (row + 1) * h - 6, w - 8, 3);
+        x += w;
+      }
+    }
+    speckle(900, 190, 255, 3, 0.25);
+  } else if (kind === 'tiles') {
+    const n = 4;
     const t = size / n;
     for (let row = 0; row < n; row++) {
       for (let col = -1; col < n; col++) {
         const x = col * t + (row % 2 ? t / 2 : 0);
         ctx.fillStyle = gray(Math.round(r(226, 252)));
         ctx.beginPath();
-        ctx.roundRect(x + 2, row * t + 2, t - 4, t - 4, kind === 'cobble' ? 9 : 3);
+        ctx.roundRect(x + 2, row * t + 2, t - 4, t - 4, 3);
         ctx.fill();
       }
     }
@@ -61,25 +85,91 @@ function draw(kind: PatternKind): HTMLCanvasElement {
     ctx.fillStyle = gray(196);
     ctx.fillRect(0, 0, size, size);
     ctx.globalCompositeOperation = 'source-over';
+  } else if (kind === 'plaster') {
+    // 흙손 자국이 남은 회벽: 크고 흐릿한 얼룩을 겹친다.
+    ctx.fillStyle = gray(222);
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 90; i++) {
+      const x = r(0, size);
+      const y = r(0, size);
+      const rad = r(18, 70);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+      const v = Math.round(r(170, 255));
+      g.addColorStop(0, gray(v, 0.3));
+      g.addColorStop(1, gray(v, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    speckle(1600, 180, 255, 2, 0.25);
+  } else if (kind === 'brick') {
+    ctx.fillStyle = gray(205);
+    ctx.fillRect(0, 0, size, size);
+    const rows = 8;
+    const h = size / rows;
+    const w = size / 4;
+    for (let row = 0; row < rows; row++) {
+      for (let col = -1; col < 5; col++) {
+        const x = col * w + (row % 2 ? w / 2 : 0);
+        ctx.fillStyle = gray(Math.round(r(150, 250)));
+        ctx.fillRect(x + 2, row * h + 2, w - 4, h - 4);
+        ctx.fillStyle = gray(90, 0.18);
+        ctx.fillRect(x + 2, (row + 1) * h - 6, w - 4, 4);
+      }
+    }
+    speckle(1800, 120, 255, 3, 0.2);
+  } else if (kind === 'concrete') {
+    ctx.fillStyle = gray(228);
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 40; i++) {
+      const x = r(0, size);
+      const y = r(0, size);
+      const rad = r(30, 90);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+      const v = Math.round(r(190, 255));
+      g.addColorStop(0, gray(v, 0.22));
+      g.addColorStop(1, gray(v, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    speckle(2200, 170, 255, 2, 0.3);
+    // 거푸집 이음선과 폼타이 구멍
+    ctx.fillStyle = gray(150, 0.5);
+    ctx.fillRect(0, 0, size, 2);
+    ctx.fillRect(0, 0, 2, size);
+    for (const [hx, hy] of [[40, 40], [216, 40], [40, 216], [216, 216]]) {
+      ctx.beginPath();
+      ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'stripes') {
+    // 엮은 조명 갓: 어두운 띠
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 ? gray(255) : gray(40);
+      ctx.fillRect(0, i * (size / 8), size, size / 8);
+    }
   } else if (kind === 'planks') {
-    const n = 5;
+    const n = 6;
     const w = size / n;
     for (let i = 0; i < n; i++) {
-      ctx.fillStyle = gray(Math.round(r(212, 250)));
-      ctx.fillRect(i * w, 0, w, size);
-      for (let g = 0; g < 14; g++) {
-        ctx.strokeStyle = gray(Math.round(r(180, 225)), 0.5);
-        ctx.lineWidth = r(0.5, 1.6);
+      // 널마다 이음매 위치를 어긋나게 해서 길게 이어 붙인 마루처럼 보이게 한다.
+      const joints = [0, r(60, 110), r(150, 200), size];
+      for (let j = 0; j < joints.length - 1; j++) {
+        ctx.fillStyle = gray(Math.round(r(226, 252)));
+        ctx.fillRect(i * w, joints[j], w, joints[j + 1] - joints[j]);
+        ctx.fillStyle = gray(150, 0.6);
+        ctx.fillRect(i * w, joints[j], w, 1.5);
+      }
+      for (let g = 0; g < 16; g++) {
+        ctx.strokeStyle = gray(Math.round(r(165, 225)), 0.45);
+        ctx.lineWidth = r(0.5, 1.5);
         const x = i * w + r(3, w - 3);
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.bezierCurveTo(x + r(-4, 4), size * 0.33, x + r(-4, 4), size * 0.66, x + r(-2, 2), size);
         ctx.stroke();
       }
-      ctx.fillStyle = gray(150);
-      ctx.fillRect(i * w, 0, 2, size);
-      const joint = r(20, size - 20);
-      ctx.fillRect(i * w, joint, w, 2);
+      ctx.fillStyle = gray(140, 0.7);
+      ctx.fillRect(i * w, 0, 1.5, size);
     }
   } else if (kind === 'shingles') {
     const rows = 8;
@@ -147,4 +237,52 @@ export function glowTexture(): THREE.Texture {
   glow = new THREE.CanvasTexture(canvas);
   glow.colorSpace = THREE.SRGBColorSpace;
   return glow;
+}
+
+// ── 사진 기반 재질 (CC0, docs/ASSET_LICENSES.md) ─────────
+export type PhotoTextureName = 'wood_floor' | 'laminate_floor_02' | 'grey_plaster' | 'red_brick_03';
+
+const photoSources = new Map<PhotoTextureName, { image: HTMLImageElement | null; waiting: ((img: HTMLImageElement) => void)[] }>();
+const photoTextures = new Map<string, THREE.Texture>();
+
+function loadPhoto(name: PhotoTextureName, onLoad: (img: HTMLImageElement) => void): void {
+  let entry = photoSources.get(name);
+  if (!entry) {
+    const created = { image: null as HTMLImageElement | null, waiting: [] as ((img: HTMLImageElement) => void)[] };
+    photoSources.set(name, created);
+    entry = created;
+    const img = new Image();
+    img.onload = () => {
+      created.image = img;
+      created.waiting.splice(0).forEach((fn) => fn(img));
+    };
+    img.src = `/textures/${name}.jpg`;
+  }
+  if (entry.image) onLoad(entry.image);
+  else entry.waiting.push(onLoad);
+}
+
+/**
+ * 사진 재질 텍스처를 요청한다. 이미 받아 둔 것이면 바로 돌려주고, 아니면 null 을 돌려준 뒤
+ * 준비되면 onReady 를 부른다. (그동안은 코드로 그린 무늬를 대신 쓴다.)
+ */
+export function photoTexture(name: PhotoTextureName, repeatX: number, repeatY: number, onReady: (tex: THREE.Texture) => void): THREE.Texture | null {
+  const key = `${name}:${repeatX}:${repeatY}`;
+  const cached = photoTextures.get(key);
+  if (cached) return cached;
+  loadPhoto(name, (img) => {
+    let tex = photoTextures.get(key);
+    if (!tex) {
+      tex = new THREE.Texture(img);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      tex.needsUpdate = true;
+      photoTextures.set(key, tex);
+    }
+    onReady(tex);
+  });
+  return photoTextures.get(key) ?? null;
 }

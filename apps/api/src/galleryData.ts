@@ -1,0 +1,135 @@
+// 전시관 조회와 GalleryDto 조립, 소유권 확인.
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import type { ArtworkDto, CategoryId, ExteriorStyle, GalleryDto, GalleryLayoutData, InteriorTheme } from '@gallery-town/shared';
+import { db } from './db/client';
+import { artworks, categories, galleries, galleryLayouts, users, type ArtworkRow, type GalleryRow, type UserRow } from './db/schema';
+import { forbidden, notFound } from './lib/errors';
+import { resolveSlots } from './lib/slots';
+import { isIdLike } from './validation';
+
+/** image_path → 클라이언트가 쓰는 URL */
+export const imageUrlOf = (imagePath: string): string => (imagePath.startsWith('/') ? imagePath : `/api/files/${imagePath}`);
+
+/** 업로드 파일(Storage 키)인 image_path 만 고른다. */
+export const storageKeysOf = (rows: readonly { imagePath: string }[]): string[] => rows.map((r) => r.imagePath).filter((p) => !p.startsWith('/'));
+
+export function toArtworkDtos(rows: readonly ArtworkRow[], slots: Readonly<Record<string, unknown>>): { artworks: ArtworkDto[]; slots: Record<string, number> } {
+  const resolved = resolveSlots(rows.map((r) => r.id), slots);
+  return {
+    slots: resolved,
+    artworks: rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      description: r.description,
+      imageUrl: imageUrlOf(r.imagePath),
+      slot: resolved[r.id]!,
+      sortOrder: r.sortOrder,
+    })),
+  };
+}
+
+export const artworkOrder = [asc(artworks.sortOrder), asc(artworks.createdAt), asc(artworks.id)];
+
+/** 조건에 맞는 전시관을 DTO 로 돌려준다. 운영자 전시관(시드 순서) 먼저, 그다음 최신순. */
+export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[]> {
+  const isOperator = sql<boolean>`${users.role} = 'operator'`;
+  const rows = await db
+    .select({ gallery: galleries, ownerName: users.nickname, isOperator, category: categories.slug })
+    .from(galleries)
+    .innerJoin(users, eq(users.id, galleries.ownerId))
+    .innerJoin(categories, eq(categories.id, galleries.categoryId))
+    .where(where)
+    .orderBy(desc(isOperator), sql`case when ${isOperator} then ${galleries.createdAt} end asc`, desc(galleries.createdAt), asc(galleries.id));
+  if (rows.length === 0) return [];
+
+  const ids = rows.map((r) => r.gallery.id);
+  const [artworkRows, layoutRows] = await Promise.all([
+    db.select().from(artworks).where(inArray(artworks.galleryId, ids)).orderBy(...artworkOrder),
+    db.select().from(galleryLayouts).where(inArray(galleryLayouts.galleryId, ids)),
+  ]);
+  const artworksByGallery = new Map<string, ArtworkRow[]>();
+  for (const a of artworkRows) {
+    const list = artworksByGallery.get(a.galleryId);
+    if (list) list.push(a);
+    else artworksByGallery.set(a.galleryId, [a]);
+  }
+  const layoutByGallery = new Map(layoutRows.map((l) => [l.galleryId, l.layoutData]));
+
+  return rows.map(({ gallery, ownerName, isOperator, category }) => {
+    const stored = layoutByGallery.get(gallery.id);
+    const { artworks: artworkDtos, slots } = toArtworkDtos(artworksByGallery.get(gallery.id) ?? [], stored?.slots ?? {});
+    const cover = artworkDtos.reduce<ArtworkDto | null>((best, a) => (!best || a.slot < best.slot ? a : best), null);
+    const layout: GalleryLayoutData = { version: 1, slots, ...(stored?.frameStyle ? { frameStyle: stored.frameStyle } : {}) };
+    return {
+      id: gallery.id,
+      ownerId: gallery.ownerId,
+      ownerName,
+      title: gallery.title,
+      description: gallery.description,
+      category: category as CategoryId,
+      interiorTheme: gallery.theme as InteriorTheme,
+      exterior: gallery.exterior as ExteriorStyle,
+      exteriorColor: gallery.exteriorColor,
+      isPublic: gallery.visibility === 'public',
+      isOperator,
+      coverImageUrl: cover?.imageUrl ?? null,
+      artworks: artworkDtos,
+      layout,
+      createdAt: gallery.createdAt.toISOString(),
+      updatedAt: gallery.updatedAt.toISOString(),
+    };
+  });
+}
+
+export async function loadGalleryDto(id: string): Promise<GalleryDto> {
+  const [dto] = await loadGalleries(eq(galleries.id, id));
+  if (!dto) throw notFound('전시관을 찾을 수 없습니다.');
+  return dto;
+}
+
+const galleryNotFound = () => notFound('전시관을 찾을 수 없습니다.');
+
+async function findGallery(id: string): Promise<GalleryRow | undefined> {
+  if (!isIdLike(id)) return undefined;
+  const [row] = await db.select().from(galleries).where(eq(galleries.id, id)).limit(1);
+  return row;
+}
+
+/** 볼 수 있는 전시관만 돌려준다. 비공개 전시관은 주인이 아니면 없는 것처럼 404. */
+export async function requireViewableGallery(id: string, user: UserRow | null): Promise<GalleryRow> {
+  const gallery = await findGallery(id);
+  if (!gallery || (gallery.visibility !== 'public' && gallery.ownerId !== user?.id)) throw galleryNotFound();
+  return gallery;
+}
+
+/** 고칠 수 있는 전시관만 돌려준다. 남의 전시관이면 공개는 403, 비공개는 404. */
+export async function requireOwnedGallery(id: string, user: UserRow): Promise<GalleryRow> {
+  const gallery = await findGallery(id);
+  if (!gallery) throw galleryNotFound();
+  if (gallery.ownerId !== user.id) {
+    if (gallery.visibility !== 'public') throw galleryNotFound();
+    throw forbidden('다른 사람의 전시관은 수정할 수 없습니다.');
+  }
+  return gallery;
+}
+
+/** 작품과 그 전시관을 함께 찾아 소유권을 확인한다. */
+export async function requireOwnedArtwork(id: string, user: UserRow): Promise<{ artwork: ArtworkRow; gallery: GalleryRow }> {
+  const artworkNotFound = () => notFound('작품을 찾을 수 없습니다.');
+  if (!isIdLike(id)) throw artworkNotFound();
+  const [row] = await db
+    .select({ artwork: artworks, gallery: galleries })
+    .from(artworks)
+    .innerJoin(galleries, eq(galleries.id, artworks.galleryId))
+    .where(eq(artworks.id, id))
+    .limit(1);
+  if (!row) throw artworkNotFound();
+  if (row.gallery.ownerId !== user.id) {
+    if (row.gallery.visibility !== 'public') throw artworkNotFound();
+    throw forbidden('다른 사람의 작품은 수정할 수 없습니다.');
+  }
+  return row;
+}
+
+export const publicGalleries = (categoryId?: number): SQL | undefined =>
+  and(eq(galleries.visibility, 'public'), categoryId === undefined ? undefined : eq(galleries.categoryId, categoryId));

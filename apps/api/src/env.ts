@@ -1,0 +1,59 @@
+// 환경 변수 읽기. 루트 .env 가 있으면 먼저 불러오고(이미 설정된 값은 덮어쓰지 않는다),
+// 없으면 docker-compose.yml 의 개발용 기본값으로 동작한다.
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+const dotenvPath = path.join(REPO_ROOT, '.env');
+if (existsSync(dotenvPath)) process.loadEnvFile(dotenvPath);
+
+/** 빈 문자열로 설정된 값은 없는 것으로 본다. */
+const emptyToUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+const optional = <T extends z.ZodType>(schema: T) => z.preprocess(emptyToUndefined, schema.optional());
+
+const schema = z.object({
+  NODE_ENV: z.preprocess(emptyToUndefined, z.enum(['development', 'test', 'production']).default('development')),
+  DATABASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().regex(/^postgres(ql)?:\/\//, 'postgres:// 로 시작해야 합니다').default('postgres://gallery_town:gallery_town_dev@127.0.0.1:5432/gallery_town'),
+  ),
+  HOST: z.preprocess(emptyToUndefined, z.string().default('127.0.0.1')),
+  PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65535).default(8787)),
+  WEB_ORIGIN: z.preprocess(emptyToUndefined, z.string().default('http://localhost:5173,http://127.0.0.1:5173')),
+  UPLOAD_DIR: z.preprocess(emptyToUndefined, z.string().default('apps/api/storage/uploads')),
+  SMTP_HOST: optional(z.string()),
+  SMTP_PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65535).default(1025)),
+  MAIL_FROM: z.preprocess(emptyToUndefined, z.string().default('Gallery Town <no-reply@gallery-town.local>')),
+});
+
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  const lines = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+  throw new Error(`환경 변수 설정이 올바르지 않습니다:\n${lines}`);
+}
+
+const origins = parsed.data.WEB_ORIGIN.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+for (const origin of origins) {
+  let ok = false;
+  try {
+    ok = new URL(origin).origin === origin;
+  } catch {
+    ok = false;
+  }
+  if (!ok) throw new Error(`환경 변수 설정이 올바르지 않습니다:\n  - WEB_ORIGIN: "${origin}" 은(는) 올바른 origin 이 아닙니다 (예: http://localhost:5173)`);
+}
+if (origins.length === 0) throw new Error('환경 변수 설정이 올바르지 않습니다:\n  - WEB_ORIGIN: 최소 한 개가 필요합니다');
+
+export const env = {
+  ...parsed.data,
+  isProduction: parsed.data.NODE_ENV === 'production',
+  isTest: parsed.data.NODE_ENV === 'test',
+  /** 상태 변경 요청을 허용하는 origin 목록 */
+  webOrigins: origins,
+  /** 메일 링크 등에 쓰는 대표 웹 주소 */
+  primaryWebOrigin: origins[0]!,
+  uploadDir: path.resolve(REPO_ROOT, parsed.data.UPLOAD_DIR),
+};

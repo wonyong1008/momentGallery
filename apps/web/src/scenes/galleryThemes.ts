@@ -1,0 +1,173 @@
+// 전시관 내부 템플릿 6종. 방의 구조(크기·액자 슬롯)는 같고 재질·조명·장식만 다르다.
+// 분위기 참고: docs/design-references/gallery-interior.jpeg (어두운 회벽, 목재 천장보, 빛나는 목재 패널, 윤기 있는 나무 바닥)
+import type { InteriorTheme } from '@gallery-town/shared';
+import type { Surface } from '../three/useSurface';
+
+export interface GalleryTheme {
+  name: string;
+  summary: string;
+  background: string;
+  /** color 는 코드로 그린 무늬에 입히는 색, photoColor 는 사진 재질에 곱하는 색조(사진 자체에 색이 있으므로 흰색에 가깝게) */
+  wall: { color: string; photoColor?: string; surface: Surface };
+  floor: { color: string; photoColor?: string; surface: Surface; roughness: number; /** 바닥 반사 세기 (품질 '높음'에서만) */ mirror: number; /** 사진 재질을 밝게 띄우는 정도 (0~1) */ glow?: number };
+  ceiling: string;
+  /** 천장 보. metal 이면 철골 */
+  beams: { color: string; metal?: boolean } | null;
+  /** 벽 기둥 색 */
+  columns: string | null;
+  /** 세로 목재 패널 색 (기둥 사이에 선다) */
+  slats: string | null;
+  /** 허리 높이 벽 패널 색 */
+  wainscot: string | null;
+  trim: string;
+  frame: { color: string; metal?: boolean; mat: string };
+  plaque: { bg: string; text: string };
+  bench: string;
+  /** 천장 조명 종류 */
+  pendant: 'sphere' | 'globe' | 'cylinder' | 'panel';
+  lightColor: string;
+  /** 전체 밝기, 그림자를 만드는 주광, 작품 벽 조명, 바닥 빛 웅덩이의 세기 */
+  ambient: number;
+  sun: number;
+  wash: number;
+  pool: number;
+}
+
+const wood = (photo: 'wood_floor' | 'laminate_floor_02'): Surface => ({ photo, photoTile: 3.2, pattern: 'planks', patternTile: 1.8 });
+const plaster: Surface = { photo: 'grey_plaster', photoTile: 3.6, pattern: 'plaster', patternTile: 4 };
+const smooth: Surface = { pattern: 'speckle', patternTile: 3 };
+
+export const GALLERY_THEMES: Record<InteriorTheme, GalleryTheme> = {
+  white: {
+    name: '화이트 갤러리',
+    summary: '흰 벽과 밝은 오크 바닥의 깔끔한 미술관',
+    background: '#d9d5cc',
+    wall: { color: '#f0ede6', surface: smooth },
+    floor: { color: '#e9d9bd', photoColor: '#ffffff', surface: wood('laminate_floor_02'), roughness: 0.5, mirror: 0.45, glow: 0.5 },
+    ceiling: '#f6f4ee',
+    beams: null,
+    columns: null,
+    slats: null,
+    wainscot: null,
+    trim: '#fbfaf6',
+    frame: { color: '#1f1c1a', mat: '#fbfaf6' },
+    plaque: { bg: '#fbfaf6', text: '#33302c' },
+    bench: '#3f342c',
+    pendant: 'panel',
+    lightColor: '#fff3d6',
+    ambient: 1.05,
+    sun: 1.3,
+    wash: 0.4,
+    pool: 0.16,
+  },
+  wood: {
+    name: '우드 살롱',
+    summary: '호두나무 바닥과 목재 패널의 따뜻한 방',
+    background: '#4f3826',
+    wall: { color: '#e9d8bd', surface: smooth },
+    floor: { color: '#c9925f', photoColor: '#fff0dc', surface: wood('wood_floor'), roughness: 0.45, mirror: 0.5 },
+    ceiling: '#e2cfae',
+    beams: { color: '#8a5a34' },
+    columns: '#5e3f27',
+    slats: '#d09a58',
+    wainscot: null,
+    trim: '#6e4a2c',
+    frame: { color: '#4a2f1c', mat: '#fbf5e8' },
+    plaque: { bg: '#fff8ea', text: '#4a3423' },
+    bench: '#6b4426',
+    pendant: 'sphere',
+    lightColor: '#ffe2ad',
+    ambient: 0.85,
+    sun: 1.0,
+    wash: 0.55,
+    pool: 0.3,
+  },
+  dark: {
+    name: '다크 로프트',
+    summary: '어두운 회벽에 작품만 빛나는 로프트',
+    background: '#0c0c0f',
+    wall: { color: '#55545c', photoColor: '#8f8d99', surface: plaster },
+    floor: { color: '#d39a62', photoColor: '#ffffff', surface: wood('wood_floor'), roughness: 0.35, mirror: 0.8 },
+    ceiling: '#1d1d21',
+    beams: { color: '#b98248' },
+    columns: '#141416',
+    slats: '#e09a4c',
+    wainscot: null,
+    trim: '#141416',
+    frame: { color: '#101012', mat: '#f6f3ec' },
+    plaque: { bg: '#18181b', text: '#f1e7cf' },
+    bench: '#2a2a2e',
+    pendant: 'sphere',
+    lightColor: '#ffd79a',
+    ambient: 0.5,
+    sun: 0.75,
+    wash: 0.95,
+    pool: 0.5,
+  },
+  concrete: {
+    name: '콘크리트 모던',
+    summary: '노출 콘크리트와 철골의 차분한 공간',
+    background: '#8f9294',
+    wall: { color: '#cfd1d2', surface: { pattern: 'concrete', patternTile: 3 } },
+    floor: { color: '#b9bbbd', surface: { pattern: 'speckle', patternTile: 5 }, roughness: 0.3, mirror: 0.7 },
+    ceiling: '#dcdddd',
+    beams: { color: '#2e3136', metal: true },
+    columns: '#2e3136',
+    slats: null,
+    wainscot: null,
+    trim: '#2e3136',
+    frame: { color: '#17181a', mat: '#ffffff' },
+    plaque: { bg: '#f4f4f4', text: '#2a2c2e' },
+    bench: '#2e3136',
+    pendant: 'cylinder',
+    lightColor: '#f6f8ff',
+    ambient: 0.95,
+    sun: 1.2,
+    wash: 0.45,
+    pool: 0.22,
+  },
+  sage: {
+    name: '세이지 살롱',
+    summary: '세이지 그린 벽과 흰 패널의 고전적인 방',
+    background: '#77836c',
+    wall: { color: '#a9b99c', surface: smooth },
+    floor: { color: '#d8ab78', photoColor: '#ffffff', surface: wood('laminate_floor_02'), roughness: 0.45, mirror: 0.55, glow: 0.3 },
+    ceiling: '#f4f2e9',
+    beams: null,
+    columns: null,
+    slats: null,
+    wainscot: '#f4f1e8',
+    trim: '#f4f1e8',
+    frame: { color: '#c9a45c', metal: true, mat: '#fbf8ef' },
+    plaque: { bg: '#fbf8ef', text: '#3d4636' },
+    bench: '#7a5a3c',
+    pendant: 'globe',
+    lightColor: '#fff0cf',
+    ambient: 0.95,
+    sun: 1.15,
+    wash: 0.5,
+    pool: 0.2,
+  },
+  brick: {
+    name: '브릭 스튜디오',
+    summary: '붉은 벽돌과 검은 철골의 작업실',
+    background: '#1a1512',
+    wall: { color: '#b0705a', photoColor: '#ffffff', surface: { photo: 'red_brick_03', photoTile: 2.6, pattern: 'brick', patternTile: 1.6 } },
+    floor: { color: '#8f6a4e', photoColor: '#e8d6c6', surface: wood('wood_floor'), roughness: 0.5, mirror: 0.45 },
+    ceiling: '#2a2623',
+    beams: { color: '#1c1b1b', metal: true },
+    columns: '#1c1b1b',
+    slats: null,
+    wainscot: null,
+    trim: '#1c1b1b',
+    frame: { color: '#151414', mat: '#f6f1e6' },
+    plaque: { bg: '#1c1b1b', text: '#f3e6d2' },
+    bench: '#3a2a20',
+    pendant: 'cylinder',
+    lightColor: '#ffcf8a',
+    ambient: 0.6,
+    sun: 0.85,
+    wash: 0.8,
+    pool: 0.42,
+  },
+};

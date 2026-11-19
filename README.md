@@ -1,28 +1,59 @@
 # Gallery Town
 
-누구나 자신만의 3D 전시관을 만들고, 캐릭터로 다른 사람의 전시관을 걸어 다니며 구경하는 브라우저 기반 소셜 전시관 플랫폼(MVP).
+누구나 자신만의 3D 전시관을 만들고, 캐릭터로 다른 사람의 전시관을 걸어 다니며 구경하는 브라우저 기반 소셜 전시관 플랫폼(로컬 MVP).
 
-- 3D 렌더링은 전부 브라우저(WebGL)에서 수행합니다. 서버는 데이터와 실시간 상태만 다룹니다.
-- 현재 단계: **Phase 0~1 완료 + Phase 2·3 일부** — 로그인 없이 광장을 돌아다니고, NPC 관람객을 만나고, 운영자 전시관 12곳에 들어가 작품을 감상할 수 있습니다.
-- 아직 없는 것: 로그인, 내 전시관 만들기, 이미지 업로드, 실시간 멀티플레이어, 백엔드 전체. 자세한 현황은 [docs/PROGRESS.md](docs/PROGRESS.md).
+- 3D 렌더링은 전부 브라우저(WebGL)에서 수행합니다. 서버는 데이터만 다룹니다.
+- **되는 것**: 로그인 없이 광장·전시 거리·전시관 둘러보기, NPC 관람객, 이메일 회원가입·로그인, 내 전시관 만들기, 사진 올리기와 액자 배치, 캐릭터 꾸미기, 그래픽 품질 선택.
+- **아직 없는 것**: 실시간 멀티플레이어, 소셜 로그인, 이메일 인증, 신고·관리자 기능, 배포. 자세한 현황은 [docs/PROGRESS.md](docs/PROGRESS.md).
 
-## 실행
+## 처음 실행 (새 PC)
 
-Node.js 22 이상, npm 10 이상이 필요합니다. 클라우드 계정이나 환경 변수는 필요 없습니다.
+필요한 것: Node.js 22 이상, npm 10 이상, Docker (Docker Desktop 등).
 
 ```bash
+git clone https://github.com/wonyong1008/momentGallery.git
+cd momentGallery
 npm install
-npm run dev        # http://localhost:5173
+cp .env.example .env      # 로컬 개발용 기본값. 고칠 필요 없음
+npm run db:up             # PostgreSQL 17 + Mailpit 컨테이너
+npm run db:migrate        # 테이블 생성
+npm run db:seed           # 운영자 전시관 12곳 등록 (여러 번 실행해도 중복 없음)
 ```
+
+그다음 터미널 두 개에서 각각:
+
+```bash
+npm run dev:api           # API 서버  http://127.0.0.1:8787
+```
+
+```bash
+npm run dev               # 웹        http://localhost:5173
+```
+
+브라우저에서 <http://localhost:5173> 을 엽니다. 웹 개발 서버가 `/api` 요청을 API 서버로 넘겨줍니다.
+
+API 서버 없이 `npm run dev` 만 실행해도 광장과 운영자 전시관은 볼 수 있습니다(번들된 시드 데이터). 로그인과 내 전시관만 비활성화됩니다.
+
+## 명령
 
 | 명령 | 설명 |
 | --- | --- |
-| `npm run dev` | 개발 서버 (Vite, 포트 5173) |
-| `npm run build` | 타입 검사 후 프로덕션 빌드 (`apps/web/dist`) |
-| `npm run preview` | 빌드 결과 미리 보기 |
-| `npm test` | 단위 테스트 (Vitest) |
-| `npm run typecheck` | 타입 검사만 |
-| `npm run seed:art` | 운영자 전시관 예시 작품(SVG) 다시 생성. 결정적이라 반복 실행해도 결과가 같습니다 |
+| `npm run dev` | 웹 개발 서버 (Vite, 5173) |
+| `npm run dev:api` | API 개발 서버 (Hono, 8787, 파일 변경 시 재시작) |
+| `npm run db:up` / `npm run db:down` | DB·Mailpit 컨테이너 시작 / 중지 (데이터는 볼륨에 남음) |
+| `npm run db:migrate` | 마이그레이션 적용 |
+| `npm run db:generate` | 스키마(`apps/api/src/db/schema.ts`)를 고친 뒤 마이그레이션 SQL 생성 |
+| `npm run db:seed` | 주제·운영자 전시관·작품 등록 (멱등) |
+| `npm run typecheck:all` | 웹 + API 타입 검사 |
+| `npm run test:all` | 웹 + API 테스트 (API 테스트는 DB 컨테이너가 켜져 있어야 함. 테스트용 DB `gallery_town_test` 를 스스로 만든다) |
+| `npm run build` | 웹 프로덕션 빌드 (`apps/web/dist`) |
+| `npm run seed:art` | 운영자 전시관 예시 작품(SVG) 다시 생성 |
+
+로컬 주소: 웹 5173 · API 8787 · PostgreSQL 5432 · Mailpit 웹 8025 (SMTP 1025). 컨테이너 포트는 모두 127.0.0.1 에만 열립니다.
+
+DB 를 완전히 비우려면 `docker compose down -v` (볼륨 삭제) 후 `db:up` → `db:migrate` → `db:seed`. 올린 사진은 `apps/api/storage/` 에 있으며 Git 에 포함되지 않습니다.
+
+비밀번호 재설정 메일을 받아 보려면 `.env` 에서 `SMTP_HOST`, `SMTP_PORT` 주석을 풀고 <http://127.0.0.1:8025> 를 엽니다. 풀지 않으면 링크가 API 서버 콘솔에 출력됩니다.
 
 ## 조작
 
@@ -30,48 +61,55 @@ npm run dev        # http://localhost:5173
 | --- | --- | --- |
 | 이동 | WASD / 방향키, 또는 바닥 클릭 | 왼쪽 아래 조이스틱, 또는 바닥 탭 |
 | 달리기 | Shift | — |
-| 시점 | 걷는 동안 자동으로 캐릭터 뒤를 따라감. 드래그하면 직접 둘러보기, 휠로 확대/축소 | 자동 따라가기 + 화면 드래그 |
-| 상호작용 (입장·나가기·작품 보기) | E, 또는 화면 아래 안내 버튼 클릭 | 화면 아래 안내 버튼 탭 |
-| 작품 확대 | 액자 클릭 또는 작품 앞에서 E. ←/→ 로 넘기기, Esc 로 닫기 | 액자 탭 |
+| 시점 | 걷는 동안 자동으로 캐릭터 뒤를 따라감. 드래그로 둘러보기, 휠로 확대/축소 | 자동 따라가기 + 화면 드래그 |
+| 상호작용 (입장·나가기·작품 보기) | E, 또는 화면 아래 안내 버튼 | 안내 버튼 탭 |
+| 작품 확대 | 액자 클릭 또는 작품 앞에서 E. ←/→, Esc | 액자 탭 |
+
+상단 메뉴: **내 전시관**(로그인·전시관 만들기·사진 올리기) · **탐색** · **주제** · **캐릭터**(머리·상의·바지·신발 색) · **설정**(그래픽 품질).
 
 ## 주소
 
 | 경로 | 장면 |
 | --- | --- |
 | `/` | 메인 광장 |
-| `/street/{categoryId}` | 주제별 전시 거리 (`photo`, `illustration`, `travel`, `pets`, `family`, `free`) |
-| `/gallery/{galleryId}` | 전시관 내부. 공유 링크로 직접 열 수 있고 새로고침해도 유지됩니다 |
+| `/street/{category}` | 주제별 전시 거리 (`photo`, `illustration`, `travel`, `pets`, `family`, `free`) |
+| `/gallery/{galleryId}` | 전시관 내부. 공유 링크로 직접 열 수 있음 |
+| `/reset-password?token=…` | 비밀번호 재설정 (메일의 링크) |
 
 ## 저장소 구조
 
 ```
-apps/web/                 프론트엔드 (React + TypeScript + Vite + Three.js/R3F)
-  scripts/                시드 작품 생성 스크립트
-  public/seed/            운영자 전시관 작품 SVG (생성물, 저장소에 포함)
-  src/data/               전시관·주제 데이터 (지금은 번들된 시드)
-  src/game/               렌더링과 무관한 게임 로직: 충돌, 입력, 레이아웃, NPC 상태 머신
-  src/three/              3D 컴포넌트: 캐릭터, 건물, 소품, 텍스처
-  src/scenes/             광장·거리·전시관 장면
-  src/ui/                 HUD, 패널, 확대 보기, 조이스틱
-docs/                     제품·설계·진행 문서
+apps/web/          프론트엔드 (React + TypeScript + Vite + three.js / React Three Fiber)
+  src/api/         API 클라이언트, 로그인 상태
+  src/data/        전시관 데이터 접근 (번들 시드 → API 로 교체)
+  src/game/        렌더링과 무관한 로직: 충돌, 입력, 레이아웃, NPC, 품질 단계
+  src/three/       3D 컴포넌트와 텍스처
+  src/scenes/      광장·거리·전시관 장면, 내부 테마 6종
+  src/ui/          HUD, 패널, 계정·내 전시관 화면
+  public/seed/     운영자 전시관 작품 (스크립트 생성물)
+  public/textures/ CC0 재질 텍스처
+apps/api/          백엔드 (Hono + Zod + Drizzle ORM + PostgreSQL)
+  src/db/          스키마, 마이그레이션 실행, 시드
+  src/routes/      auth · me · galleries · artworks · files
+  src/lib/         비밀번호·토큰, 이미지 처리, 저장소, 메일, 요청 제한
+  drizzle/         마이그레이션 SQL
+  test/            통합 테스트 (실제 PostgreSQL)
+packages/shared/   웹과 API 가 함께 쓰는 상수·타입 (주제, 테마, 팔레트, 제한, DTO)
+docs/              제품·설계·진행 문서
+docker-compose.yml PostgreSQL 17, Mailpit
 ```
-
-백엔드(`apps/api`)와 공용 타입(`packages/shared`)은 Phase 4 에서 추가합니다. 설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## 문서
 
 | 문서 | 내용 |
 | --- | --- |
-| [docs/PROGRESS.md](docs/PROGRESS.md) | **다음 작업을 이어가려면 여기부터.** 완료·진행·남은 일, 테스트 결과, 발견한 문제 |
-| [docs/TODO.md](docs/TODO.md) | 남은 작업 목록 |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | **이어서 작업하려면 여기부터.** 완료·남은 일, 테스트 결과, 성능 측정, 알려진 문제 |
+| [docs/TODO.md](docs/TODO.md) | 남은 작업 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 기술·기획 결정과 이유 |
 | [docs/PRD.md](docs/PRD.md) | 제품 요구사항 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 시스템 구조 |
-| [docs/API.md](docs/API.md) | API 명세 (초안, 미구현) |
-| [docs/AWS_COST.md](docs/AWS_COST.md) | AWS 구성안과 예상 비용 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 시스템 구조, 데이터 모델, 보안 |
+| [docs/API.md](docs/API.md) | REST API 명세 |
+| [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md) | 에셋 출처와 라이선스 |
 | [docs/TEST_PLAN.md](docs/TEST_PLAN.md) | 테스트 시나리오 |
+| [docs/AWS_COST.md](docs/AWS_COST.md) | AWS 비용 검토 (배포는 보류 중) |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | 변경 내역 |
-
-## 콘텐츠와 라이선스
-
-운영자 전시관의 작품 72점은 `apps/web/scripts/generate-seed-art.mjs` 가 코드로 그려 만든 자체 제작 이미지입니다. 외부 이미지·3D 모델·폰트 파일은 사용하지 않았습니다.

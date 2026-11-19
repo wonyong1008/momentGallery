@@ -438,6 +438,272 @@ button.wide {
   box-shadow: 0 0 0 3px var(--warm);
 }
 
+/* ── 폼 (로그인·내 전시관) ─────────────────── */
+.form {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field > span,
+.choice legend {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.field small {
+  font-size: 12px;
+  color: var(--muted);
+}
+input:not([type='checkbox']):not([type='file']),
+select,
+textarea {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+input[type='file'] {
+  font: inherit;
+  color: var(--muted);
+  max-width: 100%;
+}
+select option {
+  color: #1b212a;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--warm);
+  outline-offset: 1px;
+}
+textarea {
+  resize: vertical;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.link {
+  background: none;
+  border: none;
+  color: var(--brand);
+  padding: 4px;
+  justify-self: center;
+  font-size: 13px;
+}
+button.danger {
+  border-color: rgba(255, 120, 110, 0.5);
+  color: #ffb1a8;
+}
+.form-error {
+  color: #ffb1a8;
+  font-size: 14px;
+  margin: 0;
+}
+.form-notice {
+  color: var(--brand);
+  font-size: 14px;
+  margin: 0;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.tabs button {
+  flex: 1;
+  border-color: transparent;
+  background: transparent;
+}
+.tabs button.selected {
+  background: var(--ink);
+  color: #1b212a;
+  font-weight: 700;
+}
+.choice {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.choice legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+.theme-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.theme {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  border-radius: 14px;
+  padding: 8px;
+}
+.theme i {
+  display: block;
+  height: 42px;
+  border-radius: 9px;
+  margin-bottom: 4px;
+}
+.theme span {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.theme.selected {
+  border-color: var(--warm);
+  background: rgba(255, 211, 138, 0.14);
+}
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--warm);
+  flex: none;
+}
+.section {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.section summary {
+  cursor: pointer;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+.section summary em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--muted);
+  margin-left: 6px;
+}
+.artworks {
+  margin-top: 16px;
+}
+.artworks h3 {
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+.artwork-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.artwork-row img {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 9px;
+  background: #333;
+  flex: none;
+}
+.artwork-row > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.artwork-row input,
+.artwork-row select {
+  padding: 7px 10px !important;
+  font-size: 14px !important;
+}
+.artwork-row .row button {
+  flex: none;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.upload {
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+/* ── 캐릭터 꾸미기·설정 ───────────────────── */
+.avatar-editor {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+.avatar-preview {
+  width: 118px;
+  flex: none;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #2b3a4d, #1f2a38);
+  border: 1px solid var(--line);
+  padding: 8px 4px 2px;
+  position: sticky;
+  top: 0;
+}
+.avatar-parts {
+  flex: 1;
+  min-width: 0;
+}
+.avatar-parts fieldset {
+  border: none;
+  margin: 0 0 14px;
+  padding: 0;
+}
+.avatar-parts legend {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0;
+  margin-bottom: 8px;
+}
+.avatar-parts .swatches {
+  gap: 9px;
+}
+.avatar-parts .swatch {
+  width: 34px;
+  height: 34px;
+}
+.quality-list {
+  display: grid;
+  gap: 8px;
+}
+.quality {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  border-radius: 16px;
+  padding: 13px 16px;
+}
+.quality span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.quality.selected {
+  border-color: var(--warm);
+  background: rgba(255, 211, 138, 0.14);
+}
+
 /* ── 작품 확대 보기 ───────────────────────── */
 .lightbox {
   background: rgba(6, 8, 12, 0.84);
@@ -559,16 +825,31 @@ button.wide {
 }
 
 @media (max-width: 640px) {
+  .avatar-editor {
+    flex-direction: column;
+    align-items: center;
+  }
+  .avatar-parts {
+    width: 100%;
+  }
+  .hud-top nav {
+    flex-wrap: nowrap;
+    padding: 4px;
+    gap: 0;
+  }
   .hud-top nav button {
-    padding: 9px 10px;
+    padding: 9px 8px;
     font-size: 13px;
   }
   .hud-top nav button span {
     display: none;
   }
+  .brand {
+    padding: 8px 14px 9px;
+  }
   .brand span {
     font-size: 15px;
-    max-width: 52vw;
+    max-width: 38vw;
   }
   .lightbox-body figcaption {
     flex-direction: column;

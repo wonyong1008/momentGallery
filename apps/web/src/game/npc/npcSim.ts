@@ -31,6 +31,7 @@ export interface Npc {
   pants: string;
   skin: string;
   hair: string;
+  shoes: string;
 }
 
 const NAMES = ['미나', '준호', '소리', '태오', '하린', '도윤', '유나', '지후', '보라', '현우', '다온', '서준', '나래', '은호', '채아', '로이'];
@@ -38,6 +39,7 @@ const SHIRTS = ['#e76f51', '#2a9d8f', '#e9c46a', '#457b9d', '#9d4edd', '#f28482'
 const PANTS = ['#264653', '#3d405b', '#6d597a', '#4a4e69', '#5c4033', '#2f3e46'];
 const SKINS = ['#ffd9b3', '#f2c6a0', '#e0ac82', '#c68e63'];
 const HAIRS = ['#2b2118', '#4a3728', '#1b1b1b', '#7a5230', '#b08d57', '#5e5e6e'];
+const SHOES = ['#f4efe6', '#1f2430', '#8a5a3c', '#e4572e', '#3a86c8'];
 
 const ARRIVE_DISTANCE = 0.15;
 const TURN_SPEED = 5;
@@ -83,6 +85,7 @@ export class NpcSim {
         pants: pick(PANTS),
         skin: pick(SKINS),
         hair: pick(HAIRS),
+        shoes: pick(SHOES),
       };
       this.npcs.push(npc);
     }

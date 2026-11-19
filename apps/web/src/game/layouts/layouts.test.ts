@@ -93,7 +93,7 @@ describe('galleryLayout', () => {
   });
 
   it('작품이 10개 꽉 차도 이동 그래프가 유효하다', () => {
-    const artworks = FRAME_SLOTS.map((_, i) => ({ id: `a${i}`, title: '', description: '', imageUrl: '', slot: i }));
+    const artworks = FRAME_SLOTS.map((_, i) => ({ id: `a${i}`, title: '', description: '', imageUrl: '', slot: i, sortOrder: i }));
     expectWalkableGraph(buildGalleryLayout(artworks));
   });
 });

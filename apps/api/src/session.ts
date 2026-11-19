@@ -1,0 +1,97 @@
+// 세션 쿠키와 로그인 상태. 쿠키에는 무작위 토큰을, DB 에는 그 SHA-256 만 둔다.
+import { and, eq, gt } from 'drizzle-orm';
+import type { Context } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { createMiddleware } from 'hono/factory';
+import { normalizeAvatar, type UserDto } from '@gallery-town/shared';
+import { db } from './db/client';
+import { sessions, users, type UserRow } from './db/schema';
+import { env } from './env';
+import { randomToken, sha256Hex } from './lib/crypto';
+import { unauthorized } from './lib/errors';
+
+export type AppEnv = { Variables: { user: UserRow | null; sessionId: string | null } };
+
+export const SESSION_COOKIE = 'gt_session';
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const LAST_SEEN_INTERVAL_MS = 5 * 60 * 1000;
+
+function writeCookie(c: Context, token: string) {
+  setCookie(c, SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'Lax',
+    path: '/',
+    secure: env.isProduction,
+    maxAge: SESSION_TTL_MS / 1000,
+  });
+}
+
+/** 새 세션을 만들고 쿠키를 준다. 이 브라우저가 들고 있던 이전 세션은 지운다. */
+export async function startSession(c: Context<AppEnv>, userId: string): Promise<void> {
+  const previous = c.get('sessionId');
+  if (previous) await db.delete(sessions).where(eq(sessions.id, previous));
+  const token = randomToken();
+  await db.insert(sessions).values({
+    id: sha256Hex(token),
+    userId,
+    expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+    userAgent: c.req.header('user-agent')?.slice(0, 300) ?? null,
+  });
+  writeCookie(c, token);
+}
+
+export async function endSession(c: Context<AppEnv>): Promise<void> {
+  const sessionId = c.get('sessionId');
+  if (sessionId) await db.delete(sessions).where(eq(sessions.id, sessionId));
+  deleteCookie(c, SESSION_COOKIE, { path: '/', secure: env.isProduction });
+}
+
+/** 쿠키가 있으면 세션을 확인해 c.var.user 를 채운다. 남은 수명이 절반 아래면 연장한다. */
+export const loadSession = createMiddleware<AppEnv>(async (c, next) => {
+  c.set('user', null);
+  c.set('sessionId', null);
+  const token = getCookie(c, SESSION_COOKIE);
+  if (token && token.length <= 128) {
+    const id = sha256Hex(token);
+    const now = Date.now();
+    const [row] = await db
+      .select({ session: sessions, user: users })
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
+      .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date(now))))
+      .limit(1);
+    if (row) {
+      c.set('user', row.user);
+      c.set('sessionId', id);
+      const renew = row.session.expiresAt.getTime() - now < SESSION_TTL_MS / 2;
+      if (renew || now - row.session.lastSeenAt.getTime() > LAST_SEEN_INTERVAL_MS) {
+        await db
+          .update(sessions)
+          .set({ lastSeenAt: new Date(now), ...(renew ? { expiresAt: new Date(now + SESSION_TTL_MS) } : {}) })
+          .where(eq(sessions.id, id));
+        if (renew) writeCookie(c, token);
+      }
+    }
+  }
+  await next();
+});
+
+/** 로그인하지 않았으면 401 */
+export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
+  if (!c.get('user')) throw unauthorized();
+  await next();
+});
+
+export function currentUser(c: Context<AppEnv>): UserRow {
+  const user = c.get('user');
+  if (!user) throw unauthorized();
+  return user;
+}
+
+export const toUserDto = (user: UserRow): UserDto => ({
+  id: user.id,
+  email: user.email,
+  nickname: user.nickname,
+  avatar: normalizeAvatar(user.avatar),
+  createdAt: user.createdAt.toISOString(),
+});

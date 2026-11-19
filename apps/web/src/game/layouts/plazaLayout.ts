@@ -49,6 +49,8 @@ export interface PlazaLayout extends SceneLayout {
   benches: PlazaProp[];
   /** 시작 지점 옆의 안내 표지판 */
   infoSign: PlazaProp;
+  /** 건물과 게이트 사이의 돌 화단 (나무가 한 그루씩 서 있다) */
+  planters: PlazaProp[];
 }
 
 function build(): PlazaLayout {
@@ -110,6 +112,15 @@ function build(): PlazaLayout {
   }
 
   // 분수와 안쪽 산책로 사이: 시작 지점에서 정면 왼쪽에 보인다.
+  // 돌 화단: 건물과 게이트 사이(15° 어긋난 각도), 건물 앞줄보다 조금 안쪽
+  const planters: PlazaProp[] = [];
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const a = slotAngle(i) + Math.PI / SLOT_COUNT;
+    const p = polar(a, 22);
+    planters.push({ ...p, rotY: a });
+    colliders.push({ type: 'circle', ...p, r: 1.7, low: true });
+  }
+
   const infoSign: PlazaProp = { x: -2.7, z: 5.0, rotY: 0.3 };
   colliders.push({ type: 'circle', x: infoSign.x, z: infoSign.z, r: 0.6, low: true });
 
@@ -140,6 +151,7 @@ function build(): PlazaLayout {
     lamps,
     benches,
     infoSign,
+    planters,
   };
 }
 

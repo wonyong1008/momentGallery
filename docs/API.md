@@ -1,86 +1,116 @@
-# API 명세 (초안)
+# API 명세
 
-최종 수정: 2026-11-18. **아직 구현되지 않았습니다.** Phase 4~5 에서 구현하며 달라지면 이 문서를 먼저 고칩니다. 현재 프론트엔드는 번들된 시드 데이터(`apps/web/src/data/galleries.ts`)를 읽습니다.
+최종 수정: 2026-11-19. `apps/api` 에 구현되어 있고 통합 테스트(`apps/api/test`)로 검증됩니다. 실시간(WebSocket) 절만 아직 계획입니다.
 
 ## 공통
 
-- 기본 경로 `/api`, JSON, UTF-8.
-- 인증: 로그인 후 받은 세션(방식 미정 — DECISIONS "열려 있는 결정"). 아래에서 🔒 는 로그인 필요, 👑 는 관리자.
-- 오류: `{ "error": { "code": "NOT_FOUND", "message": "..." } }`. 코드: `BAD_REQUEST` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `CONFLICT` 409, `PAYLOAD_TOO_LARGE` 413, `RATE_LIMITED` 429.
-- 비공개 전시관은 소유자가 아니면 **존재하지 않는 것처럼** 404 를 돌려줍니다.
+- 기본 경로 `/api`, JSON, UTF-8. 로컬 주소 `http://127.0.0.1:8787`. 웹 개발 서버(5173)가 `/api` 를 이쪽으로 넘겨주므로 브라우저에서는 같은 출처입니다.
+- **인증**: 로그인하면 세션 쿠키 `gt_session` 을 받습니다 (HttpOnly, SameSite=Lax, Path=/, 30일, 운영 환경에서는 Secure). 남은 수명이 절반 아래로 내려가면 자동으로 연장됩니다. 아래 표에서 🔒 는 로그인 필요.
+- **CSRF**: `POST·PUT·PATCH·DELETE` 요청에 `Origin` 헤더가 있으면 `WEB_ORIGIN` 목록에 있어야 합니다. 아니면 403. CORS 는 켜져 있지 않습니다.
+- **본문 크기**: JSON 은 64KB, 이미지 업로드는 8MB 까지.
+- **오류 형식**: `{ "error": { "code": "…", "message": "한국어 설명" } }`
 
-## 자료 구조
+| 코드 | 상태 | 뜻 |
+| --- | --- | --- |
+| `BAD_REQUEST` | 400 | 입력값이 올바르지 않음 (현재 비밀번호가 틀린 경우 포함) |
+| `INVALID_TOKEN` | 400 | 재설정 링크가 만료됐거나 이미 사용됨 |
+| `UNAUTHORIZED` | 401 | 로그인 필요 |
+| `INVALID_CREDENTIALS` | 401 | 이메일 또는 비밀번호가 틀림 (어느 쪽인지 구분하지 않음) |
+| `FORBIDDEN` | 403 | 남의 공개 전시관·작품 수정, 허용되지 않은 출처 |
+| `NOT_FOUND` | 404 | 없음. **남의 비공개 전시관도 404** (존재를 드러내지 않음) |
+| `EMAIL_TAKEN` | 409 | 이미 가입된 이메일 |
+| `GALLERY_LIMIT` | 409 | 전시관 수 제한 초과 (지금은 회원당 1개) |
+| `ARTWORK_LIMIT` | 409 | 작품 수 제한 초과 (전시관당 10점) |
+| `SLOT_TAKEN` | 409 | 업로드 때 지정한 자리에 이미 작품이 있음 |
+| `PAYLOAD_TOO_LARGE` | 413 | 본문·이미지가 너무 큼 |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | JPEG·PNG·WebP 가 아님 (파일 내용으로 판단) |
+| `RATE_LIMITED` | 429 | 요청이 너무 잦음 |
+| `INTERNAL` | 500 | 서버 오류 |
 
-이미 프론트엔드가 쓰는 형태입니다 (`apps/web/src/data/types.ts`).
+자료 구조(`UserDto`, `GalleryDto`, `ArtworkDto`, `AvatarCustomization`, `GalleryLayoutData`)와 허용 값(주제, 내부 테마, 외관, 외벽 색, 캐릭터 팔레트, 길이 제한)은 `packages/shared/src/index.ts` 가 기준입니다.
 
-```ts
-type CategoryId = 'photo' | 'illustration' | 'travel' | 'pets' | 'family' | 'free';
+## 인증
 
-interface Gallery {
-  id: string;                 // 불변. /gallery/{id}
-  title: string;              // 1~40자
-  category: CategoryId;
-  description: string;        // 0~300자
-  ownerName: string;
-  exterior: 'classic' | 'modern' | 'cottage';
-  exteriorColor: string;      // #rrggbb
-  interiorTheme: 'white' | 'wood' | 'dark';
-  isPublic: boolean;
-  isOperator: boolean;
-  coverImageUrl: string;
-  artworks: Artwork[];        // 최대 10
-}
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `POST /auth/signup` | `{email, password, nickname, avatar?}` | 201 `{user}` + 세션 쿠키. 409 `EMAIL_TAKEN` |
+| `POST /auth/login` | `{email, password}` | 200 `{user}` + 세션 쿠키. 401 `INVALID_CREDENTIALS` |
+| `POST /auth/logout` | — | 204 (세션 삭제) |
+| `GET /auth/session` | — | `{user}` 또는 `{user: null}` |
+| `POST /auth/password-reset/request` | `{email}` | 항상 204 (가입 여부를 알려주지 않음). 가입된 주소면 30분짜리 링크를 메일로 보냄 |
+| `POST /auth/password-reset/confirm` | `{token, newPassword}` | 204. 그 사용자의 모든 세션이 끊김. 400 `INVALID_TOKEN` |
 
-interface Artwork {
-  id: string;
-  title: string;              // 0~60자
-  description: string;        // 0~300자
-  imageUrl: string;
-  slot: number;               // 0~9, 전시관 안에서 중복 불가
-}
-```
+- 비밀번호 8~128자, 별명 2~20자, 이메일은 소문자로 정규화합니다. `avatar` 는 팔레트 색만 허용하며 생략하면 기본 외형입니다.
+- 비밀번호는 Argon2id 해시로만 저장합니다.
+- 요청 제한: 가입·로그인·재설정 요청은 IP 당 분당 10회, IP+이메일 당 분당 5회.
+- 재설정 링크: `{WEB_ORIGIN 의 첫 주소}/reset-password?token=…`. 새로 요청하면 이전 미사용 링크는 무효가 되고, 링크는 한 번만 쓸 수 있습니다.
+
+## 내 정보 🔒
+
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `GET /me` | — | `UserDto` |
+| `PATCH /me` | `{nickname?, avatar?}` | `UserDto` |
+| `POST /me/password` | `{currentPassword, newPassword}` | 204. 이 브라우저를 뺀 다른 세션이 모두 끊김 |
+| `GET /me/galleries` | — | `{galleries: GalleryDto[]}` (공개·비공개 모두) |
+
+## 주제
+
+`GET /categories` → `{categories: [{slug, name}]}`
 
 ## 전시관
 
-| 메서드 | 경로 | 설명 |
+| 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| GET | `/galleries?category=&cursor=&limit=` | 공개 전시관 목록 (작품은 대표 이미지만) |
-| GET | `/galleries/{id}` | 전시관 상세. 비공개는 소유자만 |
-| GET | `/galleries/{id}/neighbors?session=` | 이웃 전시관 목록. 같은 `session` 값에는 같은 결과 |
-| GET | `/me/gallery` 🔒 | 내 전시관 (없으면 404) |
-| POST | `/me/gallery` 🔒 | 내 전시관 만들기. 이미 있으면 409 (회원당 1개) |
-| PATCH | `/me/gallery` 🔒 | 제목·소개·주제·템플릿·외관·공개 여부 수정 |
-| PUT | `/me/gallery/artworks` 🔒 | 작품 목록 전체 교체 (순서·슬롯·제목·설명). 저장된 이미지 키만 참조 가능 |
-| DELETE | `/me/gallery` 🔒 | 내 전시관과 이미지 삭제 |
+| `GET /galleries?category=<slug>` | — | `{galleries: GalleryDto[]}` 공개 전시관만. 운영자 전시관이 먼저, 그다음 최신순. 작품 포함 |
+| `GET /galleries/:id` | — | `GalleryDto`. 비공개는 주인만, 그 외에는 404 |
+| `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, isPublic}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT` |
+| `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto` |
+| `DELETE /galleries/:id` 🔒 | — | 204. 작품과 저장된 이미지 파일도 삭제 |
+| `PUT /galleries/:id/layout` 🔒 | `{slots: {작품ID: 자리}, frameStyle?}` | `GalleryDto`. 빠진 작품은 빈 자리 중 가장 앞에 배정. 모르는 작품·중복·범위 밖 자리는 400 |
 
-## 이미지 업로드
+- 전시관 ID 는 바뀌지 않습니다. 운영자 전시관은 `world-landscapes` 같은 이름, 사용자 전시관은 `g_` + 무작위 12자.
+- `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `white·wood·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
+- 운영자 전시관은 시스템 계정 소유라 API 로 고칠 수 없습니다 (403).
 
-1. `POST /me/gallery/uploads` 🔒 `{ contentType, size }` → `{ uploadUrl, imageKey, expiresAt }`. 서버가 형식(JPEG·PNG·WebP), 크기(예: 2MB 이하), 개수(10장)를 확인하고 서버가 정한 무작위 키로 사전 서명 URL 을 발급합니다.
-2. 브라우저가 리사이즈·EXIF 제거를 마친 파일을 `uploadUrl` 로 PUT.
-3. `POST /me/gallery/uploads/{imageKey}/complete` 🔒 → 서버가 저장된 파일의 매직 바이트와 크기를 다시 확인한 뒤 사용 가능 상태로 표시. 실패하면 파일을 지웁니다.
+## 작품
 
-비공개 전시관의 `imageUrl` 은 짧은 만료의 서명 URL 로 내려줍니다.
-
-## 인증·신고·관리
-
-| 메서드 | 경로 | 설명 |
+| 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| GET | `/me` 🔒 | 내 정보 (표시 이름, 전시관 보유 여부) |
-| POST | `/reports` | `{ galleryId, artworkId?, reason }` 신고. IP 기준 Rate Limit |
-| GET | `/admin/reports` 👑 | 신고 목록 |
-| POST | `/admin/galleries/{id}/hide` 👑 | 전시관 숨김 |
-| DELETE | `/admin/galleries/{id}/artworks/{artworkId}` 👑 | 작품 삭제 |
+| `GET /galleries/:id/artworks` | — | `{artworks: ArtworkDto[]}` |
+| `POST /galleries/:id/artworks` 🔒 | multipart: `image`(파일), `title`, `description`, `slot?` | 201 `ArtworkDto`. 409 `ARTWORK_LIMIT` / `SLOT_TAKEN`, 413, 415 |
+| `PATCH /artworks/:id` 🔒 | `{title?, description?, sortOrder?, slot?}` | `ArtworkDto`. `slot` 을 이미 쓰는 자리로 바꾸면 두 작품의 자리가 서로 바뀜 |
+| `DELETE /artworks/:id` 🔒 | — | 204. 이미지 파일도 삭제 |
 
-## 실시간 (WebSocket)
+- `title` 1~60자, `description` 0~300자, `slot` 0~9 (전시관 안에서 겹치지 않음). `slot` 을 생략하면 빈 자리 중 가장 앞.
+- **업로드 처리**: 파일 이름과 Content-Type 을 믿지 않고 실제로 디코딩해 JPEG·PNG·WebP 인지 확인합니다. EXIF 방향을 반영한 뒤 긴 변 1600px 이하의 WebP 로 다시 인코딩해 저장하므로 촬영 위치 같은 메타데이터가 남지 않습니다. 저장 이름은 서버가 만든 무작위 값입니다.
+- `imageUrl`: 운영자 작품은 웹의 정적 경로(`/seed/…`), 올린 작품은 `/api/files/galleries/<전시관ID>/<무작위>.webp`.
+
+## 이미지 파일
+
+`GET /files/<저장 키>` → `image/webp`
+
+- DB 에 등록된 키만 내보냅니다. 형식에 맞지 않는 경로(`..` 등)는 404.
+- 공개 전시관의 이미지는 `Cache-Control: public, max-age=31536000, immutable`, 비공개는 주인에게만 `private, no-store` 로 주고 그 외에는 404.
+
+## 기타
+
+`GET /health` → `{status: "ok"}`
+
+## 아직 없는 것
+
+신고·관리자 API, 이메일 인증, 소셜 로그인, 목록 페이지 나누기, 이웃 전시관 추천.
+
+## 실시간 (WebSocket) — 계획, 미구현
 
 Room ID 는 경로와 같습니다: `plaza`, `street:{category}`, `gallery:{id}`. 서버는 같은 Room 안에서만 중계합니다.
 
 | 방향 | 메시지 | 내용 |
 | --- | --- | --- |
-| C→S | `join` | `{ room, name, look }` |
-| S→C | `welcome` | `{ id, peers: [{ id, name, look, x, z, yaw, state }] }` |
+| C→S | `join` | `{ room }` — 이름과 외형은 세션의 사용자 정보에서 가져옴 |
+| S→C | `welcome` | `{ id, peers: [{ id, name, avatar, x, z, yaw, state }] }` |
 | C→S | `move` | `{ x, z, yaw, state }` — 움직일 때만, 초당 최대 5회 |
 | S→C | `peer` | `{ id, x, z, yaw, state }` |
-| S→C | `joined` / `left` | `{ id, name, look }` / `{ id }` |
+| S→C | `joined` / `left` | `{ id, name, avatar }` / `{ id }` |
 
-`state`: `idle` \| `walk` \| `look`. 서버는 좌표 범위와 전송 빈도를 검증하고 Room 정원(30명)을 넘으면 새 인스턴스를 만듭니다. NPC 는 서버로 보내지 않으며 접속자 수에 포함하지 않습니다.
+`avatar` 는 `AvatarCustomization` 이므로 다른 접속자에게도 꾸민 모습 그대로 보입니다. NPC 는 서버로 보내지 않으며 접속자 수에 포함하지 않습니다.

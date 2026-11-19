@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { INTERIOR_THEMES } from '@gallery-town/shared';
 import { describe, expect, it } from 'vitest';
 import { FRAME_SLOTS } from '../game/layouts/galleryLayout';
+import { GALLERY_THEMES } from '../scenes/galleryThemes';
 import { CATEGORIES } from './categories';
 import { getGallery, listGalleries, listGalleriesByCategory, recommendGalleries } from './galleries';
 
@@ -26,7 +28,7 @@ describe('운영자 시드 전시관', () => {
       expect(g.isPublic).toBe(true);
       expect(g.title).toBeTruthy();
       expect(g.description).toBeTruthy();
-      expect(['white', 'wood', 'dark']).toContain(g.interiorTheme);
+      expect(INTERIOR_THEMES).toContain(g.interiorTheme);
       expect(['classic', 'modern', 'cottage']).toContain(g.exterior);
     }
   });
@@ -41,12 +43,13 @@ describe('운영자 시드 전시관', () => {
         expect(a.slot).toBeLessThan(FRAME_SLOTS.length);
         expect(existsSync(join(publicDir, a.imageUrl)), `${a.imageUrl} 없음 (npm run seed:art)`).toBe(true);
       }
-      expect(existsSync(join(publicDir, g.coverImageUrl))).toBe(true);
+      expect(existsSync(join(publicDir, g.coverImageUrl ?? ''))).toBe(true);
     }
   });
 
-  it('세 가지 내부 테마가 모두 쓰인다', () => {
-    expect(new Set(listGalleries().map((g) => g.interiorTheme))).toEqual(new Set(['white', 'wood', 'dark']));
+  it('여섯 가지 내부 테마가 모두 쓰이고 테마마다 정의가 있다', () => {
+    expect(new Set(listGalleries().map((g) => g.interiorTheme))).toEqual(new Set(INTERIOR_THEMES));
+    for (const t of INTERIOR_THEMES) expect(GALLERY_THEMES[t].name).toBeTruthy();
   });
 
   it('ID 로 조회할 수 있고 없는 ID 는 undefined 다', () => {

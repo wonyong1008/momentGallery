@@ -1,13 +1,17 @@
+import { CATEGORIES as SHARED } from '@gallery-town/shared';
 import type { Category, CategoryId } from './types';
 
-export const CATEGORIES: Category[] = [
-  { id: 'photo', name: '사진', streetName: '사진 거리', color: '#3d7ea6' },
-  { id: 'illustration', name: '그림·일러스트', streetName: '그림·일러스트 거리', color: '#d1637c' },
-  { id: 'travel', name: '여행', streetName: '여행 거리', color: '#2a9d8f' },
-  { id: 'pets', name: '반려동물', streetName: '반려동물 거리', color: '#e09f3e' },
-  { id: 'family', name: '가족·추억', streetName: '가족·추억 거리', color: '#b5654a' },
-  { id: 'free', name: '자유 주제', streetName: '자유 주제 거리', color: '#7b5ea7' },
-];
+/** 주제별 대표 색 (게이트·지붕·차양에 쓰인다) */
+const COLORS: Record<CategoryId, string> = {
+  photo: '#3f78b8',
+  illustration: '#d9688a',
+  travel: '#2f9d8f',
+  pets: '#e2a23a',
+  family: '#c0694a',
+  free: '#8061b5',
+};
+
+export const CATEGORIES: Category[] = SHARED.map((c) => ({ id: c.slug, name: c.name, streetName: `${c.name} 거리`, color: COLORS[c.slug] }));
 
 export function getCategory(id: string): Category | undefined {
   return CATEGORIES.find((c) => c.id === id);

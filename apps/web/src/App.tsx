@@ -1,39 +1,58 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { PerformanceMonitor } from '@react-three/drei';
 import { getCategory } from './data/categories';
-import { getGallery } from './data/galleries';
+import { loadSession, saveAvatarToAccount } from './api/auth';
+import { fetchGallery, getGallery, loadGalleriesFromApi } from './data/galleries';
 import type { Category, Gallery } from './data/types';
 import { useKeyboard, useLookControls } from './game/controls';
 import { setNavigator } from './game/nav';
-import { isTouch, quality } from './game/quality';
+import { isTouch } from './game/quality';
 import { GalleryScene } from './scenes/GalleryScene';
 import { PlazaScene } from './scenes/PlazaScene';
 import { StreetScene } from './scenes/StreetScene';
-import { useGame } from './store';
+import { useGame, useQuality } from './store';
 import { Hud } from './ui/Hud';
 import { Joystick } from './ui/Joystick';
 import { Lightbox } from './ui/Lightbox';
+import { useResetLink } from './ui/AccountPanel';
 import { Panels } from './ui/Panels';
+
+/** 세로로 긴 화면(휴대폰)에서는 좌우가 좁게 보이므로 시야각을 넓힌다. */
+function ResponsiveFov() {
+  const camera = useThree((s) => s.camera);
+  const aspect = useThree((s) => s.size.width / s.size.height);
+  useEffect(() => {
+    const cam = camera as import('three').PerspectiveCamera;
+    cam.fov = aspect < 0.75 ? 74 : aspect < 1.1 ? 62 : 55;
+    cam.updateProjectionMatrix();
+  }, [camera, aspect]);
+  return null;
+}
 
 type Route =
   | { scene: 'plaza' }
   | { scene: 'street'; category: Category }
   | { scene: 'gallery'; gallery: Gallery }
+  /** 목록에 없는 전시관: 서버에 물어보는 중 */
+  | { scene: 'loading'; galleryId: string }
   | { scene: 'notFound' };
 
-function parseRoute(pathname: string): Route {
+function parseRoute(pathname: string, missing: ReadonlySet<string>): Route {
   const parts = pathname.split('/').filter(Boolean);
-  if (parts.length === 0) return { scene: 'plaza' };
+  // 비밀번호 재설정 링크는 광장 위에 패널을 띄운다.
+  if (parts.length === 0 || pathname === '/reset-password') return { scene: 'plaza' };
   if (parts.length === 2 && parts[0] === 'street') {
     const category = getCategory(parts[1]);
     if (category) return { scene: 'street', category };
   }
   if (parts.length === 2 && parts[0] === 'gallery') {
-    const gallery = getGallery(decodeURIComponent(parts[1]));
-    // 비공개 전시관은 존재 여부도 드러내지 않는다 (소유자 확인은 Phase 4 에서 추가).
-    if (gallery?.isPublic) return { scene: 'gallery', gallery };
+    const id = decodeURIComponent(parts[1]);
+    const gallery = getGallery(id);
+    // 비공개 전시관은 서버가 주인에게만 내려주므로, 목록에 있다면 볼 수 있는 것이다.
+    if (gallery) return { scene: 'gallery', gallery };
+    if (!missing.has(id)) return { scene: 'loading', galleryId: id };
   }
   return { scene: 'notFound' };
 }
@@ -44,15 +63,45 @@ export function App() {
   const navigate = useNavigate();
   const stage = useRef<HTMLDivElement>(null);
   const touch = isTouch;
-  // 모바일은 픽셀 밀도를 낮게 제한하고, 프레임이 떨어지면 더 낮춘다.
-  const [maxDpr, setMaxDpr] = useState(quality.maxDpr);
+  const quality = useQuality();
+  // 프레임이 계속 떨어지면 품질 설정과 별개로 해상도 배율을 1로 낮춘다.
+  const [throttled, setThrottled] = useState(false);
+  const maxDpr = throttled ? 1 : quality.maxDpr;
   // 첫 화면이 그려질 때까지 로딩 화면을 보여준다.
   const [booted, setBooted] = useState(false);
   const fading = useGame((s) => s.fading);
-  const route = useMemo(() => parseRoute(location.pathname), [location.pathname]);
+  const dataVersion = useGame((s) => s.dataVersion);
+  /** 서버에도 없다고 확인된 전시관 ID */
+  const [missing, setMissing] = useState<ReadonlySet<string>>(() => new Set());
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- dataVersion: 전시관 목록이 바뀌면 다시 계산
+  const route = useMemo(() => parseRoute(location.pathname, missing), [location.pathname, missing, dataVersion]);
+  const loadingId = route.scene === 'loading' ? route.galleryId : null;
 
   useKeyboard();
   useLookControls(stage);
+  useResetLink();
+
+  // 시작할 때 로그인 상태와 전시관 목록을 서버에서 받는다. 서버가 없으면 번들된 운영자 전시관만 보인다.
+  useEffect(() => {
+    void loadSession();
+    void loadGalleriesFromApi();
+    // 로그인 중에 캐릭터를 꾸미면 계정에도 저장한다.
+    return useGame.subscribe((s, prev) => {
+      if (s.avatar !== prev.avatar) saveAvatarToAccount(s.avatar);
+    });
+  }, []);
+
+  // 목록에 없는 전시관(방금 만든 것, 내 비공개 전시관, 다른 사람의 새 전시관)은 서버에 직접 물어본다.
+  useEffect(() => {
+    if (!loadingId) return;
+    let alive = true;
+    void fetchGallery(loadingId).then((g) => {
+      if (alive && !g) setMissing((m) => new Set(m).add(loadingId));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [loadingId]);
 
   useEffect(() => {
     setNavigator((path) => navigate(path));
@@ -68,6 +117,7 @@ export function App() {
   if (route.scene === 'plaza') label = '메인 광장';
   else if (route.scene === 'street') label = route.category.streetName;
   else if (route.scene === 'gallery') label = route.gallery.title;
+  else if (route.scene === 'loading') label = '전시관 찾는 중';
 
   useEffect(() => {
     document.title = route.scene === 'plaza' ? 'Gallery Town' : `${label} · Gallery Town`;
@@ -76,19 +126,22 @@ export function App() {
   return (
     <div className="app">
       <div className="stage" ref={stage}>
+        {/* 안티앨리어싱은 렌더러를 만들 때만 정할 수 있어 바뀌면 캔버스를 새로 만든다. */}
         <Canvas
+          key={quality.antialias ? 'aa' : 'no-aa'}
           dpr={[1, maxDpr]}
-          shadows={quality.shadows ? 'percentage' : false}
+          shadows={quality.shadowMapSize > 0 ? 'percentage' : false}
           camera={{ fov: 55, near: 0.1, far: 5000, position: [0, 6, 22] }}
-          gl={{ antialias: !touch, powerPreference: 'high-performance' }}
-          onCreated={({ gl }) => {
-            // 개발 모드에서만: 드로우콜·삼각형 수를 콘솔에서 확인할 수 있게 한다 (__gl.info.render)
-            if (import.meta.env.DEV) Object.assign(window, { __gl: gl });
+          gl={{ antialias: quality.antialias, powerPreference: 'high-performance' }}
+          onCreated={({ gl, scene }) => {
+            // 개발 모드에서만: 드로우콜·삼각형 수·텍스처 메모리를 콘솔에서 확인할 수 있게 한다 (__perf())
+            if (import.meta.env.DEV) Object.assign(window, { __gl: gl, __scene: scene });
             // 셰이더 컴파일과 첫 프레임이 끝난 뒤 로딩 화면을 걷는다.
             window.setTimeout(() => setBooted(true), 350);
           }}
         >
-          <PerformanceMonitor onDecline={() => setMaxDpr(1)} />
+          <PerformanceMonitor onDecline={() => setThrottled(true)} />
+          <ResponsiveFov />
           <Suspense fallback={null}>
             {/* key 를 경로로 두어 장면이 바뀔 때 이전 장면의 리소스를 모두 해제한다. */}
             {route.scene === 'plaza' && <PlazaScene key="plaza" />}
@@ -112,9 +165,9 @@ export function App() {
       )}
 
       <div className={fading ? 'fade on' : 'fade'} aria-hidden />
-      <div className={booted || route.scene === 'notFound' ? 'boot done' : 'boot'} aria-hidden={booted}>
+      <div className={(booted && route.scene !== 'loading') || route.scene === 'notFound' ? 'boot done' : 'boot'} aria-hidden={booted}>
         <strong>Gallery Town</strong>
-        <p>광장을 준비하고 있어요</p>
+        <p>{route.scene === 'loading' ? '전시관을 불러오고 있어요' : '광장을 준비하고 있어요'}</p>
         <i />
       </div>
     </div>

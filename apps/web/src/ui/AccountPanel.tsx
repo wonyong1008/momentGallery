@@ -1,0 +1,585 @@
+// "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, type ExteriorStyle, type GalleryDto, type UserDto } from '@gallery-town/shared';
+import { login, logout, signup, useAuth } from '../api/auth';
+import { api, ApiError, type GalleryInput } from '../api/client';
+import { CATEGORIES } from '../data/categories';
+import { loadGalleriesFromApi, removeGallery, upsertGallery } from '../data/galleries';
+import { goTo } from '../game/nav';
+import { GALLERY_THEMES } from '../scenes/galleryThemes';
+import { useGame } from '../store';
+
+const EXTERIOR_NAMES: Record<ExteriorStyle, string> = { classic: '클래식', modern: '모던', cottage: '코티지' };
+/** 액자 슬롯 이름 (game/layouts/galleryLayout.ts 의 FRAME_SLOTS 순서) */
+const SLOT_NAMES = ['안쪽 벽 왼쪽', '안쪽 벽 오른쪽', '왼쪽 벽 안쪽', '오른쪽 벽 안쪽', '왼쪽 벽 가운데', '오른쪽 벽 가운데', '왼쪽 벽 문 쪽', '오른쪽 벽 문 쪽', '문 옆 왼쪽', '문 옆 오른쪽'];
+const ACCEPT = 'image/jpeg,image/png,image/webp';
+
+const message = (e: unknown) => (e instanceof ApiError ? e.message : '문제가 생겼습니다. 다시 시도해 주세요.');
+
+function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+/** 요청을 보내는 동안 버튼을 잠그고, 결과 메시지를 보여주는 공통 처리 */
+function useSubmit() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const run = async (fn: () => Promise<string | void>) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const done = await fn();
+      if (done) setNotice(done);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const status = (
+    <>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="form-notice" role="status">
+          {notice}
+        </p>
+      )}
+    </>
+  );
+  return { busy, run, status };
+}
+
+export function AccountPanel() {
+  const user = useAuth((s) => s.user);
+  const ready = useAuth((s) => s.ready);
+  const offline = useAuth((s) => s.offline);
+
+  if (!ready) return <p className="panel-note">로그인 상태를 확인하고 있습니다…</p>;
+  if (offline) {
+    return (
+      <>
+        <p>서버에 연결할 수 없어 로그인과 내 전시관 기능을 쓸 수 없습니다.</p>
+        <p className="panel-note">광장과 운영자 전시관은 그대로 둘러볼 수 있습니다. 개발 환경이라면 API 서버(npm run dev:api)와 데이터베이스(npm run db:up)가 켜져 있는지 확인하세요.</p>
+      </>
+    );
+  }
+  if (!user) return <AuthForms />;
+  return (
+    <>
+      <MyGallery user={user} />
+      <Profile user={user} />
+    </>
+  );
+}
+
+// ── 로그인·회원가입·비밀번호 재설정 ───────────────────────
+function AuthForms() {
+  const resetToken = window.location.pathname === '/reset-password' ? new URLSearchParams(window.location.search).get('token') : null;
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot' | 'reset'>(resetToken ? 'reset' : 'login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [nickname, setNickname] = useState('');
+  const { busy, run, status } = useSubmit();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      if (mode === 'login') {
+        await login({ email, password });
+        await loadGalleriesFromApi();
+      } else if (mode === 'signup') {
+        await signup({ email, password, nickname });
+      } else if (mode === 'forgot') {
+        await api.requestPasswordReset(email);
+        return '가입된 주소라면 비밀번호를 다시 정하는 메일을 보냈습니다. (개발 환경에서는 Mailpit http://localhost:8025 에서 확인)';
+      } else if (resetToken) {
+        await api.confirmPasswordReset(resetToken, password);
+        setMode('login');
+        setPassword('');
+        return '비밀번호를 바꿨습니다. 새 비밀번호로 로그인하세요.';
+      }
+    });
+  };
+
+  const emailField = (
+    <Field label="이메일">
+      <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+    </Field>
+  );
+  const passwordField = (label: string, auto: string) => (
+    <Field label={label} hint={mode === 'login' ? undefined : `${LIMITS.passwordMin}자 이상`}>
+      <input type="password" autoComplete={auto} required minLength={mode === 'login' ? 1 : LIMITS.passwordMin} maxLength={LIMITS.passwordMax} value={password} onChange={(e) => setPassword(e.target.value)} />
+    </Field>
+  );
+
+  return (
+    <form className="form" onSubmit={submit}>
+      {mode !== 'reset' && mode !== 'forgot' && (
+        <div className="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'selected' : ''} onClick={() => setMode('login')}>
+            로그인
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'selected' : ''} onClick={() => setMode('signup')}>
+            회원가입
+          </button>
+        </div>
+      )}
+      {mode === 'login' && (
+        <>
+          {emailField}
+          {passwordField('비밀번호', 'current-password')}
+        </>
+      )}
+      {mode === 'signup' && (
+        <>
+          <p className="panel-note">가입하면 내 전시관을 만들 수 있고, 지금 꾸민 캐릭터 모습이 계정에 저장됩니다.</p>
+          {emailField}
+          <Field label="별명" hint={`${LIMITS.nicknameMin}~${LIMITS.nicknameMax}자. 전시관에 '만든 이'로 표시됩니다`}>
+            <input autoComplete="nickname" required minLength={LIMITS.nicknameMin} maxLength={LIMITS.nicknameMax} value={nickname} onChange={(e) => setNickname(e.target.value)} />
+          </Field>
+          {passwordField('비밀번호', 'new-password')}
+        </>
+      )}
+      {mode === 'forgot' && (
+        <>
+          <p className="panel-note">가입한 이메일을 입력하면 비밀번호를 다시 정하는 링크를 보내 드립니다.</p>
+          {emailField}
+        </>
+      )}
+      {mode === 'reset' && passwordField('새 비밀번호', 'new-password')}
+      {status}
+      <button type="submit" className="primary wide" disabled={busy}>
+        {mode === 'login' ? '로그인' : mode === 'signup' ? '가입하기' : mode === 'forgot' ? '재설정 메일 보내기' : '비밀번호 바꾸기'}
+      </button>
+      {mode === 'login' && (
+        <button type="button" className="link" onClick={() => setMode('forgot')}>
+          비밀번호를 잊으셨나요?
+        </button>
+      )}
+      {(mode === 'forgot' || mode === 'reset') && (
+        <button type="button" className="link" onClick={() => setMode('login')}>
+          로그인으로 돌아가기
+        </button>
+      )}
+    </form>
+  );
+}
+
+// ── 프로필 ───────────────────────────────────────────────
+function Profile({ user }: { user: UserDto }) {
+  const [nickname, setNickname] = useState(user.nickname);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const profile = useSubmit();
+  const pw = useSubmit();
+
+  return (
+    <details className="section">
+      <summary>
+        내 프로필 <em>{user.email}</em>
+      </summary>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void profile.run(async () => {
+            useAuth.getState().setUser(await api.updateMe({ nickname }));
+            await loadGalleriesFromApi();
+            return '별명을 바꿨습니다.';
+          });
+        }}
+      >
+        <Field label="별명">
+          <input required minLength={LIMITS.nicknameMin} maxLength={LIMITS.nicknameMax} value={nickname} onChange={(e) => setNickname(e.target.value)} />
+        </Field>
+        {profile.status}
+        <button type="submit" disabled={profile.busy || nickname === user.nickname}>
+          별명 저장
+        </button>
+      </form>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void pw.run(async () => {
+            await api.changePassword({ currentPassword, newPassword });
+            setCurrentPassword('');
+            setNewPassword('');
+            return '비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해야 합니다.';
+          });
+        }}
+      >
+        <Field label="현재 비밀번호">
+          <input type="password" autoComplete="current-password" required value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+        </Field>
+        <Field label="새 비밀번호" hint={`${LIMITS.passwordMin}자 이상`}>
+          <input type="password" autoComplete="new-password" required minLength={LIMITS.passwordMin} maxLength={LIMITS.passwordMax} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+        </Field>
+        {pw.status}
+        <button type="submit" disabled={pw.busy}>
+          비밀번호 바꾸기
+        </button>
+      </form>
+      <button
+        type="button"
+        className="wide"
+        onClick={() => {
+          void logout().then(() => loadGalleriesFromApi());
+        }}
+      >
+        로그아웃
+      </button>
+    </details>
+  );
+}
+
+// ── 내 전시관 ────────────────────────────────────────────
+function MyGallery({ user }: { user: UserDto }) {
+  const [gallery, setGallery] = useState<GalleryDto | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .myGalleries()
+      .then((list) => {
+        if (!alive) return;
+        // 지금은 회원당 1개. 여러 개가 되면 여기서 목록을 보여준다.
+        setGallery(list[0] ?? null);
+        list.forEach(upsertGallery);
+        setLoaded(true);
+      })
+      .catch((e) => alive && setLoadError(message(e)));
+    return () => {
+      alive = false;
+    };
+  }, [user.id]);
+
+  const apply = (g: GalleryDto) => {
+    setGallery(g);
+    upsertGallery(g);
+  };
+  /** 작품이 바뀐 뒤 서버의 최신 상태(슬롯·대표 이미지 포함)를 다시 받는다. */
+  const refresh = async (id: string) => apply(await api.gallery(id));
+
+  if (loadError) return <p className="form-error">{loadError}</p>;
+  if (!loaded) return <p className="panel-note">내 전시관을 불러오는 중…</p>;
+
+  if (!gallery) {
+    return (
+      <>
+        <p>
+          <strong>{user.nickname}</strong> 님, 아직 전시관이 없습니다. 이름과 분위기를 정하고 사진을 걸어 보세요.
+        </p>
+        <GalleryForm onSaved={apply} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="row">
+        <button type="button" className="primary" onClick={() => goTo(`/gallery/${gallery.id}`)}>
+          내 전시관으로 가기
+        </button>
+        <CopyLink id={gallery.id} />
+      </div>
+      {!gallery.isPublic && <p className="panel-note">비공개 상태입니다. 나만 들어갈 수 있고 거리와 탐색 목록에 나오지 않습니다.</p>}
+      <Artworks gallery={gallery} onChanged={() => refresh(gallery.id)} />
+      <details className="section">
+        <summary>전시관 정보·분위기 바꾸기</summary>
+        <GalleryForm gallery={gallery} onSaved={apply} />
+        <DeleteGallery
+          gallery={gallery}
+          onDeleted={() => {
+            removeGallery(gallery.id);
+            setGallery(null);
+          }}
+        />
+      </details>
+    </>
+  );
+}
+
+function CopyLink({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = `${window.location.origin}/gallery/${id}`;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard
+          .writeText(url)
+          .then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1800);
+          })
+          .catch(() => window.prompt('이 주소를 복사해 공유하세요', url));
+      }}
+    >
+      {copied ? '복사됨' : '링크 복사'}
+    </button>
+  );
+}
+
+function GalleryForm({ gallery, onSaved }: { gallery?: GalleryDto; onSaved: (g: GalleryDto) => void }) {
+  const [form, setForm] = useState<GalleryInput>(() => ({
+    title: gallery?.title ?? '',
+    description: gallery?.description ?? '',
+    category: gallery?.category ?? 'photo',
+    interiorTheme: gallery?.interiorTheme ?? 'white',
+    exterior: gallery?.exterior ?? 'cottage',
+    exteriorColor: gallery?.exteriorColor ?? EXTERIOR_COLORS[0],
+    isPublic: gallery?.isPublic ?? true,
+  }));
+  const { busy, run, status } = useSubmit();
+  const set = <K extends keyof GalleryInput>(key: K, value: GalleryInput[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(async () => {
+          onSaved(gallery ? await api.updateGallery(gallery.id, form) : await api.createGallery(form));
+          return gallery ? '저장했습니다. 전시관에 바로 반영됩니다.' : undefined;
+        });
+      }}
+    >
+      <Field label="전시관 이름">
+        <input required maxLength={LIMITS.galleryTitleMax} value={form.title} onChange={(e) => set('title', e.target.value)} />
+      </Field>
+      <Field label="주제" hint="공개 전시관은 이 주제의 전시 거리에 세워집니다">
+        <select value={form.category} onChange={(e) => set('category', e.target.value as GalleryInput['category'])}>
+          {CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="소개">
+        <textarea rows={2} maxLength={LIMITS.galleryDescriptionMax} value={form.description} onChange={(e) => set('description', e.target.value)} />
+      </Field>
+      <fieldset className="choice">
+        <legend>내부 분위기</legend>
+        <div className="theme-grid">
+          {INTERIOR_THEMES.map((id) => {
+            const t = GALLERY_THEMES[id];
+            return (
+              <button type="button" key={id} aria-pressed={form.interiorTheme === id} className={form.interiorTheme === id ? 'theme selected' : 'theme'} onClick={() => set('interiorTheme', id)}>
+                <i style={{ background: `linear-gradient(135deg, ${t.wall.color} 0 55%, ${t.floor.color} 55% 100%)` }} />
+                <strong>{t.name}</strong>
+                <span>{t.summary}</span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <fieldset className="choice">
+        <legend>건물 모양과 외벽 색</legend>
+        <div className="tabs">
+          {EXTERIOR_STYLES.map((s) => (
+            <button type="button" key={s} aria-pressed={form.exterior === s} className={form.exterior === s ? 'selected' : ''} onClick={() => set('exterior', s)}>
+              {EXTERIOR_NAMES[s]}
+            </button>
+          ))}
+        </div>
+        <div className="swatches">
+          {EXTERIOR_COLORS.map((c) => (
+            <button type="button" key={c} className={c === form.exteriorColor ? 'swatch selected' : 'swatch'} style={{ background: c }} aria-label={`외벽 색 ${c}`} aria-pressed={c === form.exteriorColor} onClick={() => set('exteriorColor', c)} />
+          ))}
+        </div>
+      </fieldset>
+      <label className="check">
+        <input type="checkbox" checked={form.isPublic} onChange={(e) => set('isPublic', e.target.checked)} />
+        <span>공개하기 — 누구나 방문할 수 있고 전시 거리에 건물이 세워집니다</span>
+      </label>
+      {status}
+      <button type="submit" className="primary wide" disabled={busy}>
+        {gallery ? '저장' : '전시관 만들기'}
+      </button>
+    </form>
+  );
+}
+
+function DeleteGallery({ gallery, onDeleted }: { gallery: GalleryDto; onDeleted: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const { busy, run, status } = useSubmit();
+  if (!confirming) {
+    return (
+      <button type="button" className="danger wide" onClick={() => setConfirming(true)}>
+        전시관 삭제
+      </button>
+    );
+  }
+  return (
+    <div className="form">
+      <p className="form-error">전시관과 올린 사진 {gallery.artworks.length}장이 모두 지워지고 되돌릴 수 없습니다.</p>
+      {status}
+      <div className="row">
+        <button
+          type="button"
+          className="danger"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await api.deleteGallery(gallery.id);
+              if (window.location.pathname === `/gallery/${gallery.id}`) goTo('/');
+              onDeleted();
+            })
+          }
+        >
+          삭제합니다
+        </button>
+        <button type="button" onClick={() => setConfirming(false)}>
+          취소
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── 작품 ─────────────────────────────────────────────────
+/** 큰 사진은 올리기 전에 브라우저에서 줄인다 (전송량 절약, 촬영 위치 같은 메타데이터도 함께 빠진다). 서버도 다시 검증·정리한다. */
+async function prepareImage(file: File): Promise<File> {
+  if (file.size < 1.5 * 1024 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, LIMITS.imageMaxEdge / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    return blob ? new File([blob], 'upload.jpg', { type: 'image/jpeg' }) : file;
+  } catch {
+    return file;
+  }
+}
+
+function Artworks({ gallery, onChanged }: { gallery: GalleryDto; onChanged: () => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [inputKey, setInputKey] = useState(0);
+  const { busy, run, status } = useSubmit();
+  const full = gallery.artworks.length >= LIMITS.artworksPerGallery;
+  const ordered = [...gallery.artworks].sort((a, b) => a.slot - b.slot);
+
+  return (
+    <section className="artworks">
+      <h3>
+        작품 {gallery.artworks.length} / {LIMITS.artworksPerGallery}
+      </h3>
+      {ordered.map((a) => (
+        <ArtworkRow key={a.id} artwork={a} busy={busy} run={run} onChanged={onChanged} />
+      ))}
+      {status}
+      {full ? (
+        <p className="panel-note">전시관에는 사진을 {LIMITS.artworksPerGallery}장까지 걸 수 있습니다.</p>
+      ) : (
+        <form
+          className="form upload"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!file) return;
+            void run(async () => {
+              if (file.size > LIMITS.uploadMaxBytes) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', `사진은 ${LIMITS.uploadMaxBytes / 1024 / 1024}MB 이하만 올릴 수 있습니다.`);
+              await api.uploadArtwork(gallery.id, { image: await prepareImage(file), title, description });
+              setFile(null);
+              setTitle('');
+              setDescription('');
+              setInputKey((k) => k + 1);
+              await onChanged();
+              return '사진을 걸었습니다. 전시관에서 바로 볼 수 있습니다.';
+            });
+          }}
+        >
+          <Field label="사진 올리기" hint="JPG · PNG · WebP. 촬영 위치 같은 정보는 저장할 때 지워집니다">
+            <input key={inputKey} type="file" accept={ACCEPT} required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </Field>
+          <Field label="제목">
+            <input required maxLength={LIMITS.artworkTitleMax} value={title} onChange={(e) => setTitle(e.target.value)} />
+          </Field>
+          <Field label="설명">
+            <input maxLength={LIMITS.artworkDescriptionMax} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </Field>
+          <button type="submit" className="primary" disabled={busy || !file}>
+            {busy ? '올리는 중…' : '벽에 걸기'}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function ArtworkRow({ artwork, busy, run, onChanged }: { artwork: GalleryDto['artworks'][number]; busy: boolean; run: (fn: () => Promise<string | void>) => Promise<void>; onChanged: () => Promise<void> }) {
+  const [title, setTitle] = useState(artwork.title);
+  const [description, setDescription] = useState(artwork.description);
+  const dirty = title !== artwork.title || description !== artwork.description;
+  const save = (input: Parameters<typeof api.updateArtwork>[1]) =>
+    run(async () => {
+      await api.updateArtwork(artwork.id, input);
+      await onChanged();
+    });
+
+  return (
+    <div className="artwork-row">
+      <img src={artwork.imageUrl} alt="" loading="lazy" />
+      <div>
+        <input aria-label="제목" placeholder="제목" maxLength={LIMITS.artworkTitleMax} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input aria-label="설명" placeholder="설명" maxLength={LIMITS.artworkDescriptionMax} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <div className="row">
+          {/* 걸 자리. 이미 작품이 있는 자리를 고르면 서로 자리를 바꾼다. */}
+          <select aria-label="걸 자리" value={artwork.slot} disabled={busy} onChange={(e) => void save({ slot: Number(e.target.value) })}>
+            {SLOT_NAMES.map((name, i) => (
+              <option key={name} value={i}>
+                {name}
+              </option>
+            ))}
+          </select>
+          {dirty && (
+            <button type="button" disabled={busy} onClick={() => void save({ title, description })}>
+              저장
+            </button>
+          )}
+          <button
+            type="button"
+            className="danger"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await api.deleteArtwork(artwork.id);
+                await onChanged();
+              })
+            }
+          >
+            내리기
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 주소가 비밀번호 재설정 링크이면 패널을 자동으로 연다. */
+export function useResetLink(): void {
+  useEffect(() => {
+    if (window.location.pathname === '/reset-password') useGame.getState().setPanel('my');
+  }, []);
+}

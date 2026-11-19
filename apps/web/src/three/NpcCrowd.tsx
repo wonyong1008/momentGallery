@@ -4,6 +4,7 @@ import { CHAR } from '../game/characterDims';
 import type { Waypoint } from '../game/layouts/common';
 import { NpcSim } from '../game/npc/npcSim';
 import { playerPosition } from '../game/playerState';
+import { useQuality } from '../store';
 import { CharacterCrowd } from './CharacterCrowd';
 import { makeTextTexture } from './textTexture';
 
@@ -13,13 +14,13 @@ interface Props {
   seed: number;
 }
 
-/** 이 거리보다 먼 NPC 는 팔다리 애니메이션과 이름표를 생략한다. */
-const DETAIL_DISTANCE = 28;
 
 /** NPC 관람객 무리: 시뮬레이션(NpcSim)을 돌리고 캐릭터와 이름표를 그린다. */
 export function NpcCrowd({ waypoints, count, seed }: Props) {
   const sim = useMemo(() => new NpcSim(waypoints, count, seed), [waypoints, count, seed]);
   const labels = useRef<(THREE.Sprite | null)[]>([]);
+  // 이 거리보다 먼 NPC 는 이름표를 생략한다 (팔다리 애니메이션도 같은 기준).
+  const detailDistance = useQuality().characterDetailDistance;
 
   const labelTextures = useMemo(
     () =>
@@ -44,7 +45,7 @@ export function NpcCrowd({ waypoints, count, seed }: Props) {
     sim.npcs.forEach((npc, i) => {
       const label = labels.current[i];
       if (!label) return;
-      const near = Math.hypot(npc.x - playerPosition.x, npc.z - playerPosition.z) < DETAIL_DISTANCE;
+      const near = Math.hypot(npc.x - playerPosition.x, npc.z - playerPosition.z) < detailDistance;
       // 멀리 있거나 카메라에 바짝 붙은 이름표는 숨긴다.
       label.visible = near && Math.hypot(npc.x - camera.position.x, npc.z - camera.position.z) > 3;
       label.position.set(npc.x, CHAR.labelY, npc.z);
@@ -53,7 +54,7 @@ export function NpcCrowd({ waypoints, count, seed }: Props) {
 
   return (
     <>
-      <CharacterCrowd characters={sim.npcs} onBeforeUpdate={update} detailDistance={DETAIL_DISTANCE} />
+      <CharacterCrowd characters={sim.npcs} onBeforeUpdate={update} />
       {sim.npcs.map((npc, i) => (
         <sprite
           key={npc.id}

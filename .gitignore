@@ -7,3 +7,6 @@ dist/
 !.env.example
 coverage/
 .vite/
+
+# apps/api — 업로드 파일 (로컬 Storage)
+apps/api/storage/
