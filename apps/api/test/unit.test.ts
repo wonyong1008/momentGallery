@@ -2,8 +2,10 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { rateLimit } from '../src/lib/rateLimit';
+import { requestLog } from '../src/lib/requestLog';
 import { lowestFreeSlot, resolveSlots } from '../src/lib/slots';
 import { createLocalStorage, isValidStorageKey } from '../src/lib/storage';
 
@@ -65,5 +67,36 @@ describe('rateLimit', () => {
     rateLimit.setEnabled(false);
     for (let i = 0; i < 10; i++) rateLimit.hit('k', 3, 30);
     rateLimit.reset();
+  });
+});
+
+describe('requestLog', () => {
+  const makeApp = () => {
+    const lines: string[] = [];
+    const app = new Hono();
+    app.use(requestLog((line) => lines.push(line)));
+    app.get('/ok', (c) => c.json({ ok: true }));
+    app.post('/boom', () => {
+      throw new Error('boom');
+    });
+    app.onError((_err, c) => c.json({ error: true }, 500));
+    return { app, lines };
+  };
+
+  it('요청마다 메서드·경로·상태·시간을 한 줄로 남긴다 (없는 경로와 오류 응답 포함)', async () => {
+    const { app, lines } = makeApp();
+    await app.request('/ok');
+    await app.request('/nope');
+    await app.request('/boom', { method: 'POST' });
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^\[api\] GET \/ok 200 \d+ms$/);
+    expect(lines[1]).toMatch(/^\[api\] GET \/nope 404 \d+ms$/);
+    expect(lines[2]).toMatch(/^\[api\] POST \/boom 500 \d+ms$/);
+  });
+
+  it('쿼리 문자열·헤더·본문은 남기지 않는다', async () => {
+    const { app, lines } = makeApp();
+    await app.request('/ok?token=secret-token', { headers: { cookie: 'gt_session=secret-cookie' } });
+    expect(lines).toEqual([expect.stringMatching(/^\[api\] GET \/ok 200 \d+ms$/)]);
   });
 });

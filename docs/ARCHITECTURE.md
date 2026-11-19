@@ -1,6 +1,6 @@
 # 아키텍처
 
-최종 수정: 2026-11-19
+최종 수정: 2026-11-20
 
 ## 1. 전체 그림 (로컬 개발 환경)
 
@@ -37,13 +37,13 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
 ```
 src/
   server.ts        기동 (저장소·메일러를 만들어 app 에 주입)
-  app.ts           Hono 앱 조립: 보안 헤더, Origin 검사, 본문 크기 제한, 세션 로딩, 라우트, 오류 변환
+  app.ts           Hono 앱 조립: 요청 로그, 보안 헤더, Origin 검사, 본문 크기 제한, 상태 확인(/api/health), 세션 로딩, 라우트, 오류 변환
   env.ts           환경 변수 검증 (zod). 값이 없으면 docker-compose 기본값으로 동작
   session.ts       세션 쿠키 발급·확인·연장·삭제
   validation.ts    공용 zod 스키마 (packages/shared 의 목록 사용)
   galleryData.ts   GalleryDto 조립, 열람·소유 검사
   routes/          auth · me · galleries · artworks · files
-  lib/             crypto(Argon2id, 토큰) · images(sharp) · storage · mailer · rateLimit · slots · errors
+  lib/             crypto(Argon2id, 토큰) · images(sharp) · storage · mailer · rateLimit · slots · errors · requestLog
   db/              schema(Drizzle) · client(연결 풀) · migrate · seed
 drizzle/           마이그레이션 SQL (커밋 대상)
 test/              통합 테스트 — 실제 PostgreSQL(`gallery_town_test`) 사용
@@ -103,7 +103,8 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 | 업로드 | 8MB 제한, 실제 디코딩으로 형식 확인, WebP 재인코딩(메타데이터 제거), 무작위 키, 전시관당 10장 |
 | 비공개 이미지 | `/api/files/*` 가 전시관 공개 여부와 주인을 확인 |
 | 입력 검증 | 모든 본문을 zod 로 검증. ID 는 허용 문자만 통과 |
-| DB 연결 | 연결이 끊겨도 프로세스가 죽지 않고 다음 요청에서 다시 연결 |
+| DB 연결 | 연결이 끊겨도 프로세스가 죽지 않고 다음 요청에서 다시 연결. `/api/health` 가 DB 에 질의해 보고 닿지 않으면 503 (D-053) |
+| 요청 로그 | 요청마다 메서드·경로·상태·걸린 시간 한 줄. 쿼리 문자열·헤더·본문은 남기지 않음 (D-052) |
 
 배포 전에 손봐야 할 것은 [TODO.md](TODO.md) "배포 전 보안" 에 있습니다 (프록시 뒤 IP 판별, 요청 제한 저장소 공유, 이메일 인증 등).
 

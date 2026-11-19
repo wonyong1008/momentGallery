@@ -32,6 +32,16 @@ npm run dev               # 웹        http://localhost:5173
 
 브라우저에서 <http://localhost:5173> 을 엽니다. 웹 개발 서버가 `/api` 요청을 API 서버로 넘겨줍니다.
 
+API 와 DB 가 연결됐는지는 이렇게 확인합니다. API 서버 콘솔에는 요청마다 `[api] GET /api/health 200 3ms` 같은 한 줄이 찍힙니다.
+
+```bash
+curl http://127.0.0.1:8787/api/health        # {"status":"ok","db":"ok"}  — DB 에 닿지 않으면 503 {"status":"degraded","db":"down"}
+```
+
+```bash
+curl http://127.0.0.1:8787/api/galleries     # DB 에 들어 있는 공개 전시관 12곳
+```
+
 API 서버 없이 `npm run dev` 만 실행해도 광장과 운영자 전시관은 볼 수 있습니다(번들된 시드 데이터). 로그인과 내 전시관만 비활성화됩니다.
 
 ## 명령
@@ -40,7 +50,7 @@ API 서버 없이 `npm run dev` 만 실행해도 광장과 운영자 전시관�
 | --- | --- |
 | `npm run dev` | 웹 개발 서버 (Vite, 5173) |
 | `npm run dev:api` | API 개발 서버 (Hono, 8787, 파일 변경 시 재시작) |
-| `npm run db:up` / `npm run db:down` | DB·Mailpit 컨테이너 시작 / 중지 (데이터는 볼륨에 남음) |
+| `npm run db:up` / `npm run db:down` | DB·Mailpit 컨테이너 시작 / 중지·삭제 (데이터는 Docker 볼륨에 남아 다시 올리면 그대로) |
 | `npm run db:migrate` | 마이그레이션 적용 |
 | `npm run db:generate` | 스키마(`apps/api/src/db/schema.ts`)를 고친 뒤 마이그레이션 SQL 생성 |
 | `npm run db:seed` | 주제·운영자 전시관·작품 등록 (멱등) |
@@ -91,7 +101,7 @@ apps/web/          프론트엔드 (React + TypeScript + Vite + three.js / React
 apps/api/          백엔드 (Hono + Zod + Drizzle ORM + PostgreSQL)
   src/db/          스키마, 마이그레이션 실행, 시드
   src/routes/      auth · me · galleries · artworks · files
-  src/lib/         비밀번호·토큰, 이미지 처리, 저장소, 메일, 요청 제한
+  src/lib/         비밀번호·토큰, 이미지 처리, 저장소, 메일, 요청 제한, 요청 로그
   drizzle/         마이그레이션 SQL
   test/            통합 테스트 (실제 PostgreSQL)
 packages/shared/   웹과 API 가 함께 쓰는 상수·타입 (주제, 테마, 팔레트, 제한, DTO)

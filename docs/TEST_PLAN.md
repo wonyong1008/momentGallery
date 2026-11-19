@@ -1,6 +1,6 @@
 # 테스트 계획
 
-최종 수정: 2026-11-19. 실행 결과는 [PROGRESS.md](PROGRESS.md)에 기록합니다.
+최종 수정: 2026-11-20. 실행 결과는 [PROGRESS.md](PROGRESS.md)에 기록합니다.
 
 ## 1. 자동 테스트
 
@@ -26,7 +26,7 @@ DB 컨테이너가 켜져 있어야 합니다. 테스트용 DB `gallery_town_tes
 | `test/artworks.test.ts` | 작품 CRUD, 형식 위조 415, 용량 초과 413, 11번째 409, 저장 파일이 EXIF 없는 WebP, 비공개 이미지 접근 차단, 자리 배정·교환, 경로 조작 404 |
 | `test/seed.test.ts` | 시드 2회 실행 후에도 운영자 전시관 12곳·작품 72점, 사용자 데이터 보존 |
 | `test/resilience.test.ts` | DB 연결이 끊겨도 서버가 죽지 않고 다음 요청에서 복구 |
-| `test/unit.test.ts` | 슬롯 계산, 저장소 키 검증, 요청 제한 |
+| `test/unit.test.ts` | 슬롯 계산, 저장소 키 검증, 요청 제한, 요청 로그(한 줄 형식, 404·오류 응답 포함, 쿼리 문자열·쿠키를 남기지 않음) |
 
 추가 예정: Room 프로토콜 테스트, Playwright 시나리오.
 

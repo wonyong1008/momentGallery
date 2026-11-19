@@ -197,7 +197,7 @@ describe('목록', () => {
   it('health', async () => {
     const res = await app.request('/api/health');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ok' });
+    expect(await res.json()).toEqual({ status: 'ok', db: 'ok' });
     const missing = await app.request('/api/nope');
     expect(missing.status).toBe(404);
     expect(await errorCode(missing)).toBe('NOT_FOUND');

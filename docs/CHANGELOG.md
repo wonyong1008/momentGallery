@@ -1,5 +1,18 @@
 # 변경 내역
 
+## 0.3.1 — 2026-11-20
+
+로컬 백엔드 기반을 요청서 기준으로 다시 점검했습니다. DB·스키마·시드·목록/상세 API 는 0.2.0 에서 이미 갖춰져 있어 빠진 두 가지만 더했습니다. 웹(3D) 코드는 바꾸지 않았습니다.
+
+### 추가
+
+- API 요청 로그: 요청마다 `[api] GET /api/galleries 200 6ms` 한 줄 (`apps/api/src/lib/requestLog.ts`). 쿼리 문자열·헤더·본문은 남기지 않음.
+- `.claude/launch.json` 에 API 서버 실행 구성(`api`).
+
+### 변경
+
+- `GET /api/health` 가 DB 에 실제로 질의합니다. 정상이면 200 `{status:"ok", db:"ok"}`, DB 에 닿지 않으면 503 `{status:"degraded", db:"down"}`. 이전에는 항상 `{status:"ok"}` 였습니다.
+
 ## 0.3.0 — 2026-11-19
 
 캐릭터를 새 모델로 바꾸고 광장·건물·전시관 내부의 그래픽을 디자인 시안(`docs/design-references/gallery-town-*-reference.png`) 방향으로 고도화했습니다.
