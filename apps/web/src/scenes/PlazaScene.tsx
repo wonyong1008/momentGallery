@@ -1,23 +1,25 @@
-import { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
-import * as THREE from 'three';
+import { useMemo } from 'react';
 import { getGallery } from '../data/galleries';
 import { enterGallery, goTo, spawnFor } from '../game/nav';
-import { useGame } from '../store';
+import { useEnvironment, useGame } from '../store';
 import { FOUNTAIN_RADIUS, PLAZA_RADIUS, plazaLayout } from '../game/layouts/plazaLayout';
 import { makeRng } from '../game/rng';
+import { Fountain } from '../three/Fountain';
 import { Gate } from '../three/Gate';
 import { GalleryBuilding } from '../three/GalleryBuilding';
 import { Instanced, type InstanceItem } from '../three/Instanced';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
-import { Benches, Flowers, FOLIAGE_BLOSSOM, Lamps, OutdoorEnvironment, Planters, styleTrees, Trees, type TreeItem } from '../three/Scenery';
+import { Benches, FlowerBeds, Lamps, OutdoorEnvironment, Planters, styleTrees, Trees, type FlowerSpot, type TreeItem } from '../three/Scenery';
 import { TextPlane } from '../three/TextPlane';
 
 const NPC_COUNT = 12;
-const STONE = '#c9b8a6';
-const PATH = '#eadfcb';
+/** 따뜻한 분홍빛 돌바닥과 크림색 산책로, 장밋빛 테두리 (참고: gallery-town-environment-reference.png) */
+const STONE = '#ecd3c0';
+const PATH = '#f8ecd9';
+const ACCENT = '#dba898';
+const CURB = '#cdb9a6';
 
 export function PlazaScene() {
   const base = plazaLayout;
@@ -50,38 +52,45 @@ export function PlazaScene() {
     [layout],
   );
 
+  const { season } = useEnvironment();
   const trees = useMemo(() => {
     const rng = makeRng(7);
-    const out: InstanceItem[] = [];
+    const out: TreeItem[] = [];
     for (let i = 0; i < 70; i++) {
       const a = (i / 70) * Math.PI * 2 + rng() * 0.08;
       const r = PLAZA_RADIUS + 6 + rng() * 26;
-      out.push({ x: Math.sin(a) * r, z: Math.cos(a) * r, rotY: rng() * 6, scale: 1 + rng() * 0.9 });
+      // 광장 가장자리에서 먼 나무는 단순한 모양으로 그린다
+      out.push({ x: Math.sin(a) * r, z: Math.cos(a) * r, rotY: rng() * 6, scale: 1 + rng() * 0.9, far: r > PLAZA_RADIUS + 15 });
     }
-    // 광장 안 돌 화단마다 한 그루씩: 벚나무와 초록 나무를 번갈아 심는다.
-    const planted: TreeItem[] = layout.planters.map((p, i) => ({
-      x: p.x,
-      z: p.z,
-      y: 0.5,
-      rotY: i * 1.3,
-      scale: 0.82 + (i % 3) * 0.06,
-      kind: 'round',
-      color: i % 2 === 0 ? FOLIAGE_BLOSSOM[i % FOLIAGE_BLOSSOM.length] : ['#6fab5c', '#5c9a55', '#83b665'][i % 3],
-    }));
-    return [...styleTrees(out, 21, 0.3), ...planted];
-  }, [layout]);
-  const planterFlowers = useMemo(() => layout.planters.map((p) => ({ x: p.x, z: p.z, r: 1.15, y: 0.62 })), [layout]);
-  const beds = useMemo(() => layout.lamps.map((l) => ({ x: l.x, z: l.z, r: 0.95 })), [layout]);
-  const bedItems = useMemo<InstanceItem[]>(() => beds.map((b) => ({ x: b.x, z: b.z, y: 0.09, scale: [b.r + 0.12, 1, b.r + 0.12] })), [beds]);
+    // 광장 안 돌 화단마다 한 그루씩: 벚나무 둘에 초록 나무 하나꼴로 심는다.
+    const planted: TreeItem[] = layout.planters.map((p, i) => {
+      const blossom = i % 3 !== 2 && season.blossomScale > 0;
+      return {
+        x: p.x,
+        z: p.z,
+        y: 0.5,
+        rotY: i * 1.3,
+        scale: 0.86 + (i % 3) * 0.06,
+        kind: blossom ? 'blossom' : 'round',
+        color: blossom ? season.blossom[i % season.blossom.length] : season.foliage[i % season.foliage.length],
+      };
+    });
+    return [...styleTrees(out, 21, season, 0.42), ...planted];
+  }, [layout, season]);
+  const flowerSpots = useMemo<FlowerSpot[]>(
+    () => [...layout.lamps.map((l) => ({ x: l.x, z: l.z, r: 0.98, y: 0.14, hole: 0.32 })), ...layout.planters.map((p) => ({ x: p.x, z: p.z, r: 1.22, y: 0.56, hole: 0.5 }))],
+    [layout],
+  );
+  const bedItems = useMemo<InstanceItem[]>(() => layout.lamps.map((b) => ({ x: b.x, z: b.z })), [layout]);
 
   return (
     <>
       <OutdoorEnvironment />
 
-      {/* 바닥: 잔디 → 돌 광장 → 산책로 */}
+      {/* 바닥: 잔디 → 돌 광장 → 산책로와 테두리 띠 */}
       <mesh rotation-x={-Math.PI / 2} position-y={-0.05} receiveShadow onClick={walkToClick}>
         <circleGeometry args={[430, 48]} />
-        <meshStandardMaterial color="#86c46a" map={patternTexture('grass', 150)} roughness={1} />
+        <meshStandardMaterial color={season.grass} map={patternTexture('grass', 150)} roughness={1} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} receiveShadow onClick={walkToClick}>
         <circleGeometry args={[PLAZA_RADIUS + 1.5, 72]} />
@@ -89,7 +98,7 @@ export function PlazaScene() {
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.04} receiveShadow>
         <ringGeometry args={[PLAZA_RADIUS + 1.5, PLAZA_RADIUS + 2.2, 72]} />
-        <meshStandardMaterial color="#a89f90" roughness={1} />
+        <meshStandardMaterial color={CURB} roughness={1} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.012} receiveShadow>
         <ringGeometry args={[FOUNTAIN_RADIUS + 0.2, 9.5, 56]} />
@@ -99,6 +108,18 @@ export function PlazaScene() {
         <ringGeometry args={[15.6, 18.4, 72]} />
         <meshStandardMaterial color={PATH} map={patternTexture('tiles', 26)} roughness={0.9} />
       </mesh>
+      {/* 장밋빛 테두리 띠: 분수 둘레, 안쪽 산책로 끝, 바깥 산책로 양쪽 */}
+      {[
+        [FOUNTAIN_RADIUS + 0.2, FOUNTAIN_RADIUS + 0.9],
+        [9.5, 9.95],
+        [15.15, 15.6],
+        [18.4, 18.85],
+      ].map(([inner, outer]) => (
+        <mesh key={inner} rotation-x={-Math.PI / 2} position-y={0.016} receiveShadow>
+          <ringGeometry args={[inner, outer, 72]} />
+          <meshStandardMaterial color={ACCENT} map={patternTexture('cobble', Math.round(outer * 4), 1)} roughness={0.95} />
+        </mesh>
+      ))}
       {layout.gates.map((g) => (
         <mesh key={g.category.id} rotation-order="YXZ" rotation={[-Math.PI / 2, g.rotY, 0]} position={[g.x * 0.66, 0.008, g.z * 0.66]} receiveShadow>
           <planeGeometry args={[4.4, 19]} />
@@ -112,7 +133,7 @@ export function PlazaScene() {
         </mesh>
       ))}
 
-      <Fountain />
+      <Fountain radius={FOUNTAIN_RADIUS} />
 
       {layout.gates.map((g) => (
         <Gate key={g.category.id} x={g.x} z={g.z} rotY={g.rotY} label={g.category.streetName} sub="전시 거리 입구" color={g.category.color} />
@@ -149,81 +170,22 @@ export function PlazaScene() {
       </group>
 
       <Trees items={trees} />
+      {/* 가로등 둘레의 낮은 꽃밭 */}
       <Instanced items={bedItems} receiveShadow>
-        <cylinderGeometry args={[1, 1.08, 0.18, 20]} />
-        <meshStandardMaterial color="#8d7a66" roughness={1} />
+        <cylinderGeometry args={[1.08, 1.16, 0.2, 24]} />
+        <meshStandardMaterial color="#e3d5c3" roughness={0.95} />
       </Instanced>
-      <Flowers spots={beds} seed={5} />
+      <Instanced items={bedItems}>
+        <cylinderGeometry args={[0.98, 0.98, 0.24, 24]} />
+        <meshStandardMaterial color="#7d5d47" roughness={1} />
+      </Instanced>
       <Planters items={layout.planters} />
-      <Flowers spots={planterFlowers} seed={9} />
-      <Lamps items={layout.lamps} />
+      <FlowerBeds spots={flowerSpots} seed={5} />
+      <Lamps items={layout.lamps} banner />
       <Benches items={layout.benches} />
 
       <NpcCrowd waypoints={layout.waypoints} count={NPC_COUNT} seed={11} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} />
     </>
-  );
-}
-
-function Fountain() {
-  const ripples = useRef<(THREE.Mesh | null)[]>([]);
-  useFrame(({ clock }) => {
-    ripples.current.forEach((m, i) => {
-      if (!m) return;
-      const t = (clock.elapsedTime * 0.35 + i / 3) % 1;
-      m.scale.setScalar(1.5 + t * 1.75);
-      (m.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - t);
-    });
-  });
-  const stone = { color: '#cdc3b0', roughness: 0.9 } as const;
-  return (
-    <group>
-      <mesh position-y={0.36} castShadow receiveShadow>
-        <cylinderGeometry args={[FOUNTAIN_RADIUS, FOUNTAIN_RADIUS + 0.18, 0.72, 40]} />
-        <meshStandardMaterial {...stone} map={patternTexture('tiles', 14, 0.6)} />
-      </mesh>
-      <mesh position-y={0.74} rotation-x={Math.PI / 2} castShadow>
-        <torusGeometry args={[FOUNTAIN_RADIUS - 0.12, 0.17, 10, 48]} />
-        <meshStandardMaterial {...stone} />
-      </mesh>
-      <mesh position-y={0.66} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[FOUNTAIN_RADIUS - 0.2, 40]} />
-        <meshStandardMaterial color="#58aed6" roughness={0.12} metalness={0.25} />
-      </mesh>
-      {[0, 1, 2].map((i) => (
-        <mesh
-          key={i}
-          ref={(m) => {
-            ripples.current[i] = m;
-          }}
-          position-y={0.675}
-          rotation-x={-Math.PI / 2}
-        >
-          <ringGeometry args={[0.94, 1, 40]} />
-          <meshBasicMaterial color="#ffffff" transparent opacity={0.4} depthWrite={false} />
-        </mesh>
-      ))}
-      <mesh position-y={1.3} castShadow>
-        <cylinderGeometry args={[0.36, 0.66, 1.3, 14]} />
-        <meshStandardMaterial {...stone} />
-      </mesh>
-      <mesh position-y={2.15} castShadow>
-        <cylinderGeometry args={[1.5, 0.42, 0.44, 24]} />
-        <meshStandardMaterial {...stone} />
-      </mesh>
-      <mesh position-y={2.35} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[1.36, 24]} />
-        <meshStandardMaterial color="#58aed6" roughness={0.12} metalness={0.25} />
-      </mesh>
-      {/* 윗단에서 흘러내리는 물 */}
-      <mesh position-y={1.5}>
-        <cylinderGeometry args={[1.42, 1.5, 1.7, 24, 1, true]} />
-        <meshBasicMaterial color="#cdeeff" transparent opacity={0.22} side={THREE.DoubleSide} depthWrite={false} />
-      </mesh>
-      <mesh position-y={2.72} castShadow>
-        <sphereGeometry args={[0.36, 16, 12]} />
-        <meshStandardMaterial {...stone} />
-      </mesh>
-    </group>
   );
 }

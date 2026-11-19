@@ -8,10 +8,10 @@ import { Gate } from '../three/Gate';
 import { GalleryBuilding, VacantLot } from '../three/GalleryBuilding';
 import type { InstanceItem } from '../three/Instanced';
 import { NpcCrowd } from '../three/NpcCrowd';
-import { useGame } from '../store';
+import { useEnvironment, useGame } from '../store';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
-import { Flowers, Lamps, OutdoorEnvironment, styleTrees, Trees } from '../three/Scenery';
+import { Benches, FlowerBeds, Lamps, OutdoorEnvironment, styleTrees, Trees, type FlowerSpot, type TreeItem } from '../three/Scenery';
 import { TextPlane } from '../three/TextPlane';
 
 const NPC_COUNT = 6;
@@ -52,12 +52,13 @@ export function StreetScene({ category }: { category: Category }) {
     ];
   }, [layout, category.id, path]);
 
+  const { season } = useEnvironment();
   const { trees, lamps, beds } = useMemo(() => {
     const seed = hashString(category.id);
     const rng = makeRng(seed);
-    const t: InstanceItem[] = [];
+    const t: TreeItem[] = [];
     const l: InstanceItem[] = [];
-    const b: { x: number; z: number; r: number }[] = [];
+    const b: FlowerSpot[] = [];
     for (const z of [5, 19, 33, 47]) {
       for (const side of [-1, 1]) {
         l.push({ x: side * (STREET.halfWidth + 0.9), z });
@@ -67,11 +68,17 @@ export function StreetScene({ category }: { category: Category }) {
     }
     for (let i = 0; i < 34; i++) {
       const side = i % 2 ? 1 : -1;
-      t.push({ x: side * (20 + rng() * 22), z: STREET.minZ - 14 + rng() * (length + 34), scale: 1 + rng() * 0.9, rotY: rng() * 6 });
+      t.push({ x: side * (20 + rng() * 22), z: STREET.minZ - 14 + rng() * (length + 34), scale: 1 + rng() * 0.9, rotY: rng() * 6, far: true });
     }
-    for (let i = 0; i < 8; i++) t.push({ x: -14 + i * 4 + rng() * 2, z: STREET.maxZ + 5 + rng() * 8, scale: 1.1 + rng() * 0.8 });
-    return { trees: styleTrees(t, seed, 0.3), lamps: l, beds: b };
-  }, [category.id, length]);
+    for (let i = 0; i < 8; i++) t.push({ x: -14 + i * 4 + rng() * 2, z: STREET.maxZ + 5 + rng() * 8, scale: 1.1 + rng() * 0.8, far: true });
+    // 빈 부지가 휑하지 않도록 꽃밭과 나무 한 그루를 둔다
+    for (const lot of layout.lots) {
+      if (lot.gallery) continue;
+      b.push({ x: lot.x - lot.side * 1.2, z: lot.z - 2.6, r: 1.5 }, { x: lot.x + lot.side * 0.6, z: lot.z + 2.8, r: 1.3 });
+      t.push({ x: lot.x + lot.side * 2.2, z: lot.z - 0.6, scale: 1.05 + rng() * 0.3, rotY: rng() * 6 });
+    }
+    return { trees: styleTrees(t, seed, season, 0.4), lamps: l, beds: b };
+  }, [category.id, length, season, layout]);
 
   return (
     <>
@@ -79,15 +86,15 @@ export function StreetScene({ category }: { category: Category }) {
 
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.05, midZ]} receiveShadow onClick={walkToClick}>
         <circleGeometry args={[430, 48]} />
-        <meshStandardMaterial color="#86c46a" map={patternTexture('grass', 150)} roughness={1} />
+        <meshStandardMaterial color={season.grass} map={patternTexture('grass', 150)} roughness={1} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0, midZ]} receiveShadow onClick={walkToClick}>
         <planeGeometry args={[STREET.halfWidth * 2 + 1, length + 6]} />
-        <meshStandardMaterial color="#c9b8a6" map={patternTexture('cobble', 5, 21)} roughness={0.95} />
+        <meshStandardMaterial color="#ecd3c0" map={patternTexture('cobble', 5, 21)} roughness={0.95} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, midZ]} receiveShadow>
         <planeGeometry args={[5, length + 6]} />
-        <meshStandardMaterial color="#eadfcb" map={patternTexture('tiles', 3.5, 44)} roughness={0.9} />
+        <meshStandardMaterial color="#f8ecd9" map={patternTexture('tiles', 3.5, 44)} roughness={0.9} />
       </mesh>
       {/* 길 가장자리 경계석 */}
       {[-1, 1].map((s) => (
@@ -124,8 +131,9 @@ export function StreetScene({ category }: { category: Category }) {
       )}
 
       <Trees items={trees} />
-      <Flowers spots={beds} seed={hashString(category.id) + 3} />
+      <FlowerBeds spots={beds} seed={hashString(category.id) + 3} />
       <Lamps items={lamps} />
+      <Benches items={layout.benches} />
 
       <NpcCrowd waypoints={layout.waypoints} count={NPC_COUNT} seed={hashString(category.id) % 1000} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} />

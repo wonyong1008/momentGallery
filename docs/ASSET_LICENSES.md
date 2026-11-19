@@ -30,7 +30,8 @@
 | 대상 | 만드는 방법 | 위치 |
 | --- | --- | --- |
 | 운영자 전시관 작품 72점 (SVG) | 시드 기반 스크립트가 도형으로 그림 | `apps/web/scripts/generate-seed-art.mjs` → `apps/web/public/seed/` |
-| 3D 모델 전부 (캐릭터, 건물, 게이트, 분수, 나무, 가구, 조명, 산, 구름) | three.js 기본 도형을 코드로 조합 | `apps/web/src/three/`, `apps/web/src/scenes/` |
+| 3D 모델 전부 (캐릭터와 머리카락·옷·신발, 건물, 게이트, 분수, 나무, 꽃, 화분, 가구, 조명, 산, 구름) | three.js 기본 도형을 코드로 변형·조합 | `apps/web/src/three/` (`avatarGeometry.ts`, `Fountain.tsx`, `Scenery.tsx`, `GalleryBuilding.tsx`), `apps/web/src/scenes/` |
+| 그림 텍스처 (Gallery Town 깃발, 줄무늬 차양, 분수 물막, 전시관 창밖 풍경) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
 | 무늬 텍스처 (돌바닥, 타일, 잔디, 마루, 기와, 회벽, 벽돌, 콘크리트) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
 | 간판·명패 글자 | 캔버스 + 시스템 글꼴 (폰트 파일 없음) | `apps/web/src/three/textTexture.ts` |
 | 아이콘, 파비콘 | 직접 그린 SVG | `apps/web/src/ui/Hud.tsx`, `apps/web/public/favicon.svg` |
@@ -41,9 +42,13 @@
 | --- | --- | --- |
 | `docs/design-references/outdoor-plaza.jpeg` | 야외 분위기 참고 | 프로젝트 소유자가 제공. 출처·라이선스 미확인이라 **참고용으로만** 두고, 앱에는 쓰지 않으며 화면을 그대로 베끼지 않습니다 |
 | `docs/design-references/gallery-interior.jpeg` | 전시관 내부 분위기 참고 | 위와 같음 |
+| `docs/design-references/gallery-town-avatar-reference.png` | 캐릭터 디자인 시안 (0.3.0 의 기준) | 위와 같음. 이미지 속 캐릭터를 그대로 옮긴 것이 아니라 비율·구성·색을 참고해 코드로 새로 만들었습니다 |
+| `docs/design-references/gallery-town-environment-reference.png` | 마을·전시관 환경 디자인 시안 (0.3.0 의 기준) | 위와 같음 |
+| `docs/design-references/current-character.png` | 이전 캐릭터 화면 캡처 | 이 프로젝트의 화면 |
+| `docs/screenshots/0.3.0/*` | 0.3.0 결과 화면 캡처 | 이 프로젝트의 화면 |
 
 참고 이미지는 저장소가 공개로 바뀌거나 배포물에 포함될 경우 권리 문제가 생길 수 있으므로, 그 전에 삭제하거나 출처를 확인해야 합니다.
 
 ## 쓰지 않기로 한 것
 
-- 캐릭터 GLB 모델: 지금의 캐릭터는 부위별 색을 인스턴스 단위로 바꾸는 구조(`CharacterCrowd`)라 커스터마이징과 NPC 군중 렌더링에 유리합니다. 외부 모델로 바꾸려면 스킨 메시 인스턴싱과 부위별 재질 분리가 필요해 이번 단계에서는 보류했습니다 (TODO).
+- 캐릭터 GLB 모델: 0.3.0 에서 캐릭터를 참고 이미지 수준으로 올릴 때도 외부 모델을 쓰지 않고 코드로 만들었습니다 (D-042). 체형·헤어스타일·부위별 색을 인스턴스 값으로 바꾸고 군중을 한 번에 그리는 구조(`CharacterCrowd`)를 유지하기 위해서입니다. 0.3.0 에서 새로 들여온 외부 에셋은 없습니다.

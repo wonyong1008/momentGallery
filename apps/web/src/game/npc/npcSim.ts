@@ -2,6 +2,8 @@
 // 유한 상태 머신: IDLE → WALK → (감상 지점이면) LOOK_AT_ART → IDLE → WALK ...
 // three.js / React 에 의존하지 않는 순수 로직이라 단위 테스트가 가능하고,
 // 나중에 "AI 도슨트" 같은 다른 행동 모델로 교체하거나 서버 시뮬레이션으로 옮기기 쉽다.
+import type { AvatarBodyType, AvatarHairStyle } from '@gallery-town/shared';
+import { gaitAmount, gaitPhaseRate } from '../gait';
 import type { Waypoint } from '../layouts/common';
 import { makeRng } from '../rng';
 
@@ -27,6 +29,10 @@ export interface Npc {
   /** 걷기 애니메이션 위상과 세기(0~1) */
   phase: number;
   stride: number;
+  gait: number;
+  /** 외형: 플레이어와 같은 캐릭터 모델을 쓰고 값만 다르다 */
+  bodyType: AvatarBodyType;
+  hairStyle: AvatarHairStyle;
   shirt: string;
   pants: string;
   skin: string;
@@ -35,11 +41,12 @@ export interface Npc {
 }
 
 const NAMES = ['미나', '준호', '소리', '태오', '하린', '도윤', '유나', '지후', '보라', '현우', '다온', '서준', '나래', '은호', '채아', '로이'];
-const SHIRTS = ['#e76f51', '#2a9d8f', '#e9c46a', '#457b9d', '#9d4edd', '#f28482', '#84a59d', '#577590', '#f4a261', '#43aa8b'];
-const PANTS = ['#264653', '#3d405b', '#6d597a', '#4a4e69', '#5c4033', '#2f3e46'];
-const SKINS = ['#ffd9b3', '#f2c6a0', '#e0ac82', '#c68e63'];
-const HAIRS = ['#2b2118', '#4a3728', '#1b1b1b', '#7a5230', '#b08d57', '#5e5e6e'];
-const SHOES = ['#f4efe6', '#1f2430', '#8a5a3c', '#e4572e', '#3a86c8'];
+const SHIRTS = ['#e76f51', '#2a9d8f', '#f2b134', '#5b8fc7', '#9d6bd8', '#f29aa8', '#8fb9a8', '#f4f1ea', '#f4a261', '#6aa84f', '#a9d3ee', '#ef6f9a'];
+const PANTS = ['#2f3a5f', '#3d405b', '#6d597a', '#6f9fd0', '#8a6a48', '#d8c8a8', '#4f6f52', '#3a4a63'];
+const SKINS = ['#ffdcc0', '#f6cfa8', '#e6b58c', '#c98f66'];
+const HAIRS = ['#2b2118', '#63402c', '#1b1b1b', '#8a5a34', '#b88a4a', '#e3c27a', '#c2553a', '#8d8f98', '#ef8fb4', '#3f6fb0'];
+const SHOES = ['#f4efe6', '#1f2430', '#8a5a3c', '#e4572e', '#3a86c8', '#ef6f9a', '#f2b134'];
+const BODY_TYPES: AvatarBodyType[] = ['male', 'female'];
 
 const ARRIVE_DISTANCE = 0.15;
 const TURN_SPEED = 5;
@@ -81,12 +88,19 @@ export class NpcSim {
         speed: 1.3 + this.rng() * 0.7,
         phase: this.rng() * Math.PI * 2,
         stride: 0,
+        gait: 0,
+        bodyType: 'male',
+        hairStyle: 'short',
         shirt: pick(SHIRTS),
         pants: pick(PANTS),
         skin: pick(SKINS),
         hair: pick(HAIRS),
         shoes: pick(SHOES),
       };
+      npc.gait = gaitAmount(npc.speed);
+      npc.bodyType = pick(BODY_TYPES);
+      // 헤어스타일은 체형과 따로 정해진다 (대체로 어울리는 쪽, 가끔 반대)
+      npc.hairStyle = this.rng() < 0.8 === (npc.bodyType === 'female') ? 'long' : 'short';
       this.npcs.push(npc);
     }
   }
@@ -175,6 +189,6 @@ export class NpcSim {
     npc.yaw += Math.max(-maxTurn, Math.min(maxTurn, d));
     const blend = Math.min(1, dt * 8);
     npc.stride += ((moving ? 1 : 0) - npc.stride) * blend;
-    if (moving) npc.phase += dt * npc.speed * 4.2;
+    if (moving) npc.phase += dt * gaitPhaseRate(npc.speed);
   }
 }

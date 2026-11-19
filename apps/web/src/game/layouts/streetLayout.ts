@@ -24,7 +24,13 @@ export interface StreetLayout extends SceneLayout {
   lots: StreetLot[];
   /** 광장으로 돌아가는 게이트 위치 */
   exitGate: { x: number; z: number };
+  /** 건물 사이의 쉼터: 가로등 아래 벤치 */
+  benches: { x: number; z: number; rotY: number }[];
 }
+
+/** 벤치가 놓이는 자리 (건물과 건물 사이) */
+const BENCH_Z = [19, 33];
+const BENCH_X = 6.15;
 
 export function buildStreetLayout(category: CategoryId): StreetLayout {
   const galleries = listGalleriesByCategory(category);
@@ -66,6 +72,9 @@ export function buildStreetLayout(category: CategoryId): StreetLayout {
     waypoints[(lot.side === -1 ? 0 : zs.length) + zi].look = { x: lot.x, z: lot.z };
   }
 
+  // 쉼터 벤치: 거리 가장자리에서 길 쪽을 보고 놓는다
+  const benches = BENCH_Z.flatMap((z) => [-1, 1].map((side) => ({ x: side * BENCH_X, z, rotY: side === -1 ? Math.PI / 2 : -Math.PI / 2 })));
+
   return {
     bounds: {
       type: 'rect',
@@ -81,11 +90,13 @@ export function buildStreetLayout(category: CategoryId): StreetLayout {
       ...lots
         .filter((l) => l.gallery)
         .map((l) => ({ type: 'box' as const, x: l.x, z: l.z, hw: BUILDING.width / 2, hd: BUILDING.depth / 2, rot: l.rotY })),
+      ...benches.map((b) => ({ type: 'box' as const, x: b.x, z: b.z, hw: 1.1, hd: 0.45, rot: b.rotY, low: true })),
     ],
     waypoints,
     defaultSpawn: { x: 0, z: 3, yaw: 0 },
     lots,
     exitGate: { x: 0, z: -2 },
+    benches,
   };
 }
 

@@ -650,14 +650,46 @@ button.danger {
   align-items: flex-start;
 }
 .avatar-preview {
-  width: 118px;
+  width: 176px;
   flex: none;
-  border-radius: 18px;
-  background: linear-gradient(180deg, #2b3a4d, #1f2a38);
-  border: 1px solid var(--line);
-  padding: 8px 4px 2px;
   position: sticky;
   top: 0;
+}
+.avatar-stage {
+  height: 250px;
+  border-radius: 18px;
+  background: radial-gradient(120% 90% at 50% 20%, #fdf6ea 0%, #f1e4d3 55%, #e3d3c0 100%);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.avatar-stage:active {
+  cursor: grabbing;
+}
+.avatar-views {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+.avatar-views button,
+.choice {
+  padding: 7px 0;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 10px;
+}
+.avatar-views button.selected,
+.choice.selected {
+  background: var(--warm);
+  color: #2a2118;
+  border-color: transparent;
+}
+.choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 .avatar-parts {
   flex: 1;

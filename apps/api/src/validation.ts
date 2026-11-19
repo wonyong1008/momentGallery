@@ -7,6 +7,7 @@ import {
   INTERIOR_THEMES,
   LIMITS,
   isValidAvatar,
+  normalizeAvatar,
   type AvatarCustomization,
 } from '@gallery-town/shared';
 import { badRequest } from './lib/errors';
@@ -40,10 +41,10 @@ export const nicknameSchema = z
   .min(LIMITS.nicknameMin, { error: `닉네임은 ${LIMITS.nicknameMin}자 이상이어야 합니다.` })
   .max(LIMITS.nicknameMax, { error: `닉네임은 ${LIMITS.nicknameMax}자 이하여야 합니다.` });
 
-/** 팔레트에 있는 색만 허용하고, 모르는 필드는 버린다. */
+/** 팔레트에 있는 색과 목록에 있는 체형·헤어스타일만 허용하고, 모르는 필드는 버린다. */
 export const avatarSchema = z
-  .custom<AvatarCustomization>(isValidAvatar, { error: '캐릭터 색상은 제공되는 팔레트에서만 고를 수 있습니다.' })
-  .transform((v): AvatarCustomization => ({ hairColor: v.hairColor, topColor: v.topColor, pantsColor: v.pantsColor, shoesColor: v.shoesColor }));
+  .custom<unknown>(isValidAvatar, { error: '캐릭터 외형은 제공되는 목록에서만 고를 수 있습니다.' })
+  .transform((v): AvatarCustomization => normalizeAvatar(v));
 
 export const galleryFields = {
   title: z.string().trim().min(1, { error: '전시관 이름을 입력해 주세요.' }).max(LIMITS.galleryTitleMax),

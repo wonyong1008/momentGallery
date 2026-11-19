@@ -38,13 +38,22 @@ export const FRAME_SLOTS: FrameSlot[] = [
   slot(4.5, ROOM.halfD, 0, -1),
 ];
 
-export const BENCH = { x: 0, z: -3, hw: 1.4, hd: 0.5 };
+/** 방 가운데에 나란히 놓인 벤치 두 개 */
+export const BENCH_SIZE = { hw: 1.4, hd: 0.5 };
+export const BENCHES = [
+  { x: 0, z: -3.2 },
+  { x: 0, z: 2.6 },
+];
 export const EXIT_DOOR = { x: 0, z: ROOM.halfD - 0.4 };
-/** 방 안쪽 모서리의 화분 */
+/** 방 네 모서리의 화분 */
 export const PLANTS = [
   { x: -ROOM.halfW + 0.8, z: -ROOM.halfD + 0.8 },
   { x: ROOM.halfW - 0.8, z: -ROOM.halfD + 0.8 },
+  { x: -ROOM.halfW + 0.8, z: ROOM.halfD - 0.8 },
+  { x: ROOM.halfW - 0.8, z: ROOM.halfD - 0.8 },
 ];
+/** 안쪽 벽 가운데의 아치 창 (테마에 따라 있다) */
+export const WINDOW = { x: 0, width: 1.9, sill: 0.55, springY: 2.75 };
 
 /** 슬롯 앞에서 작품을 감상하는 위치 */
 export function viewPoint(s: FrameSlot): { x: number; z: number } {
@@ -65,7 +74,7 @@ export function buildGalleryLayout(artworks: readonly Artwork[]): SceneLayout {
   return {
     bounds: { type: 'rect', minX: -ROOM.halfW, maxX: ROOM.halfW, minZ: -ROOM.halfD, maxZ: ROOM.halfD },
     colliders: [
-      { type: 'box', x: BENCH.x, z: BENCH.z, hw: BENCH.hw, hd: BENCH.hd, rot: 0, low: true },
+      ...BENCHES.map((b) => ({ type: 'box' as const, x: b.x, z: b.z, hw: BENCH_SIZE.hw, hd: BENCH_SIZE.hd, rot: 0, low: true })),
       ...PLANTS.map((p) => ({ type: 'circle' as const, x: p.x, z: p.z, r: 0.5, low: true })),
     ],
     waypoints: nodes,

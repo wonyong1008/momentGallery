@@ -3,6 +3,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CHAR } from '../game/characterDims';
 import { cameraClearance, resolveMovement, type Bounds, type Collider } from '../game/collision';
+import { gaitAmount, gaitPhaseRate } from '../game/gait';
 import { getMoveAxes, input } from '../game/input';
 import type { Spawn } from '../game/layouts/common';
 import { playerPosition } from '../game/playerState';
@@ -17,6 +18,8 @@ export interface Interactable extends Prompt {
   radius: number;
 }
 
+/** 플레이어 캐릭터의 피부색 (지금은 고르지 않는다) */
+export const PLAYER_SKIN = '#ffdcc0';
 const WALK_SPEED = 4.6;
 const RUN_SPEED = 7.5;
 const MIN_CAMERA_DISTANCE = 1.3;
@@ -56,8 +59,10 @@ export function walkToClick(e: ThreeEvent<MouseEvent>): void {
 export function Player({ spawn, colliders, bounds, interactables, indoorCeiling }: Props) {
   const avatar = useGame((s) => s.avatar);
   const marker = useRef<THREE.Mesh>(null);
-  const me = useRef<CharacterState>({ x: spawn.x, z: spawn.z, yaw: spawn.yaw, phase: 0, stride: 0, shirt: '', pants: '', skin: '#ffd9b3', hair: '', shoes: '' }).current;
-  // 색만 바꾼다: 모델을 다시 만들지 않고 해당 부위의 인스턴스 색만 갱신된다.
+  const me = useRef<CharacterState>({ x: spawn.x, z: spawn.z, yaw: spawn.yaw, phase: 0, stride: 0, gait: 0, bodyType: 'male', hairStyle: 'short', shirt: '', pants: '', skin: PLAYER_SKIN, hair: '', shoes: '' }).current;
+  // 값만 바꾼다: 모델을 다시 만들지 않고 이 캐릭터의 인스턴스 값(색·체형·헤어스타일)만 갱신된다.
+  me.bodyType = avatar.bodyType;
+  me.hairStyle = avatar.hairStyle;
   me.shirt = avatar.topColor;
   me.pants = avatar.pantsColor;
   me.hair = avatar.hairColor;
@@ -116,7 +121,9 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling 
       me.z = p.z;
       const want = Math.atan2(mx, mz);
       me.yaw += Math.atan2(Math.sin(want - me.yaw), Math.cos(want - me.yaw)) * Math.min(1, dt * 12);
-      me.phase += dt * speed * 2.4 * amount;
+      // 걸음 수와 크기를 실제 이동 속도에 맞춘다.
+      me.phase += dt * gaitPhaseRate(speed * amount);
+      me.gait = (me.gait ?? 0) + (gaitAmount(speed * amount) - (me.gait ?? 0)) * Math.min(1, dt * 6);
       // 카메라 자동 따라가기: 마우스로 시점을 돌리는 중이 아니면 캐릭터 뒤로 서서히 돌아간다.
       // 이동이 카메라 기준이므로 좌우 키를 누르고 있으면 자연스럽게 원을 그리며 방향을 튼다.
       if (!input.dragging) {

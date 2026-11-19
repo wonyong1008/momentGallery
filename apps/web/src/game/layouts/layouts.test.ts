@@ -3,9 +3,9 @@ import { CATEGORIES } from '../../data/categories';
 import { listGalleries } from '../../data/galleries';
 import { isBlocked } from '../collision';
 import type { SceneLayout } from './common';
-import { buildGalleryLayout, FRAME_SLOTS, ROOM, viewPoint } from './galleryLayout';
+import { BENCH_SIZE, BENCHES, buildGalleryLayout, FRAME, FRAME_SLOTS, PLANTS, ROOM, viewPoint, WINDOW } from './galleryLayout';
 import { plazaLayout } from './plazaLayout';
-import { buildStreetLayout, findLotOfGallery } from './streetLayout';
+import { buildStreetLayout, findLotOfGallery, STREET } from './streetLayout';
 
 /** NPC 이동 그래프가 유효한지: 모든 지점이 걸을 수 있는 곳에 있고, 서로 연결되어 있다. */
 function expectWalkableGraph(layout: SceneLayout) {
@@ -67,6 +67,16 @@ describe('streetLayout', () => {
     }
   });
 
+  it('쉼터 벤치는 길 안쪽에 있고 문 앞과 NPC 이동 지점을 막지 않는다', () => {
+    const layout = buildStreetLayout(CATEGORIES[0].id);
+    expect(layout.benches.length).toBeGreaterThan(0);
+    for (const b of layout.benches) {
+      expect(Math.abs(b.x)).toBeLessThan(STREET.halfWidth);
+      for (const l of layout.lots) expect(Math.hypot(l.door.x - b.x, l.door.z - b.z)).toBeGreaterThan(4);
+      for (const w of layout.waypoints) expect(Math.hypot(w.x - b.x, w.z - b.z)).toBeGreaterThan(1.6);
+    }
+  });
+
   it('모든 전시관은 자기 주제 거리에서 찾을 수 있다', () => {
     for (const g of listGalleries()) expect(findLotOfGallery(g)?.gallery?.id).toBe(g.id);
   });
@@ -82,6 +92,19 @@ describe('galleryLayout', () => {
       expect(Math.abs(v.x)).toBeLessThan(ROOM.halfW);
       expect(Math.abs(v.z)).toBeLessThan(ROOM.halfD);
     }
+  });
+
+  it('벤치·화분·창이 작품 감상 자리와 문 앞을 막지 않는다', () => {
+    const layout = buildGalleryLayout([]);
+    expect(isBlocked(layout.defaultSpawn.x, layout.defaultSpawn.z, 0.4, layout.colliders, layout.bounds)).toBe(false);
+    for (const s of FRAME_SLOTS) {
+      const v = viewPoint(s);
+      expect(isBlocked(v.x, v.z, 0.4, layout.colliders, layout.bounds)).toBe(false);
+      // 안쪽 벽의 액자는 가운데 창과 겹치지 않는다
+      if (s.nz === 1) expect(Math.abs(s.x - WINDOW.x) - FRAME.maxW / 2 - 0.4).toBeGreaterThan(WINDOW.width / 2);
+    }
+    for (const b of BENCHES) expect(Math.abs(b.x) + BENCH_SIZE.hw).toBeLessThan(ROOM.halfW - 3);
+    for (const p of PLANTS) expect(Math.abs(p.x)).toBeLessThan(ROOM.halfW);
   });
 
   it('모든 시드 전시관의 내부 이동 그래프가 유효하다', () => {

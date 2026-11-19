@@ -16,7 +16,7 @@
 - 외부 에셋은 원 제공처에서 CC0 가 확인된 것만 쓰고 `docs/ASSET_LICENSES.md` 에 기록한다 (D-038).
 - 비밀값을 저장소에 넣지 않는다. `.env` 는 Git 에서 제외되고 `.env.example` 에는 로컬 개발용 기본값만 둔다.
 - NPC 는 실제 접속자로 위장하지 않는다 (이름표에 항상 "NPC").
-- 그래픽 기준은 `docs/design-references/` 의 두 이미지 분위기 (D-039). 상자만 쌓은 임시 그래픽을 결과물로 내지 않는다.
+- 그래픽 기준은 `docs/design-references/` 의 시안 — 캐릭터는 `gallery-town-avatar-reference.png`, 환경은 `gallery-town-environment-reference.png` (D-048). 상자만 쌓은 임시 그래픽을 결과물로 내지 않는다. 삼각형·드로우콜이 늘어나는 변경은 `__perf()` 로 전후를 재서 PROGRESS 에 적는다.
 
 ## 코드 구조 요점
 
@@ -29,8 +29,10 @@
 - 전시관 데이터는 `data/galleries.ts` 를 통해서만 읽고 쓴다. 번들 시드로 시작해 API 데이터로 교체되고, 바뀌면 `dataVersion` 이 올라가 장면이 다시 그려진다.
 - 캔버스(R3F) 안에서는 라우터 훅을 쓰지 않는다. 장면 전환은 `game/nav.ts`.
 - 매 프레임 바뀌는 값은 모듈 객체(`game/input.ts`, `game/playerState.ts`), UI·설정 상태는 zustand(`store.ts`), 로그인 상태는 `api/auth.ts`.
-- 캐릭터는 플레이어·NPC 모두 `three/CharacterCrowd.tsx`(부위별 InstancedMesh). 색은 인스턴스 색으로만 바꾼다.
+- 캐릭터는 플레이어·NPC 모두 `three/CharacterCrowd.tsx`(관절 단위 조각별 InstancedMesh), 모델은 `three/avatarGeometry.ts`(코드로 만든 것, 치수는 `game/characterDims.ts`). 색·체형·헤어스타일은 인스턴스별 값으로만 바꾼다 — 캐릭터마다 재질이나 지오메트리를 만들지 않는다. 걸음 빠르기는 `game/gait.ts`.
+- 외형 항목(체형, 헤어스타일, 팔레트)을 늘릴 때는 `packages/shared` 의 목록에 더한다. 서버가 같은 목록으로 검증하고, 저장된 값이 남아 있으므로 팔레트 색은 빼지 않는다.
 - 품질 단계에 따라 달라지는 것은 `game/quality.ts` 의 설정값을 `useQuality()` 로 읽어 쓴다. 기기를 직접 판별하는 코드를 흩어 놓지 않는다.
+- 야외의 색·밝기(하늘, 햇빛, 잎·꽃 색 등)는 `game/environment.ts` 의 시간대·계절 설정을 `useEnvironment()` 로 읽어 쓴다. 장면 코드에 색을 직접 적지 않는다.
 - 전시관 내부 테마는 `scenes/galleryThemes.ts` 의 설정으로만 구분한다. 테마를 추가하려면 `packages/shared` 의 `INTERIOR_THEMES` 와 이 파일에 항목을 더한다.
 - 텍스처가 로드된 뒤 재질에 `map` 을 끼워 넣을 때는 재질에 `key` 를 주어 새로 만든다 (D-014).
 - 방향 규약: `yaw = 0` 이 +Z, `yaw = π/2` 가 +X. 건물·액자의 정면은 로컬 +Z.
@@ -40,3 +42,5 @@
 - 개발 모드 콘솔: `__gt`(플레이어 위치·입력·스토어), `__gl`(렌더러), `await __perf()`(FPS·드로우콜·텍스처 메모리).
 - 브라우저 창이 숨겨져 있으면 프레임이 돌지 않아 캔버스 초기화와 FPS 측정이 안 된다. 창을 띄운 상태에서 확인한다.
 - zsh 에서 `GID`, `UID` 는 예약 변수라 스크립트 변수명으로 쓰면 안 된다.
+- 개발 모드에서 `/?time=sunset&season=autumn` 처럼 주소에 붙이면 다른 시간대·계절 설정을 볼 수 있다.
+- 브라우저 콘솔에서 앱의 모듈을 `import()` 로 불러 검증할 때는 `performance.getEntriesByType('resource')` 에 보이는 실제 주소(`?t=` 포함)를 써야 한다. 주소가 다르면 모듈이 하나 더 만들어져 앱과 상태를 공유하지 않는다.

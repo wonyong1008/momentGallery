@@ -1,5 +1,6 @@
-// 전시관 내부 템플릿 6종. 방의 구조(크기·액자 슬롯)는 같고 재질·조명·장식만 다르다.
-// 분위기 참고: docs/design-references/gallery-interior.jpeg (어두운 회벽, 목재 천장보, 빛나는 목재 패널, 윤기 있는 나무 바닥)
+// 전시관 내부 템플릿 7종. 방의 구조(크기·액자 슬롯)는 같고 재질·조명·장식만 다르다.
+// 분위기 참고: docs/design-references/gallery-town-environment-reference.png (기본형·모던·클래식 전시관),
+//              docs/design-references/gallery-interior.jpeg (어두운 회벽, 목재 천장보, 빛나는 목재 패널, 윤기 있는 나무 바닥)
 import type { InteriorTheme } from '@gallery-town/shared';
 import type { Surface } from '../three/useSurface';
 
@@ -11,6 +12,8 @@ export interface GalleryTheme {
   wall: { color: string; photoColor?: string; surface: Surface };
   floor: { color: string; photoColor?: string; surface: Surface; roughness: number; /** 바닥 반사 세기 (품질 '높음'에서만) */ mirror: number; /** 사진 재질을 밝게 띄우는 정도 (0~1) */ glow?: number };
   ceiling: string;
+  /** 천장을 나무 널로 마감 */
+  ceilingPlanks?: boolean;
   /** 천장 보. metal 이면 철골 */
   beams: { color: string; metal?: boolean } | null;
   /** 벽 기둥 색 */
@@ -20,11 +23,18 @@ export interface GalleryTheme {
   /** 허리 높이 벽 패널 색 */
   wainscot: string | null;
   trim: string;
-  frame: { color: string; metal?: boolean; mat: string };
+  /** border 는 액자 테두리의 폭(m). 생략하면 0.21 */
+  frame: { color: string; metal?: boolean; mat: string; border?: number };
   plaque: { bg: string; text: string };
   bench: string;
-  /** 천장 조명 종류 */
-  pendant: 'sphere' | 'globe' | 'cylinder' | 'panel';
+  /** 천장 조명 종류. none 이면 레일 조명만 */
+  pendant: 'sphere' | 'globe' | 'cylinder' | 'panel' | 'chandelier' | 'none';
+  /** 레일 조명(레일과 스포트라이트 몸체)의 색 */
+  track: string;
+  /** 안쪽 벽 가운데의 아치 창 */
+  window?: boolean;
+  /** 액자 사이 벽에 다는 벽등 */
+  sconces?: boolean;
   lightColor: string;
   /** 전체 밝기, 그림자를 만드는 주광, 작품 벽 조명, 바닥 빛 웅덩이의 세기 */
   ambient: number;
@@ -42,7 +52,7 @@ export const GALLERY_THEMES: Record<InteriorTheme, GalleryTheme> = {
     name: '화이트 갤러리',
     summary: '흰 벽과 밝은 오크 바닥의 깔끔한 미술관',
     background: '#d9d5cc',
-    wall: { color: '#f0ede6', surface: smooth },
+    wall: { color: '#faf8f3', surface: smooth },
     floor: { color: '#e9d9bd', photoColor: '#ffffff', surface: wood('laminate_floor_02'), roughness: 0.5, mirror: 0.45, glow: 0.5 },
     ceiling: '#f6f4ee',
     beams: null,
@@ -52,35 +62,63 @@ export const GALLERY_THEMES: Record<InteriorTheme, GalleryTheme> = {
     trim: '#fbfaf6',
     frame: { color: '#1f1c1a', mat: '#fbfaf6' },
     plaque: { bg: '#fbfaf6', text: '#33302c' },
-    bench: '#3f342c',
+    bench: '#d9c7ab',
     pendant: 'panel',
-    lightColor: '#fff3d6',
-    ambient: 1.05,
+    track: '#f2f0ea',
+    lightColor: '#fff8ea',
+    ambient: 1.6,
     sun: 1.3,
     wash: 0.4,
     pool: 0.16,
   },
   wood: {
-    name: '우드 살롱',
-    summary: '호두나무 바닥과 목재 패널의 따뜻한 방',
-    background: '#4f3826',
-    wall: { color: '#e9d8bd', surface: smooth },
-    floor: { color: '#c9925f', photoColor: '#fff0dc', surface: wood('wood_floor'), roughness: 0.45, mirror: 0.5 },
-    ceiling: '#e2cfae',
-    beams: { color: '#8a5a34' },
-    columns: '#5e3f27',
-    slats: '#d09a58',
+    name: '우드 갤러리',
+    summary: '아이보리 벽과 밝은 원목 바닥, 레일 조명의 따뜻한 기본 전시관',
+    background: '#e9dcc8',
+    wall: { color: '#f8eedd', surface: smooth },
+    floor: { color: '#e8c594', photoColor: '#fff4e2', surface: wood('laminate_floor_02'), roughness: 0.42, mirror: 0.5, glow: 0.8 },
+    ceiling: '#efc590',
+    ceilingPlanks: true,
+    beams: { color: '#b9803f' },
+    columns: null,
+    slats: null,
     wainscot: null,
-    trim: '#6e4a2c',
-    frame: { color: '#4a2f1c', mat: '#fbf5e8' },
-    plaque: { bg: '#fff8ea', text: '#4a3423' },
-    bench: '#6b4426',
-    pendant: 'sphere',
-    lightColor: '#ffe2ad',
-    ambient: 0.85,
-    sun: 1.0,
+    trim: '#c9965c',
+    frame: { color: '#b57d48', mat: '#fffaf0', border: 0.24 },
+    plaque: { bg: '#fffaf0', text: '#4a3423' },
+    bench: '#e2b47c',
+    pendant: 'none',
+    track: '#1f1d1c',
+    window: true,
+    lightColor: '#fff0d4',
+    ambient: 1.5,
+    sun: 1.2,
     wash: 0.55,
-    pool: 0.3,
+    pool: 0.26,
+  },
+  classic: {
+    name: '클래식 갤러리',
+    summary: '짙은 붉은 벽과 금빛 액자의 전통 미술관',
+    background: '#2a1512',
+    wall: { color: '#a5403c', surface: smooth },
+    floor: { color: '#a8703f', photoColor: '#ffe6cc', surface: wood('wood_floor'), roughness: 0.4, mirror: 0.6, glow: 0.22 },
+    ceiling: '#e6d7bd',
+    beams: { color: '#5a3524' },
+    columns: null,
+    slats: null,
+    wainscot: '#5e3826',
+    trim: '#4d2d1f',
+    frame: { color: '#d8ad52', metal: true, mat: '#f8efdc', border: 0.32 },
+    plaque: { bg: '#3a2218', text: '#f1dfb8' },
+    bench: '#6b3f2a',
+    pendant: 'chandelier',
+    track: '#2a1c16',
+    sconces: true,
+    lightColor: '#ffd9a0',
+    ambient: 0.95,
+    sun: 0.95,
+    wash: 0.85,
+    pool: 0.42,
   },
   dark: {
     name: '다크 로프트',
@@ -98,6 +136,7 @@ export const GALLERY_THEMES: Record<InteriorTheme, GalleryTheme> = {
     plaque: { bg: '#18181b', text: '#f1e7cf' },
     bench: '#2a2a2e',
     pendant: 'sphere',
+    track: '#101012',
     lightColor: '#ffd79a',
     ambient: 0.5,
     sun: 0.75,
@@ -120,6 +159,7 @@ export const GALLERY_THEMES: Record<InteriorTheme, GalleryTheme> = {
     plaque: { bg: '#f4f4f4', text: '#2a2c2e' },
     bench: '#2e3136',
     pendant: 'cylinder',
+    track: '#2e3136',
     lightColor: '#f6f8ff',
     ambient: 0.95,
     sun: 1.2,
@@ -142,6 +182,8 @@ export const GALLERY_THEMES: Record<InteriorTheme, GalleryTheme> = {
     plaque: { bg: '#fbf8ef', text: '#3d4636' },
     bench: '#7a5a3c',
     pendant: 'globe',
+    track: '#f4f1e8',
+    window: true,
     lightColor: '#fff0cf',
     ambient: 0.95,
     sun: 1.15,
@@ -164,6 +206,7 @@ export const GALLERY_THEMES: Record<InteriorTheme, GalleryTheme> = {
     plaque: { bg: '#1c1b1b', text: '#f3e6d2' },
     bench: '#3a2a20',
     pendant: 'cylinder',
+    track: '#1c1b1b',
     lightColor: '#ffcf8a',
     ambient: 0.6,
     sun: 0.85,

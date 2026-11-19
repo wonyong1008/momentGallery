@@ -17,6 +17,22 @@ describe('NpcSim', () => {
     expect(new Set(sim.npcs.map((n) => n.shirt)).size).toBeGreaterThan(2);
   });
 
+  it('NPC 마다 체형·헤어스타일·색 조합이 따로 정해지고 서로 섞이지 않는다', () => {
+    const sim = new NpcSim(plazaLayout.waypoints, 12, 11);
+    expect(new Set(sim.npcs.map((n) => n.bodyType))).toEqual(new Set(['male', 'female']));
+    expect(new Set(sim.npcs.map((n) => n.hairStyle))).toEqual(new Set(['short', 'long']));
+    const looks = sim.npcs.map((n) => [n.bodyType, n.hairStyle, n.shirt, n.pants, n.skin, n.hair, n.shoes].join('|'));
+    expect(new Set(looks).size).toBeGreaterThan(8);
+    // 시뮬레이션을 돌려도 외형은 바뀌지 않는다
+    for (let i = 0; i < 300; i++) sim.update(DT);
+    expect(sim.npcs.map((n) => [n.bodyType, n.hairStyle, n.shirt, n.pants, n.skin, n.hair, n.shoes].join('|'))).toEqual(looks);
+    for (const n of sim.npcs) {
+      for (const c of [n.shirt, n.pants, n.skin, n.hair, n.shoes]) expect(c).toMatch(/^#[0-9a-f]{6}$/);
+      expect(n.gait).toBeGreaterThanOrEqual(0);
+      expect(n.gait).toBeLessThan(0.3);
+    }
+  });
+
   it('같은 시드면 같은 결과를 낸다', () => {
     const a = new NpcSim(plazaLayout.waypoints, 8, 3);
     const b = new NpcSim(plazaLayout.waypoints, 8, 3);

@@ -17,10 +17,13 @@ interface Props {
 
 /** NPC 관람객 무리: 시뮬레이션(NpcSim)을 돌리고 캐릭터와 이름표를 그린다. */
 export function NpcCrowd({ waypoints, count, seed }: Props) {
-  const sim = useMemo(() => new NpcSim(waypoints, count, seed), [waypoints, count, seed]);
+  const quality = useQuality();
+  // 품질이 낮으면 NPC 수를 줄인다 (최소 2명).
+  const shown = Math.max(Math.min(count, 2), Math.round(count * quality.npcScale));
+  const sim = useMemo(() => new NpcSim(waypoints, shown, seed), [waypoints, shown, seed]);
   const labels = useRef<(THREE.Sprite | null)[]>([]);
   // 이 거리보다 먼 NPC 는 이름표를 생략한다 (팔다리 애니메이션도 같은 기준).
-  const detailDistance = useQuality().characterDetailDistance;
+  const detailDistance = quality.characterDetailDistance;
 
   const labelTextures = useMemo(
     () =>
@@ -54,7 +57,7 @@ export function NpcCrowd({ waypoints, count, seed }: Props) {
 
   return (
     <>
-      <CharacterCrowd characters={sim.npcs} onBeforeUpdate={update} />
+      <CharacterCrowd characters={sim.npcs} onBeforeUpdate={update} castShadows={quality.npcShadows} />
       {sim.npcs.map((npc, i) => (
         <sprite
           key={npc.id}

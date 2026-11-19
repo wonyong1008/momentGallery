@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Canvas, useThree } from '@react-three/fiber';
+import { NeutralToneMapping } from 'three';
 import { PerformanceMonitor } from '@react-three/drei';
 import { getCategory } from './data/categories';
 import { loadSession, saveAvatarToAccount } from './api/auth';
@@ -132,7 +133,8 @@ export function App() {
           dpr={[1, maxDpr]}
           shadows={quality.shadowMapSize > 0 ? 'percentage' : false}
           camera={{ fov: 55, near: 0.1, far: 5000, position: [0, 6, 22] }}
-          gl={{ antialias: quality.antialias, powerPreference: 'high-performance' }}
+          // 톤 매핑: 밝은 부분만 눌러 주고 파스텔 색은 바래지 않게 둔다 (ACES 는 색이 탁해진다).
+          gl={{ antialias: quality.antialias, powerPreference: 'high-performance', toneMapping: NeutralToneMapping }}
           onCreated={({ gl, scene }) => {
             // 개발 모드에서만: 드로우콜·삼각형 수·텍스처 메모리를 콘솔에서 확인할 수 있게 한다 (__perf())
             if (import.meta.env.DEV) Object.assign(window, { __gl: gl, __scene: scene });

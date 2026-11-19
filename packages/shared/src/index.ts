@@ -15,7 +15,9 @@ export const CATEGORY_SLUGS = CATEGORIES.map((c) => c.slug) as [CategoryId, ...C
 
 // ── 전시관 외관·내부 ─────────────────────────────────────
 /** 내부 템플릿. 이름과 분위기는 apps/web 의 scenes/galleryThemes.ts 가 정의한다. */
-export const INTERIOR_THEMES = ['white', 'wood', 'dark', 'concrete', 'sage', 'brick'] as const;
+export const INTERIOR_THEMES = ['wood', 'white', 'classic', 'dark', 'concrete', 'sage', 'brick'] as const;
+/** 새 전시관의 기본 내부 템플릿 */
+export const DEFAULT_INTERIOR_THEME: (typeof INTERIOR_THEMES)[number] = 'wood';
 export type InteriorTheme = (typeof INTERIOR_THEMES)[number];
 
 export const EXTERIOR_STYLES = ['classic', 'modern', 'cottage'] as const;
@@ -28,43 +30,73 @@ export const VISIBILITIES = ['public', 'private'] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
 
 // ── 캐릭터 외형 ─────────────────────────────────────────
+/** 기본 체형. 비율과 애니메이션은 같고 얼굴·어깨 폭 같은 세부만 다르다. */
+export const AVATAR_BODY_TYPES = ['male', 'female'] as const;
+export type AvatarBodyType = (typeof AVATAR_BODY_TYPES)[number];
+
+/** 헤어스타일. 체형과 관계없이 고를 수 있다. */
+export const AVATAR_HAIR_STYLES = ['short', 'long'] as const;
+export type AvatarHairStyle = (typeof AVATAR_HAIR_STYLES)[number];
+
+/**
+ * 캐릭터 한 명의 외형. 값이 작고 전부 목록에서 고른 것이라 그대로 저장하고(계정의 JSONB, 브라우저 localStorage)
+ * 나중에 다른 접속자에게 그대로 보낼 수 있다. 옷 종류·모자 같은 항목을 더할 때는 여기에 선택 필드를 추가한다.
+ */
 export interface AvatarCustomization {
+  bodyType: AvatarBodyType;
+  hairStyle: AvatarHairStyle;
   hairColor: string;
   topColor: string;
   pantsColor: string;
   shoesColor: string;
 }
+export type AvatarColorPart = 'hairColor' | 'topColor' | 'pantsColor' | 'shoesColor';
 
-/** 부위별로 고를 수 있는 색. 서버도 이 목록으로 검증한다. */
+/** 부위별로 고를 수 있는 색. 서버도 이 목록으로 검증한다. (저장된 값이 남아 있으므로 색을 빼지 말고 더하기만 한다) */
 export const AVATAR_PALETTE = {
-  hairColor: ['#2b2118', '#4a3426', '#7a5230', '#b88a4a', '#e3c27a', '#c2553a', '#8d8f98', '#f1ede4', '#5b4a8a', '#3f7f76'],
-  topColor: ['#e4572e', '#f2b134', '#f4f1ea', '#ef6f9a', '#8e5bd0', '#3a86c8', '#2a9d8f', '#6aa84f', '#3c4a5c', '#1f2430'],
-  pantsColor: ['#3a4a63', '#1f2430', '#6b7280', '#8a6a48', '#d8c8a8', '#f4f1ea', '#4f6f52', '#7b4b5a'],
-  shoesColor: ['#f4efe6', '#1f2430', '#8a5a3c', '#e4572e', '#f2b134', '#3a86c8', '#ef6f9a', '#6aa84f'],
-} as const satisfies Record<keyof AvatarCustomization, readonly string[]>;
+  hairColor: ['#2b2118', '#63402c', '#8a5a34', '#b88a4a', '#e3c27a', '#c2553a', '#8d8f98', '#f1ede4', '#ef8fb4', '#5b4a8a', '#3f6fb0', '#3f7f76'],
+  topColor: ['#f2b134', '#e4572e', '#f4f1ea', '#ef6f9a', '#f6b8cb', '#8e5bd0', '#3a86c8', '#a9d3ee', '#2a9d8f', '#6aa84f', '#3c4a5c', '#1f2430'],
+  pantsColor: ['#2f3a5f', '#3a4a63', '#1f2430', '#6b7280', '#6f9fd0', '#8a6a48', '#d8c8a8', '#f4f1ea', '#4f6f52', '#7b4b5a'],
+  shoesColor: ['#3a86c8', '#f4efe6', '#1f2430', '#8a5a3c', '#e4572e', '#f2b134', '#ef6f9a', '#8e5bd0', '#6aa84f'],
+} as const satisfies Record<AvatarColorPart, readonly string[]>;
 
-export const AVATAR_PARTS = ['hairColor', 'topColor', 'pantsColor', 'shoesColor'] as const satisfies readonly (keyof AvatarCustomization)[];
+export const AVATAR_PARTS = ['hairColor', 'topColor', 'pantsColor', 'shoesColor'] as const satisfies readonly AvatarColorPart[];
 
+/** 기본형: 갈색 머리, 노란 후드티, 남색 바지, 파란 운동화 (docs/design-references/gallery-town-avatar-reference.png) */
 export const DEFAULT_AVATAR: AvatarCustomization = {
-  hairColor: AVATAR_PALETTE.hairColor[1],
-  topColor: AVATAR_PALETTE.topColor[0],
-  pantsColor: AVATAR_PALETTE.pantsColor[0],
-  shoesColor: AVATAR_PALETTE.shoesColor[0],
+  bodyType: 'male',
+  hairStyle: 'short',
+  hairColor: '#63402c',
+  topColor: '#f2b134',
+  pantsColor: '#2f3a5f',
+  shoesColor: '#3a86c8',
 };
 
-/** 모든 부위가 허용된 팔레트 색인지 확인한다. */
-export function isValidAvatar(value: unknown): value is AvatarCustomization {
+/** 체형을 처음 고를 때 함께 바뀌는 헤어스타일 (그 뒤에는 자유롭게 바꿀 수 있다) */
+export const BODY_TYPE_DEFAULT_HAIR: Record<AvatarBodyType, AvatarHairStyle> = { male: 'short', female: 'long' };
+
+const inList = (list: readonly string[], value: unknown): value is string => typeof value === 'string' && list.includes(value);
+
+/**
+ * 받은 값이 저장해도 되는 외형인지 확인한다. 색은 네 부위 모두 팔레트 안에 있어야 한다.
+ * 체형·헤어스타일은 없어도 되지만(이전 버전 클라이언트) 있으면 목록 안의 값이어야 한다.
+ */
+export function isValidAvatar(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
-  return AVATAR_PARTS.every((part) => typeof v[part] === 'string' && (AVATAR_PALETTE[part] as readonly string[]).includes(v[part] as string));
+  if (v.bodyType !== undefined && !inList(AVATAR_BODY_TYPES, v.bodyType)) return false;
+  if (v.hairStyle !== undefined && !inList(AVATAR_HAIR_STYLES, v.hairStyle)) return false;
+  return AVATAR_PARTS.every((part) => inList(AVATAR_PALETTE[part], v[part]));
 }
 
-/** 저장된 값이 일부만 유효해도 나머지를 기본값으로 채워 돌려준다. */
+/** 저장된 값이 일부만 유효해도 나머지를 기본값으로 채워 돌려준다. 모르는 필드는 버린다. */
 export function normalizeAvatar(value: unknown): AvatarCustomization {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const out = { ...DEFAULT_AVATAR };
+  if (inList(AVATAR_BODY_TYPES, v.bodyType)) out.bodyType = v.bodyType as AvatarBodyType;
+  if (inList(AVATAR_HAIR_STYLES, v.hairStyle)) out.hairStyle = v.hairStyle as AvatarHairStyle;
   for (const part of AVATAR_PARTS) {
-    if (typeof v[part] === 'string' && (AVATAR_PALETTE[part] as readonly string[]).includes(v[part] as string)) out[part] = v[part] as string;
+    if (inList(AVATAR_PALETTE[part], v[part])) out[part] = v[part] as string;
   }
   return out;
 }

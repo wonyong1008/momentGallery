@@ -40,7 +40,7 @@
 | `POST /auth/password-reset/request` | `{email}` | 항상 204 (가입 여부를 알려주지 않음). 가입된 주소면 30분짜리 링크를 메일로 보냄 |
 | `POST /auth/password-reset/confirm` | `{token, newPassword}` | 204. 그 사용자의 모든 세션이 끊김. 400 `INVALID_TOKEN` |
 
-- 비밀번호 8~128자, 별명 2~20자, 이메일은 소문자로 정규화합니다. `avatar` 는 팔레트 색만 허용하며 생략하면 기본 외형입니다.
+- 비밀번호 8~128자, 별명 2~20자, 이메일은 소문자로 정규화합니다. `avatar` 는 `{bodyType, hairStyle, hairColor, topColor, pantsColor, shoesColor}` 이고 생략하면 기본 외형입니다. 색 네 가지는 팔레트 값이어야 하고, `bodyType`(`male`·`female`)과 `hairStyle`(`short`·`long`)은 생략하면 기본값으로 채우되 목록에 없는 값이면 400 입니다. 응답의 `avatar` 에는 항상 여섯 값이 모두 들어 있습니다.
 - 비밀번호는 Argon2id 해시로만 저장합니다.
 - 요청 제한: 가입·로그인·재설정 요청은 IP 당 분당 10회, IP+이메일 당 분당 5회.
 - 재설정 링크: `{WEB_ORIGIN 의 첫 주소}/reset-password?token=…`. 새로 요청하면 이전 미사용 링크는 무효가 되고, 링크는 한 번만 쓸 수 있습니다.

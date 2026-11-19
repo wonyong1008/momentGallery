@@ -19,6 +19,10 @@ export interface QualitySettings {
   characterDetailDistance: number;
   /** 배경 나무·꽃의 양 (0~1) */
   decorDensity: number;
+  /** NPC 수에 곱하는 값 (0~1) */
+  npcScale: number;
+  /** NPC 도 그림자 맵에 그린다. 끄면 NPC 는 발밑의 둥근 그림자만 (내 캐릭터는 그림자 맵을 쓴다) */
+  npcShadows: boolean;
 }
 
 export const QUALITY_LEVELS: Record<QualityLevel, QualitySettings> = {
@@ -33,10 +37,12 @@ export const QUALITY_LEVELS: Record<QualityLevel, QualitySettings> = {
     buildingDetailDistance: 30,
     characterDetailDistance: 18,
     decorDensity: 0.55,
+    npcScale: 0.6,
+    npcShadows: false,
   },
   medium: {
     label: '보통',
-    hint: '그림자 켬, 반사 끔',
+    hint: '그림자 켬(관람객은 간단한 그림자), 반사 끔',
     maxDpr: 1.5,
     antialias: true,
     shadowMapSize: 1024,
@@ -45,6 +51,8 @@ export const QUALITY_LEVELS: Record<QualityLevel, QualitySettings> = {
     buildingDetailDistance: 40,
     characterDetailDistance: 26,
     decorDensity: 0.8,
+    npcScale: 0.85,
+    npcShadows: false,
   },
   high: {
     label: '높음',
@@ -57,6 +65,8 @@ export const QUALITY_LEVELS: Record<QualityLevel, QualitySettings> = {
     buildingDetailDistance: 48,
     characterDetailDistance: 30,
     decorDensity: 1,
+    npcScale: 1,
+    npcShadows: true,
   },
 };
 

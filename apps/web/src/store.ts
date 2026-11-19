@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { AVATAR_PALETTE, DEFAULT_AVATAR, normalizeAvatar, type AvatarCustomization } from '@gallery-town/shared';
 import type { Artwork, Gallery } from './data/types';
+import { DEFAULT_SEASON, DEFAULT_TIME, isSeason, isTimeOfDay, SEASON_SETTINGS, TIME_SETTINGS, type Season, type SeasonSettings, type TimeOfDay, type TimeSettings } from './game/environment';
 import { detectDefaultQuality, QUALITY_LEVELS, type QualityLevel, type QualitySettings } from './game/quality';
 
 export interface Prompt {
@@ -47,6 +48,13 @@ function loadQuality(): QualityLevel {
   return saved === 'low' || saved === 'medium' || saved === 'high' ? saved : detectDefaultQuality();
 }
 
+/** 개발 중에만: 주소의 ?time= / ?season= 으로 다른 시간대·계절 설정을 미리 볼 수 있다. */
+function devParam<T>(name: string, check: (v: unknown) => v is T, fallback: T): T {
+  if (!import.meta.env.DEV || typeof location === 'undefined') return fallback;
+  const value = new URLSearchParams(location.search).get(name);
+  return check(value) ? value : fallback;
+}
+
 interface GameState {
   /** 가까이 있는 상호작용 대상 (입장·작품 보기 등) */
   prompt: Prompt | null;
@@ -63,6 +71,10 @@ interface GameState {
   setAvatar: (a: AvatarCustomization) => void;
   quality: QualityLevel;
   setQuality: (q: QualityLevel) => void;
+  /** 야외 장면의 시간대와 계절. 지금은 낮·봄으로 고정이고 고르는 화면은 없다 */
+  time: TimeOfDay;
+  season: Season;
+  setEnvironment: (env: { time?: TimeOfDay; season?: Season }) => void;
   /** 전시관 데이터가 바뀔 때마다 올라가는 번호 (목록·거리·전시관 장면이 다시 그려진다) */
   dataVersion: number;
   bumpData: () => void;
@@ -86,6 +98,9 @@ export const useGame = create<GameState>((set) => ({
   },
   dataVersion: 0,
   bumpData: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
+  time: devParam('time', isTimeOfDay, DEFAULT_TIME),
+  season: devParam('season', isSeason, DEFAULT_SEASON),
+  setEnvironment: (env) => set((s) => ({ time: env.time ?? s.time, season: env.season ?? s.season })),
   quality: loadQuality(),
   setQuality: (quality) => {
     write(QUALITY_KEY, quality);
@@ -96,4 +111,11 @@ export const useGame = create<GameState>((set) => ({
 /** 현재 품질 단계의 세부 설정 */
 export function useQuality(): QualitySettings {
   return QUALITY_LEVELS[useGame((s) => s.quality)];
+}
+
+/** 야외 장면의 시간대·계절 설정 */
+export function useEnvironment(): { time: TimeSettings; season: SeasonSettings; timeId: TimeOfDay; seasonId: Season } {
+  const timeId = useGame((s) => s.time);
+  const seasonId = useGame((s) => s.season);
+  return { time: TIME_SETTINGS[timeId], season: SEASON_SETTINGS[seasonId], timeId, seasonId };
 }

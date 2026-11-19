@@ -359,7 +359,7 @@
     "description": "계절마다 달라지는 우리 집과 가족의 모습.",
     "exterior": "cottage",
     "exteriorColor": "#f6e3c5",
-    "interiorTheme": "concrete",
+    "interiorTheme": "classic",
     "art": {
       "kind": "house"
     },

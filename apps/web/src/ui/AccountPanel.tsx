@@ -1,6 +1,6 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, type ExteriorStyle, type GalleryDto, type UserDto } from '@gallery-town/shared';
+import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, type ExteriorStyle, type GalleryDto, type UserDto } from '@gallery-town/shared';
 import { login, logout, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
@@ -340,7 +340,7 @@ function GalleryForm({ gallery, onSaved }: { gallery?: GalleryDto; onSaved: (g: 
     title: gallery?.title ?? '',
     description: gallery?.description ?? '',
     category: gallery?.category ?? 'photo',
-    interiorTheme: gallery?.interiorTheme ?? 'white',
+    interiorTheme: gallery?.interiorTheme ?? DEFAULT_INTERIOR_THEME,
     exterior: gallery?.exterior ?? 'cottage',
     exteriorColor: gallery?.exteriorColor ?? EXTERIOR_COLORS[0],
     isPublic: gallery?.isPublic ?? true,

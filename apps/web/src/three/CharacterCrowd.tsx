@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { CHAR } from '../game/characterDims';
+import type { AvatarBodyType, AvatarHairStyle } from '@gallery-town/shared';
+import { CHAR, LEG_LENGTH } from '../game/characterDims';
+import { swingAngle } from '../game/gait';
 import { playerPosition } from '../game/playerState';
 import { useQuality } from '../store';
+import { AVATAR_PARTS_3D, avatarGeometries, avatarMaterial, type AvatarPart3D } from './avatarGeometry';
 
 /** 그려질 캐릭터 한 명의 상태. 배열을 매 프레임 읽으므로 값을 직접 바꾸면 된다. */
 export interface CharacterState {
   x: number;
   z: number;
   yaw: number;
-  /** 걷기 위상(라디안)과 세기(0~1) */
+  /** 걷기 위상(라디안)과 세기(0 = 서 있음, 1 = 걷는 중) */
   phase: number;
   stride: number;
+  /** 걸음의 크기 0(천천히 걷기) ~ 1(달리기). 생략하면 0 */
+  gait?: number;
+  bodyType: AvatarBodyType;
+  hairStyle: AvatarHairStyle;
   shirt: string;
   pants: string;
   skin: string;
@@ -25,15 +32,45 @@ interface Props {
   characters: readonly CharacterState[];
   /** 그리기 직전에 호출된다. 여기서 위치를 갱신하면 같은 프레임에 반영된다. */
   onBeforeUpdate?: (dt: number, camera: THREE.Camera) => void;
+  /** 미리보기처럼 캐릭터가 항상 가까이 있는 화면에서는 true: 거리와 관계없이 팔다리를 움직인다 */
+  alwaysDetailed?: boolean;
+  /** false 면 그림자 맵에 그리지 않고 발밑에 둥근 그림자만 둔다 */
+  castShadows?: boolean;
 }
 
-const PARTS = ['body', 'head', 'hair', 'leg', 'foot', 'arm', 'hand', 'eye', 'shadow'] as const;
-type Part = (typeof PARTS)[number];
-/** 캐릭터 한 명당 인스턴스 수 */
-const PER: Record<Part, number> = { body: 1, head: 1, hair: 1, leg: 2, foot: 2, arm: 2, hand: 2, eye: 2, shadow: 1 };
+/** 조각마다 캐릭터 한 명당 인스턴스 수 */
+const PER: Record<AvatarPart3D, number> = { head: 1, lash: 1, hairShort: 1, hairLong: 1, torso: 1, arm: 2, thigh: 2, shin: 2 };
+/** 조각마다 인스턴스 색 A, B 에 넣을 값 */
+const COLORS: Record<AvatarPart3D, readonly [keyof Look | null, keyof Look | null]> = {
+  head: ['skin', 'hair'],
+  lash: [null, null],
+  // 머리카락은 쓰는 캐릭터만 앞에서부터 채워 그리므로 색도 그때 따로 쓴다
+  hairShort: [null, null],
+  hairLong: [null, null],
+  torso: ['shirt', 'pants'],
+  arm: ['shirt', 'skin'],
+  thigh: ['pants', null],
+  shin: ['pants', 'shoes'],
+};
+type Look = Pick<CharacterState, 'shirt' | 'pants' | 'skin' | 'hair' | 'shoes'>;
 
-const base = new THREE.Matrix4();
-const pivot = new THREE.Matrix4();
+/** 체형별 배율: 어깨 폭, 팔다리 굵기 */
+const BUILD: Record<AvatarBodyType, { shoulder: number; chest: number; limb: number }> = {
+  male: { shoulder: 1, chest: 1, limb: 1 },
+  female: { shoulder: 0.92, chest: 0.94, limb: 0.9 },
+};
+
+/** 그림자를 드리우는 조각. 팔·허벅지처럼 몸통 그림자에 묻히는 조각은 뺀다 */
+const SHADOW_PARTS: ReadonlySet<AvatarPart3D> = new Set(['head', 'hairShort', 'hairLong', 'torso', 'shin']);
+/** 캐릭터마다 있을 수도 없을 수도 있는 조각: 해당하는 캐릭터 수만큼만 그린다 */
+const OPTIONAL_PARTS = ['hairShort', 'hairLong', 'lash'] as const;
+
+/** 화면 밖 캐릭터를 건너뛸 때 쓰는 여유 반지름(m). 그림자가 화면 안으로 드리울 수 있어 넉넉히 둔다 */
+const CULL_RADIUS = 3.2;
+
+const root = new THREE.Matrix4();
+const torso = new THREE.Matrix4();
+const joint = new THREE.Matrix4();
 const local = new THREE.Matrix4();
 const out = new THREE.Matrix4();
 const pos = new THREE.Vector3();
@@ -41,148 +78,215 @@ const scl = new THREE.Vector3();
 const quat = new THREE.Quaternion();
 const euler = new THREE.Euler();
 const color = new THREE.Color();
+const frustum = new THREE.Frustum();
+const viewProjection = new THREE.Matrix4();
+const sphere = new THREE.Sphere();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+/** 캐릭터마다 반드시 있는 조각 (숨길 때 크기를 0 으로 만든다) */
+const FIXED_PARTS = ['head', 'torso', 'arm', 'thigh', 'shin'] as const;
 
-function place(mesh: THREE.InstancedMesh, index: number, parent: THREE.Matrix4, x: number, y: number, z: number, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
-  local.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(rx, 0, rz)), scl.set(sx, sy, sz));
-  mesh.setMatrixAt(index, out.multiplyMatrices(parent, local));
+/** parent 아래에 (위치, 회전, 배율)로 놓인 자식의 행렬을 target 에 쓴다. */
+function child(target: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1): THREE.Matrix4 {
+  local.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(rx, ry, rz, 'YXZ')), scl.set(sx, sy, sz));
+  return target.multiplyMatrices(parent, local);
 }
 
 /**
- * 캐릭터 무리를 그린다. 신체 부위별 InstancedMesh 를 쓰므로 몇 명이든 드로우콜 수가 같다.
- * 플레이어(1명)와 NPC 군중이 같은 컴포넌트를 써서 생김새가 일치한다.
+ * 캐릭터 무리를 그린다. 관절 단위 조각마다 InstancedMesh 하나를 쓰므로 몇 명이든 드로우콜 수가 같다.
+ * 플레이어(1명)와 NPC 군중이 같은 컴포넌트·같은 모델·같은 애니메이션을 쓴다.
+ * 색, 체형, 헤어스타일은 인스턴스별 값이라 한 캐릭터를 바꿔도 다른 캐릭터에 영향이 없다.
  */
-export function CharacterCrowd({ characters, onBeforeUpdate }: Props) {
+export function CharacterCrowd({ characters, onBeforeUpdate, alwaysDetailed, castShadows = true }: Props) {
   const n = characters.length;
   const quality = useQuality();
-  const shadows = quality.shadowMapSize > 0;
+  const shadows = quality.shadowMapSize > 0 && castShadows;
   // 이 거리보다 먼 캐릭터는 팔다리 애니메이션을 생략한다.
   const detailDistance = quality.characterDetailDistance;
-  const meshes = useRef<Partial<Record<Part, THREE.InstancedMesh | null>>>({});
-  const colorKey = useRef('');
+  const meshes = useRef<Partial<Record<AvatarPart3D | 'shadow', THREE.InstancedMesh | null>>>({});
+  /** 직전에 쓴 외형. 바뀐 캐릭터만 인스턴스 색을 다시 쓴다 */
+  const lastLook = useRef<string[]>([]);
+  /** 직전 프레임에 화면 밖이어서 숨겨 둔 캐릭터 */
+  const culled = useRef<boolean[]>([]);
+  /** 캐릭터별 머리카락 색 (선형 RGB) */
+  const hairRgb = useRef(new Float32Array(0));
 
-  const geo = useMemo(
-    () => ({
-      body: new THREE.CapsuleGeometry(CHAR.bodyR, CHAR.bodyLen, 6, 14),
-      head: new THREE.SphereGeometry(CHAR.headR, 20, 16),
-      hair: new THREE.SphereGeometry(CHAR.headR * 1.06, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
-      leg: new THREE.CapsuleGeometry(CHAR.legR, CHAR.legLen - CHAR.legR * 2, 4, 8).translate(0, -CHAR.legLen / 2, 0),
-      foot: new THREE.SphereGeometry(0.1, 10, 8),
-      arm: new THREE.CapsuleGeometry(CHAR.armR, CHAR.armLen - CHAR.armR * 2, 4, 8).translate(0, -CHAR.armLen / 2, 0),
-      hand: new THREE.SphereGeometry(0.068, 8, 6),
-      eye: new THREE.SphereGeometry(0.034, 8, 6),
-      shadow: new THREE.CircleGeometry(0.42, 16).rotateX(-Math.PI / 2),
-    }),
-    [],
-  );
-  useEffect(() => () => Object.values(geo).forEach((g) => g.dispose()), [geo]);
+  // 원본 지오메트리를 복제해 이 무리 전용 인스턴스 색 버퍼를 붙인다.
+  const geo = useMemo(() => {
+    const base = avatarGeometries();
+    const made = {} as Record<AvatarPart3D, THREE.BufferGeometry>;
+    for (const part of AVATAR_PARTS_3D) {
+      const g = base[part].clone();
+      const count = Math.max(1, n * PER[part]);
+      for (const name of ['iColA', 'iColB']) {
+        const attr = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3);
+        attr.setUsage(THREE.DynamicDrawUsage);
+        g.setAttribute(name, attr);
+      }
+      made[part] = g;
+    }
+    return made;
+  }, [n]);
+  const shadowGeo = useMemo(() => new THREE.CircleGeometry(0.4, 18).rotateX(-Math.PI / 2), []);
+  useEffect(() => {
+    lastLook.current = [];
+    culled.current = [];
+    return () => Object.values(geo).forEach((g) => g.dispose());
+  }, [geo]);
+  useEffect(() => () => shadowGeo.dispose(), [shadowGeo]);
 
   useFrame(({ camera, clock }, rawDt) => {
     const time = clock.elapsedTime;
     onBeforeUpdate?.(Math.min(rawDt, 0.05), camera);
-    const r = meshes.current;
-    if (!r.body || !r.head || !r.hair || !r.leg || !r.foot || !r.arm || !r.hand || !r.eye) return;
-    const m = { body: r.body, head: r.head, hair: r.hair, leg: r.leg, foot: r.foot, arm: r.arm, hand: r.hand, eye: r.eye, shadow: r.shadow ?? null };
+    const m = meshes.current as Record<AvatarPart3D, THREE.InstancedMesh | null | undefined> & { shadow?: THREE.InstancedMesh | null };
+    for (const part of AVATAR_PARTS_3D) if (!m[part]) return;
 
-    // 색이 바뀐 경우에만 인스턴스 색을 다시 쓴다.
-    let key = '';
-    for (const c of characters) key += c.shirt + c.pants + c.skin + c.hair + c.shoes;
-    if (key !== colorKey.current) {
-      colorKey.current = key;
-      characters.forEach((c, i) => {
-        m.body.setColorAt(i, color.set(c.shirt));
-        m.head.setColorAt(i, color.set(c.skin));
-        m.hair.setColorAt(i, color.set(c.hair));
-        for (const k of [0, 1]) {
-          m.leg.setColorAt(i * 2 + k, color.set(c.pants));
-          m.arm.setColorAt(i * 2 + k, color.set(c.shirt));
-          m.hand.setColorAt(i * 2 + k, color.set(c.skin));
-          m.foot.setColorAt(i * 2 + k, color.set(c.shoes));
+    // 색: 외형이 바뀐 캐릭터만 다시 쓴다.
+    let colorsChanged = false;
+    for (let i = 0; i < n; i++) {
+      const c = characters[i];
+      const key = c.shirt + c.pants + c.skin + c.hair + c.shoes;
+      if (lastLook.current[i] === key) continue;
+      lastLook.current[i] = key;
+      colorsChanged = true;
+      if (hairRgb.current.length !== n * 3) hairRgb.current = new Float32Array(n * 3);
+      color.set(c.hair).toArray(hairRgb.current, i * 3);
+      for (const part of AVATAR_PARTS_3D) {
+        const [ka, kb] = COLORS[part];
+        const a = geo[part].getAttribute('iColA') as THREE.InstancedBufferAttribute;
+        const b = geo[part].getAttribute('iColB') as THREE.InstancedBufferAttribute;
+        for (let k = 0; k < PER[part]; k++) {
+          const index = i * PER[part] + k;
+          if (ka && c[ka]) a.setXYZ(index, color.set(c[ka]).r, color.g, color.b);
+          if (kb && c[kb]) b.setXYZ(index, color.set(c[kb]).r, color.g, color.b);
         }
-      });
-      for (const part of ['body', 'head', 'hair', 'leg', 'arm', 'hand', 'foot'] as const) {
-        const ic = m[part].instanceColor;
-        if (ic) ic.needsUpdate = true;
+      }
+    }
+    if (colorsChanged) {
+      for (const part of AVATAR_PARTS_3D) {
+        (geo[part].getAttribute('iColA') as THREE.InstancedBufferAttribute).needsUpdate = true;
+        (geo[part].getAttribute('iColB') as THREE.InstancedBufferAttribute).needsUpdate = true;
       }
     }
 
-    characters.forEach((c, i) => {
-      if (c.hidden) {
-        for (const part of PARTS) for (let k = 0; k < PER[part]; k++) m[part]?.setMatrixAt(i * PER[part] + k, ZERO);
-        return;
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+
+    // 머리카락·속눈썹은 해당하는 캐릭터만 앞에서부터 채운다 (안 쓰는 인스턴스를 그리지 않는다).
+    const used = { hairShort: 0, hairLong: 0, lash: 0 };
+    const hairColorShort = geo.hairShort.getAttribute('iColA') as THREE.InstancedBufferAttribute;
+    const hairColorLong = geo.hairLong.getAttribute('iColA') as THREE.InstancedBufferAttribute;
+    const rgb = hairRgb.current;
+
+    for (let i = 0; i < n; i++) {
+      const c = characters[i];
+      // 숨긴 캐릭터와 화면 밖 캐릭터는 한 번만 지우고, 그 뒤로는 계산을 건너뛴다.
+      const offscreen = !frustum.intersectsSphere(sphere.set(pos.set(c.x, 0.8, c.z), CULL_RADIUS));
+      if (c.hidden || offscreen) {
+        if (!culled.current[i]) {
+          culled.current[i] = true;
+          for (const part of FIXED_PARTS) for (let k = 0; k < PER[part]; k++) m[part]!.setMatrixAt(i * PER[part] + k, ZERO);
+          m.shadow?.setMatrixAt(i, ZERO);
+        }
+        continue;
       }
-      const near = Math.hypot(c.x - playerPosition.x, c.z - playerPosition.z) < detailDistance;
-      const swing = near ? Math.sin(c.phase) * 0.8 * c.stride : 0;
-      const bob = near ? Math.abs(Math.cos(c.phase)) * 0.04 * c.stride : 0;
-      // 서 있을 때: 숨 쉬듯 몸이 살짝 오르내리고 팔이 흔들린다. 캐릭터마다 박자를 어긋나게 한다.
+      culled.current[i] = false;
+
+      const near = alwaysDetailed || Math.hypot(c.x - playerPosition.x, c.z - playerPosition.z) < detailDistance;
+      const build = BUILD[c.bodyType] ?? BUILD.male;
+      const walk = near ? c.stride : 0;
       const rest = near ? 1 - c.stride : 0;
-      const breath = Math.sin(time * 2.1 + i * 1.7) * rest;
-      const lean = 0.1 * c.stride;
-      base.makeRotationY(c.yaw).setPosition(c.x, 0, c.z);
+      const gait = c.gait ?? 0;
+      const amp = swingAngle(gait) * walk;
+      const sinP = Math.sin(c.phase);
+      const cosP = Math.cos(c.phase);
+      // 다리가 벌어질 때 골반이 내려가야 디딘 발이 땅에 붙는다. 달릴 때는 조금 더 튄다.
+      const drop = LEG_LENGTH * (1 - Math.cos(amp * sinP)) - gait * walk * 0.02 * Math.abs(cosP);
+      // 서 있을 때: 숨 쉬듯 몸이 오르내리고 고개와 팔이 조금씩 움직인다. 캐릭터마다 박자를 어긋나게 한다.
+      const breath = Math.sin(time * 2 + i * 1.7) * rest;
+      const sway = Math.sin(time * 0.6 + i * 2.3) * rest;
+      const lean = (0.06 + 0.14 * gait) * walk;
 
+      root.makeRotationY(c.yaw).setPosition(c.x, 0, c.z);
       m.shadow?.setMatrixAt(i, out.makeTranslation(c.x, 0.03, c.z));
-      place(m.body, i, base, 0, CHAR.bodyY + bob, 0, lean, 0, 1, 1 + breath * 0.018, 0.88);
-      const headY = CHAR.headY + bob + breath * 0.008;
-      place(m.head, i, base, 0, headY, lean * 0.25, 0, 0, 1, 0.96, 0.98);
-      place(m.hair, i, base, 0, headY + 0.012, lean * 0.25 - 0.012, -0.32);
-      for (const k of [0, 1]) {
-        const side = k === 0 ? -1 : 1;
-        place(m.eye, i * 2 + k, base, side * 0.105, headY - 0.02, lean * 0.25 + CHAR.headR * 0.91, 0, 0, 1, 1.35, 0.5);
-        // 엉덩이·어깨 관절을 축으로 팔다리를 흔든다.
-        local.compose(pos.set(side * CHAR.legGap, CHAR.hipY + bob, 0), quat.setFromEuler(euler.set(-side * swing, 0, 0)), scl.set(1, 1, 1));
-        pivot.multiplyMatrices(base, local);
-        place(m.leg, i * 2 + k, pivot, 0, 0, 0);
-        place(m.foot, i * 2 + k, pivot, 0, -CHAR.legLen + 0.045, 0.045, 0, 0, 1, 0.62, 1.5);
-        local.compose(
-          pos.set(side * CHAR.armX, CHAR.shoulderY + bob + breath * 0.008, lean * 0.2),
-          quat.setFromEuler(euler.set(side * swing * 0.9 + breath * 0.05, 0, side * (0.2 + breath * 0.03))),
-          scl.set(1, 1, 1),
-        );
-        pivot.multiplyMatrices(base, local);
-        place(m.arm, i * 2 + k, pivot, 0, 0, 0);
-        place(m.hand, i * 2 + k, pivot, 0, -CHAR.armLen, 0);
+
+      // 몸통: 골반을 축으로 앞으로 숙이고, 걸음에 맞춰 어깨를 조금 튼다.
+      const twist = 0.13 * sinP * walk;
+      child(torso, root, sway * 0.004, CHAR.hipY - drop, 0, lean, twist, -0.035 * sinP * walk + sway * 0.012, build.chest, 1 + breath * 0.014, 1 + breath * 0.02);
+      m.torso!.setMatrixAt(i, torso);
+
+      // 머리: 몸통 위에 얹되, 숙인 만큼 되돌려 정면을 보게 한다.
+      child(out, torso, 0, (CHAR.neckY - CHAR.hipY) / (1 + breath * 0.014) + breath * 0.004, 0, -lean * 0.75 + breath * 0.012, -twist * 0.8 + sway * 0.07, sway * 0.03, 1 / build.chest, 1 / (1 + breath * 0.014), 1 / (1 + breath * 0.02));
+      m.head!.setMatrixAt(i, out);
+      if (c.hairStyle === 'long') {
+        hairColorLong.setXYZ(used.hairLong, rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+        m.hairLong!.setMatrixAt(used.hairLong++, out);
+      } else {
+        hairColorShort.setXYZ(used.hairShort, rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+        m.hairShort!.setMatrixAt(used.hairShort++, out);
       }
-    });
-    for (const part of PARTS) {
-      const mesh = m[part];
-      if (mesh) mesh.instanceMatrix.needsUpdate = true;
+      if (c.bodyType === 'female') m.lash!.setMatrixAt(used.lash++, out);
+
+      for (let k = 0; k < 2; k++) {
+        const side = k === 0 ? -1 : 1;
+        // 왼발과 오른발은 반 주기 어긋난다. 팔은 같은 쪽 다리와 반대로 흔든다.
+        const s = side * sinP;
+        const forward = side * cosP;
+        // 팔: 서 있을 때는 몸에서 조금 벌리고, 걸을 때는 붙여서 앞뒤로 흔든다.
+        child(
+          joint,
+          torso,
+          (side * CHAR.shoulderX * build.shoulder) / build.chest,
+          CHAR.shoulderY - CHAR.hipY + breath * 0.004,
+          0,
+          amp * 0.95 * s + breath * 0.03 - lean * 0.5,
+          0,
+          side * (0.27 - 0.1 * walk + breath * 0.02),
+          build.limb / build.chest,
+          1,
+          build.limb,
+        );
+        m.arm!.setMatrixAt(i * 2 + k, joint);
+
+        // 다리: 엉덩이에서 앞뒤로 흔들고, 앞으로 나올 때 무릎을 접는다.
+        child(joint, root, side * CHAR.legGap, CHAR.hipY - drop, 0, -amp * s, 0, 0, build.limb, 1, build.limb);
+        m.thigh!.setMatrixAt(i * 2 + k, joint);
+        const knee = (0.95 + 0.5 * gait) * walk * Math.max(0, forward) ** 1.3 + Math.max(0, -amp * s) * 0.25;
+        child(out, joint, 0, -CHAR.thighLen, 0, knee, 0, 0);
+        m.shin!.setMatrixAt(i * 2 + k, out);
+      }
     }
+
+    for (const part of OPTIONAL_PARTS) m[part]!.count = used[part];
+    hairColorShort.needsUpdate = true;
+    hairColorLong.needsUpdate = true;
+    for (const part of AVATAR_PARTS_3D) m[part]!.instanceMatrix.needsUpdate = true;
+    if (m.shadow) m.shadow.instanceMatrix.needsUpdate = true;
   });
 
   if (n === 0) return null;
-  const setRef = (part: Part) => (mesh: THREE.InstancedMesh | null) => {
-    meshes.current[part] = mesh;
-  };
-  const cloth = { roughness: 0.85 } as const;
+  const material = avatarMaterial();
   return (
     <group>
-      <instancedMesh ref={setRef('body')} args={[geo.body, undefined, n]} frustumCulled={false} castShadow={shadows}>
-        <meshStandardMaterial {...cloth} />
-      </instancedMesh>
-      <instancedMesh ref={setRef('head')} args={[geo.head, undefined, n]} frustumCulled={false} castShadow={shadows}>
-        <meshStandardMaterial roughness={0.7} />
-      </instancedMesh>
-      <instancedMesh ref={setRef('hair')} args={[geo.hair, undefined, n]} frustumCulled={false}>
-        <meshStandardMaterial roughness={0.9} />
-      </instancedMesh>
-      <instancedMesh ref={setRef('leg')} args={[geo.leg, undefined, n * 2]} frustumCulled={false} castShadow={shadows}>
-        <meshStandardMaterial {...cloth} />
-      </instancedMesh>
-      <instancedMesh ref={setRef('foot')} args={[geo.foot, undefined, n * 2]} frustumCulled={false}>
-        <meshStandardMaterial roughness={0.6} />
-      </instancedMesh>
-      <instancedMesh ref={setRef('arm')} args={[geo.arm, undefined, n * 2]} frustumCulled={false} castShadow={shadows}>
-        <meshStandardMaterial {...cloth} />
-      </instancedMesh>
-      <instancedMesh ref={setRef('hand')} args={[geo.hand, undefined, n * 2]} frustumCulled={false}>
-        <meshStandardMaterial roughness={0.7} />
-      </instancedMesh>
-      <instancedMesh ref={setRef('eye')} args={[geo.eye, undefined, n * 2]} frustumCulled={false}>
-        <meshStandardMaterial color="#2a2320" roughness={0.3} />
-      </instancedMesh>
-      {/* 그림자 맵을 끈 기기에서는 발밑에 둥근 그림자만 그린다 */}
+      {AVATAR_PARTS_3D.map((part) => (
+        <instancedMesh
+          key={part}
+          ref={(mesh) => {
+            meshes.current[part] = mesh;
+          }}
+          args={[geo[part], material, n * PER[part]]}
+          frustumCulled={false}
+          castShadow={shadows && SHADOW_PARTS.has(part)}
+        />
+      ))}
+      {/* 그림자 맵에 그리지 않는 경우에는 발밑에 둥근 그림자만 그린다 */}
       {!shadows && (
-        <instancedMesh ref={setRef('shadow')} args={[geo.shadow, undefined, n]} frustumCulled={false}>
+        <instancedMesh
+          ref={(mesh) => {
+            meshes.current.shadow = mesh;
+          }}
+          args={[shadowGeo, undefined, n]}
+          frustumCulled={false}
+        >
           <meshBasicMaterial color="#000" transparent opacity={0.22} depthWrite={false} />
         </instancedMesh>
       )}

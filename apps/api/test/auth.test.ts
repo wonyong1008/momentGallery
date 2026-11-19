@@ -39,9 +39,22 @@ describe('회원가입', () => {
   });
 
   it('고른 캐릭터 색을 저장한다', async () => {
-    const avatar = { hairColor: AVATAR_PALETTE.hairColor[4], topColor: AVATAR_PALETTE.topColor[5], pantsColor: AVATAR_PALETTE.pantsColor[2], shoesColor: AVATAR_PALETTE.shoesColor[3] };
+    const avatar = {
+      bodyType: 'female',
+      hairStyle: 'long',
+      hairColor: AVATAR_PALETTE.hairColor[4],
+      topColor: AVATAR_PALETTE.topColor[5],
+      pantsColor: AVATAR_PALETTE.pantsColor[2],
+      shoesColor: AVATAR_PALETTE.shoesColor[3],
+    } as const;
     const { user } = await signUp(app, { avatar });
     expect(user.avatar).toEqual(avatar);
+  });
+
+  it('체형·헤어스타일이 없는 이전 형식은 기본형으로 채워 저장한다', async () => {
+    const colors = { hairColor: AVATAR_PALETTE.hairColor[2], topColor: AVATAR_PALETTE.topColor[1], pantsColor: AVATAR_PALETTE.pantsColor[1], shoesColor: AVATAR_PALETTE.shoesColor[2] };
+    const { user } = await signUp(app, { avatar: colors });
+    expect(user.avatar).toEqual({ bodyType: DEFAULT_AVATAR.bodyType, hairStyle: DEFAULT_AVATAR.hairStyle, ...colors });
   });
 
   it('이미 가입된 이메일은 409 EMAIL_TAKEN (대소문자·공백이 달라도)', async () => {
@@ -60,6 +73,8 @@ describe('회원가입', () => {
     ['긴 닉네임', { nickname: '가'.repeat(21) }],
     ['팔레트 밖의 캐릭터 색', { avatar: { ...DEFAULT_AVATAR, hairColor: '#123456' } }],
     ['부위가 빠진 캐릭터', { avatar: { hairColor: DEFAULT_AVATAR.hairColor } }],
+    ['목록에 없는 체형', { avatar: { ...DEFAULT_AVATAR, bodyType: 'robot' } }],
+    ['목록에 없는 헤어스타일', { avatar: { ...DEFAULT_AVATAR, hairStyle: 'mohawk' } }],
   ])('%s → 400', async (_name, override) => {
     const res = await new Client(app).post('/api/auth/signup', { email: 'a@example.com', password: PASSWORD, nickname: '회원', ...override });
     expect(res.status).toBe(400);

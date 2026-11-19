@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ThreeEvent } from '@react-three/fiber';
 import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Artwork, Gallery } from '../data/types';
 import { exitGallery } from '../game/galleryExit';
 import { spawnFor } from '../game/nav';
-import { BENCH, buildGalleryLayout, EXIT_DOOR, FRAME, FRAME_SLOTS, PLANTS, ROOM, viewPoint, type FrameSlot } from '../game/layouts/galleryLayout';
+import { BENCH_SIZE, BENCHES, buildGalleryLayout, EXIT_DOOR, FRAME, FRAME_SLOTS, PLANTS, ROOM, viewPoint, WINDOW, type FrameSlot } from '../game/layouts/galleryLayout';
 import { hashString } from '../game/rng';
 import { useGame, useQuality } from '../store';
 import { Instanced, type InstanceItem } from '../three/Instanced';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
-import { glowTexture, patternTexture } from '../three/proceduralTextures';
+import { glowTexture, patternTexture, windowViewTexture } from '../three/proceduralTextures';
 import { TextPlane } from '../three/TextPlane';
 import { useImageTexture } from '../three/useImageTexture';
 import { useSurface } from '../three/useSurface';
@@ -59,7 +60,8 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
   return (
     <>
       <color attach="background" args={[theme.background]} />
-      <hemisphereLight args={['#ffffff', '#b9b2a6', theme.ambient]} />
+      {/* 간접광: 위에서는 조명 색, 아래에서는 바닥에 반사된 색이 올라온다 */}
+      <hemisphereLight args={[theme.lightColor, theme.floor.color, theme.ambient]} />
       <directionalLight
         key={quality.shadowMapSize}
         position={[5, 14, 7]}
@@ -81,7 +83,7 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
       <Floor theme={theme} />
       <mesh rotation-x={Math.PI / 2} position-y={H}>
         <planeGeometry args={[W, D]} />
-        <meshStandardMaterial color={theme.ceiling} roughness={1} />
+        <meshStandardMaterial key={theme.ceilingPlanks ? 'planks' : 'plain'} color={theme.ceiling} map={theme.ceilingPlanks ? patternTexture('planks', 5, 7) : null} roughness={1} />
       </mesh>
       <Wall theme={theme} position={[0, H / 2, -ROOM.halfD]} rotY={0} width={W} />
       <Wall theme={theme} position={[0, H / 2, ROOM.halfD]} rotY={Math.PI} width={W} />
@@ -113,40 +115,24 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
         />
       </group>
 
-      {/* 가운데 벤치 */}
-      <group position={[BENCH.x, 0, BENCH.z]}>
-        <mesh position-y={0.44} castShadow receiveShadow>
-          <boxGeometry args={[BENCH.hw * 2, 0.16, BENCH.hd * 2]} />
-          <meshStandardMaterial color={theme.bench} roughness={0.6} />
-        </mesh>
-        {[-1, 1].map((s) => (
-          <mesh key={s} position={[s * (BENCH.hw - 0.25), 0.18, 0]} castShadow>
-            <boxGeometry args={[0.1, 0.36, BENCH.hd * 2 - 0.2]} />
-            <meshStandardMaterial color="#232326" {...METAL} />
+      {/* 가운데 원목 벤치 */}
+      {BENCHES.map((b) => (
+        <group key={b.z} position={[b.x, 0, b.z]}>
+          <mesh position-y={0.43} castShadow receiveShadow>
+            <boxGeometry args={[BENCH_SIZE.hw * 2, 0.14, BENCH_SIZE.hd * 2]} />
+            <meshStandardMaterial color={theme.bench} map={patternTexture('planks', 0.6, 1)} roughness={0.6} />
           </mesh>
-        ))}
-      </group>
-
-      {/* 모서리 화분 */}
-      {PLANTS.map((p) => (
-        <group key={`${p.x}`} position={[p.x, 0, p.z]}>
-          <mesh position-y={0.35} castShadow>
-            <cylinderGeometry args={[0.36, 0.27, 0.7, 14]} />
-            <meshStandardMaterial color="#e8e2d6" roughness={0.8} />
-          </mesh>
-          {[
-            [0, 1.25, 0, 0.5],
-            [0.25, 0.95, 0.12, 0.34],
-            [-0.22, 1.0, -0.1, 0.36],
-            [0.05, 1.7, 0.05, 0.3],
-          ].map(([bx, by, bz, br], i) => (
-            <mesh key={i} position={[bx, by, bz]} castShadow>
-              <icosahedronGeometry args={[br, 0]} />
-              <meshStandardMaterial color={i % 2 ? '#5c9a55' : '#4c8b56'} roughness={1} flatShading />
+          {[-1, 1].map((s) => (
+            <mesh key={s} position={[s * (BENCH_SIZE.hw - 0.22), 0.18, 0]} castShadow>
+              <boxGeometry args={[0.14, 0.36, BENCH_SIZE.hd * 2 - 0.12]} />
+              <meshStandardMaterial color={theme.bench} roughness={0.7} />
             </mesh>
           ))}
         </group>
       ))}
+
+      <PottedPlants />
+      {theme.window && <ArchWindow theme={theme} />}
 
       {gallery.artworks.map((a) => {
         const slot = FRAME_SLOTS[a.slot];
@@ -222,6 +208,8 @@ const BAYS: { wall: 'left' | 'right' | 'back'; along: number }[] = [
 
 /** 천장 보, 벽 기둥, 목재 패널, 걸레받이·몰딩·허리 패널. 반복되는 부재는 InstancedMesh 로 그린다. */
 function Structure({ theme }: { theme: GalleryTheme }) {
+  // 안쪽 벽 가운데에 창이 있는 테마는 그 자리에 기둥·패널을 세우지 않는다
+  const bays = useMemo(() => (theme.window ? BAYS.filter((b) => b.wall !== 'back') : BAYS), [theme.window]);
   const beams = useMemo<InstanceItem[]>(() => {
     const out: InstanceItem[] = [];
     for (let z = -8.75; z <= 8.75; z += 2.5) out.push({ x: 0, y: H - 0.13, z, scale: [W, 0.22, 0.16] });
@@ -230,7 +218,7 @@ function Structure({ theme }: { theme: GalleryTheme }) {
   }, []);
   const columns = useMemo<InstanceItem[]>(() => {
     const out: InstanceItem[] = [];
-    for (const bay of BAYS) {
+    for (const bay of bays) {
       // 패널이 있으면 양옆에 가는 기둥 두 개, 없으면 가운데 굵은 벽기둥 하나
       for (const offset of theme.slats ? [-0.92, 0.92] : [0]) {
         const p = onWall(bay.wall, bay.along + offset, 0.1);
@@ -238,17 +226,17 @@ function Structure({ theme }: { theme: GalleryTheme }) {
       }
     }
     return out;
-  }, [theme.slats]);
+  }, [theme.slats, bays]);
   const slats = useMemo<InstanceItem[]>(() => {
     const out: InstanceItem[] = [];
-    for (const bay of BAYS) {
+    for (const bay of bays) {
       for (let i = 0; i < 12; i++) {
         const p = onWall(bay.wall, bay.along - 0.72 + i * 0.131, 0.07);
         out.push({ ...p, y: (H - 0.4) / 2 + 0.05, scale: [0.075, H - 0.4, 0.06] });
       }
     }
     return out;
-  }, []);
+  }, [bays]);
   const trims = useMemo<InstanceItem[]>(() => {
     const out: InstanceItem[] = [];
     for (const [y, h] of [
@@ -268,15 +256,25 @@ function Structure({ theme }: { theme: GalleryTheme }) {
       out.push({ x: s * (ROOM.halfW - 0.03), y: 0.5, z: 0, scale: [0.06, 1, D] });
       out.push({ x: s * (ROOM.halfW - 0.045), y: 1.02, z: 0, scale: [0.09, 0.07, D] });
     }
-    out.push({ x: 0, y: 0.5, z: -ROOM.halfD + 0.03, scale: [W, 1, 0.06] });
-    out.push({ x: 0, y: 1.02, z: -ROOM.halfD + 0.045, scale: [W, 0.07, 0.09] });
+    // 안쪽 벽: 창이 있으면 창 양옆만
+    if (theme.window) {
+      const gap = WINDOW.width / 2 + 0.16;
+      const len = ROOM.halfW - gap;
+      for (const s of [-1, 1]) {
+        out.push({ x: s * (gap + len / 2), y: 0.5, z: -ROOM.halfD + 0.03, scale: [len, 1, 0.06] });
+        out.push({ x: s * (gap + len / 2), y: 1.02, z: -ROOM.halfD + 0.045, scale: [len, 0.07, 0.09] });
+      }
+    } else {
+      out.push({ x: 0, y: 0.5, z: -ROOM.halfD + 0.03, scale: [W, 1, 0.06] });
+      out.push({ x: 0, y: 1.02, z: -ROOM.halfD + 0.045, scale: [W, 0.07, 0.09] });
+    }
     // 문이 있는 벽은 문 양옆만
     for (const s of [-1, 1]) {
       out.push({ x: s * 4.05, y: 0.5, z: ROOM.halfD - 0.03, scale: [5.9, 1, 0.06] });
       out.push({ x: s * 4.05, y: 1.02, z: ROOM.halfD - 0.045, scale: [5.9, 0.07, 0.09] });
     }
     return out;
-  }, []);
+  }, [theme.window]);
 
   return (
     <>
@@ -303,7 +301,7 @@ function Structure({ theme }: { theme: GalleryTheme }) {
             <meshStandardMaterial color={theme.slats} roughness={0.7} emissive={theme.slats} emissiveIntensity={0.22} />
           </Instanced>
           {/* 패널을 위에서 비추는 따뜻한 빛 */}
-          {BAYS.map((bay, i) => {
+          {bays.map((bay, i) => {
             const p = onWall(bay.wall, bay.along, 0.12);
             return (
               <mesh key={i} position={[p.x, H * 0.62, p.z]} rotation-y={p.rotY}>
@@ -324,33 +322,66 @@ function Structure({ theme }: { theme: GalleryTheme }) {
   );
 }
 
-/** 작품마다 달린 스포트라이트와 바닥의 빛 웅덩이, 천장 조명 */
+/** 스포트라이트가 작품 쪽으로 기운 각도 */
+const SPOT_TILT = 0.62;
+/** 레일이 벽에서 떨어진 거리와 높이 */
+const RAIL_OUT = 1.7;
+const RAIL_Y = H - 0.36;
+
+/** 레일 조명(레일·스포트라이트), 바닥의 빛 웅덩이, 천장 조명, 벽등 */
 function Lighting({ theme, slots, realLights }: { theme: GalleryTheme; slots: FrameSlot[]; realLights: boolean }) {
-  const { rods, heads, pools } = useMemo(() => {
+  const { rails, stems, heads, pools } = useMemo(() => {
     const r: InstanceItem[] = [];
+    const st: InstanceItem[] = [];
     const h: InstanceItem[] = [];
     const p: InstanceItem[] = [];
+    // 방을 한 바퀴 도는 네모난 레일
+    const rx = ROOM.halfW - RAIL_OUT;
+    const rz = ROOM.halfD - RAIL_OUT;
+    for (const s of [-1, 1]) {
+      r.push({ x: s * rx, y: RAIL_Y, z: 0, scale: [0.07, 0.05, rz * 2 + 0.07] });
+      r.push({ x: 0, y: RAIL_Y, z: s * rz, scale: [rx * 2 + 0.07, 0.05, 0.07] });
+      // 천장에 매다는 짧은 봉
+      for (const z of [-rz, -rz / 3, rz / 3, rz]) st.push({ x: s * rx, y: (H + RAIL_Y) / 2, z, scale: [1, H - RAIL_Y, 1] });
+      for (const x of [-rx / 3, rx / 3]) st.push({ x, y: (H + RAIL_Y) / 2, z: s * rz, scale: [1, H - RAIL_Y, 1] });
+    }
     for (const s of slots) {
-      const x = s.x + s.nx * 1.7;
-      const z = s.z + s.nz * 1.7;
-      r.push({ x, y: H - 0.45, z, scale: [1, 0.9, 1] });
-      h.push({ x: x - s.nx * 0.06, y: H - 1.0, z: z - s.nz * 0.06, rotY: s.rotY });
+      h.push({ x: s.x + s.nx * RAIL_OUT, y: RAIL_Y - 0.03, z: s.z + s.nz * RAIL_OUT, rotY: s.rotY });
       p.push({ x: s.x + s.nx * 1.5, y: 0.012, z: s.z + s.nz * 1.5, scale: 4.2 });
     }
-    return { rods: r, heads: h, pools: p };
+    return { rails: r, stems: st, heads: h, pools: p };
   }, [slots]);
+  const geo = useMemo(() => {
+    // 레일에 매달려 작품 쪽으로 기운 원통형 등
+    const body = mergeGeometries([
+      new THREE.CylinderGeometry(0.018, 0.018, 0.1, 6).translate(0, -0.05, 0),
+      new THREE.CylinderGeometry(0.075, 0.095, 0.26, 12).translate(0, -0.13, 0).rotateX(SPOT_TILT).translate(0, -0.1, 0),
+    ])!;
+    const lens = new THREE.CircleGeometry(0.085, 12).rotateX(Math.PI / 2).translate(0, -0.262, 0).rotateX(SPOT_TILT).translate(0, -0.1, 0);
+    return { body, lens };
+  }, []);
+  useEffect(() => () => Object.values(geo).forEach((g) => g.dispose()), [geo]);
+  const sconces = useMemo<InstanceItem[]>(() => (theme.sconces ? BAYS.map((bay) => ({ ...onWall(bay.wall, bay.along, 0.1), y: 2.7 })) : []), [theme.sconces]);
   const stripes = patternTexture('stripes', 1, 2);
   const glow = glowTexture();
 
   return (
     <>
-      <Instanced items={rods}>
+      <Instanced items={rails}>
+        <boxGeometry />
+        <meshStandardMaterial color={theme.track} roughness={0.5} metalness={0.4} />
+      </Instanced>
+      <Instanced items={stems}>
         <cylinderGeometry args={[0.012, 0.012, 1, 5]} />
-        <meshStandardMaterial color="#1b1b1d" {...METAL} />
+        <meshStandardMaterial color={theme.track} roughness={0.5} metalness={0.4} />
       </Instanced>
       <Instanced items={heads}>
-        <cylinderGeometry args={[0.085, 0.1, 0.26, 10]} />
-        <meshStandardMaterial color="#1b1b1d" {...METAL} emissive={theme.lightColor} emissiveIntensity={0.25} />
+        <primitive object={geo.body} attach="geometry" />
+        <meshStandardMaterial color={theme.track} roughness={0.45} metalness={0.5} />
+      </Instanced>
+      <Instanced items={heads}>
+        <primitive object={geo.lens} attach="geometry" />
+        <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
       </Instanced>
       {/* 바닥에 떨어지는 빛 웅덩이 */}
       <Instanced items={pools}>
@@ -359,51 +390,211 @@ function Lighting({ theme, slots, realLights }: { theme: GalleryTheme; slots: Fr
         <meshBasicMaterial map={glow} color={theme.lightColor} transparent opacity={theme.pool} depthWrite={false} blending={THREE.AdditiveBlending} />
       </Instanced>
 
-      {PENDANT_Z.map((z) =>
-        theme.pendant === 'panel' ? (
-          <group key={z} position={[0, H - 0.03, z]}>
-            <mesh rotation-x={Math.PI / 2}>
-              <planeGeometry args={[4.6, 1.1]} />
-              <meshBasicMaterial color="#fffaf0" toneMapped={false} />
+      {/* 벽등: 받침과 불 켜진 갓, 벽에 번지는 빛 */}
+      {sconces.length > 0 && (
+        <>
+          <Instanced items={sconces}>
+            <boxGeometry args={[0.16, 0.34, 0.1]} />
+            <meshStandardMaterial color="#c9a45c" roughness={0.4} metalness={0.7} />
+          </Instanced>
+          <Instanced items={sconces.map((sc) => ({ ...sc, x: sc.x + Math.sin(sc.rotY ?? 0) * 0.14, z: sc.z + Math.cos(sc.rotY ?? 0) * 0.14, y: 2.86 }))}>
+            <cylinderGeometry args={[0.1, 0.14, 0.26, 10]} />
+            <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
+          </Instanced>
+          {sconces.map((sc, i) => (
+            <mesh key={i} position={[sc.x + Math.sin(sc.rotY ?? 0) * 0.02, 2.95, sc.z + Math.cos(sc.rotY ?? 0) * 0.02]} rotation-y={sc.rotY}>
+              <planeGeometry args={[2.2, 2.6]} />
+              <meshBasicMaterial map={glow} color={theme.lightColor} transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} />
             </mesh>
-            <mesh position-y={-0.01}>
-              <boxGeometry args={[4.9, 0.06, 1.4]} />
-              <meshStandardMaterial color={theme.trim} roughness={0.8} />
-            </mesh>
-          </group>
-        ) : (
-          <group key={z} position={[0, 0, z]}>
-            <mesh position-y={H - 0.5}>
-              <cylinderGeometry args={[0.012, 0.012, 1, 5]} />
-              <meshStandardMaterial color="#1b1b1d" {...METAL} />
-            </mesh>
-            {theme.pendant === 'sphere' || theme.pendant === 'globe' ? (
-              <mesh position-y={H - 1.35}>
-                <sphereGeometry args={[0.3, 20, 14]} />
-                {/* sphere 는 엮은 갓(줄무늬), globe 는 젖빛 유리구 */}
-                <meshBasicMaterial key={theme.pendant} color={theme.lightColor} map={theme.pendant === 'sphere' ? stripes : null} toneMapped={false} />
-              </mesh>
-            ) : (
-              <>
-                <mesh position-y={H - 1.15}>
-                  <cylinderGeometry args={[0.2, 0.26, 0.4, 14]} />
-                  <meshStandardMaterial color="#1b1b1d" {...METAL} />
-                </mesh>
-                <mesh position-y={H - 1.36} rotation-x={Math.PI / 2}>
-                  <circleGeometry args={[0.24, 14]} />
-                  <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
-                </mesh>
-              </>
-            )}
-            <sprite position-y={H - 1.35} scale={[2.6, 2.6, 1]}>
-              <spriteMaterial map={glow} color={theme.lightColor} transparent opacity={0.45} depthWrite={false} blending={THREE.AdditiveBlending} />
-            </sprite>
-            {/* 보통 이상 품질에서는 실제 조명도 켜서 바닥과 벽에 빛이 번지게 한다 */}
-            {realLights && <pointLight position-y={H - 1.5} color={theme.lightColor} intensity={26} distance={13} decay={2} />}
-          </group>
-        ),
+          ))}
+        </>
       )}
+
+      {/* 천장등이 없는 테마도 보통 이상 품질에서는 천장 쪽에 은은한 실제 조명을 둔다 */}
+      {theme.pendant === 'none' && realLights && PENDANT_Z.map((z) => <pointLight key={z} position={[0, H - 0.9, z]} color={theme.lightColor} intensity={22} distance={14} decay={2} />)}
+      {theme.pendant !== 'none' &&
+        PENDANT_Z.map((z) =>
+          theme.pendant === 'panel' ? (
+            <group key={z} position={[0, H - 0.03, z]}>
+              <mesh rotation-x={Math.PI / 2}>
+                <planeGeometry args={[4.6, 1.1]} />
+                <meshBasicMaterial color="#fffaf0" toneMapped={false} />
+              </mesh>
+              <mesh position-y={-0.01}>
+                <boxGeometry args={[4.9, 0.06, 1.4]} />
+                <meshStandardMaterial color={theme.trim} roughness={0.8} />
+              </mesh>
+            </group>
+          ) : (
+            <group key={z} position={[0, 0, z]}>
+              <mesh position-y={H - 0.5}>
+                <cylinderGeometry args={[0.012, 0.012, 1, 5]} />
+                <meshStandardMaterial color="#1b1b1d" {...METAL} />
+              </mesh>
+              {theme.pendant === 'chandelier' ? (
+                <>
+                  {/* 금빛 고리에 전구 여섯 개 */}
+                  <mesh position-y={H - 1.05} rotation-x={Math.PI / 2}>
+                    <torusGeometry args={[0.5, 0.03, 6, 24]} />
+                    <meshStandardMaterial color="#c9a45c" roughness={0.35} metalness={0.8} />
+                  </mesh>
+                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                    <mesh key={i} position={[Math.sin((i / 6) * Math.PI * 2) * 0.5, H - 0.95, Math.cos((i / 6) * Math.PI * 2) * 0.5]}>
+                      <sphereGeometry args={[0.085, 10, 8]} />
+                      <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
+                    </mesh>
+                  ))}
+                </>
+              ) : theme.pendant === 'sphere' || theme.pendant === 'globe' ? (
+                <mesh position-y={H - 1.35}>
+                  <sphereGeometry args={[0.3, 20, 14]} />
+                  {/* sphere 는 엮은 갓(줄무늬), globe 는 젖빛 유리구 */}
+                  <meshBasicMaterial key={theme.pendant} color={theme.lightColor} map={theme.pendant === 'sphere' ? stripes : null} toneMapped={false} />
+                </mesh>
+              ) : (
+                <>
+                  <mesh position-y={H - 1.15}>
+                    <cylinderGeometry args={[0.2, 0.26, 0.4, 14]} />
+                    <meshStandardMaterial color="#1b1b1d" {...METAL} />
+                  </mesh>
+                  <mesh position-y={H - 1.36} rotation-x={Math.PI / 2}>
+                    <circleGeometry args={[0.24, 14]} />
+                    <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
+                  </mesh>
+                </>
+              )}
+              <sprite position-y={theme.pendant === 'chandelier' ? H - 1.0 : H - 1.35} scale={theme.pendant === 'chandelier' ? [3.4, 3.4, 1] : [2.6, 2.6, 1]}>
+                <spriteMaterial map={glow} color={theme.lightColor} transparent opacity={0.45} depthWrite={false} blending={THREE.AdditiveBlending} />
+              </sprite>
+              {/* 보통 이상 품질에서는 실제 조명도 켜서 바닥과 벽에 빛이 번지게 한다 */}
+              {realLights && <pointLight position-y={H - 1.5} color={theme.lightColor} intensity={26} distance={13} decay={2} />}
+            </group>
+          ),
+        )}
     </>
+  );
+}
+
+// ── 화분 ─────────────────────────────────────────────
+/** 잎이 넓은 큰 화분. 화분·줄기·잎을 한 지오메트리로 합쳐 네 모서리에 놓는다. */
+function PottedPlants() {
+  const geometry = useMemo(() => {
+    const tint = (g: THREE.BufferGeometry, hex: string) => {
+      const flat = g.index ? g.toNonIndexed() : g;
+      const c = new THREE.Color(hex);
+      const n = flat.getAttribute('position').count;
+      const colors = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
+      flat.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      return flat;
+    };
+    const pot = new THREE.LatheGeometry(
+      [
+        [0.001, 0],
+        [0.24, 0],
+        [0.3, 0.3],
+        [0.36, 0.62],
+        [0.38, 0.7],
+        [0.33, 0.7],
+        [0.3, 0.62],
+        [0.001, 0.62],
+      ].map(([r, y]) => new THREE.Vector2(r, y)),
+      16,
+    );
+    const parts = [tint(pot, '#f1e8d8'), tint(new THREE.CylinderGeometry(0.3, 0.3, 0.02, 14).translate(0, 0.63, 0), '#5a4334')];
+    const greens = ['#4f9a55', '#5fae5c', '#458f52', '#6dba63'];
+    // 줄기마다 끝에 넓은 잎 하나: 바깥으로 휘어 뻗는다
+    const leaves: [number, number, number, number][] = [
+      [0.0, 0.25, 1.75, 0.5],
+      [1.1, 0.5, 1.5, 0.46],
+      [2.2, 0.42, 1.62, 0.5],
+      [3.3, 0.55, 1.35, 0.44],
+      [4.3, 0.4, 1.55, 0.48],
+      [5.3, 0.6, 1.25, 0.42],
+      [0.6, 0.72, 1.0, 0.38],
+      [3.8, 0.75, 0.95, 0.36],
+    ];
+    leaves.forEach(([angle, lean, height, size], i) => {
+      const stem = new THREE.CylinderGeometry(0.012, 0.018, height - 0.62, 5).translate(0, (height - 0.62) / 2, 0).rotateZ(-lean * 0.55).translate(0, 0.62, 0).rotateY(angle);
+      parts.push(tint(stem, '#3f7d48'));
+      // 잎: 납작한 타원. 줄기 끝에서 바깥 아래로 처진다
+      const tipX = Math.sin(lean * 0.55) * (height - 0.62);
+      const tipY = 0.62 + Math.cos(lean * 0.55) * (height - 0.62);
+      const leaf = new THREE.SphereGeometry(1, 8, 6).scale(size * 0.5, 0.025, size * 0.34).translate(size * 0.42, 0, 0).rotateZ(-lean * 0.9).translate(tipX, tipY, 0).rotateY(angle);
+      parts.push(tint(leaf, greens[i % greens.length]));
+    });
+    const merged = mergeGeometries(parts)!;
+    parts.forEach((g) => g.dispose());
+    return merged;
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  const items = useMemo<InstanceItem[]>(() => PLANTS.map((p, i) => ({ x: p.x, z: p.z, rotY: i * 1.9, scale: i < 2 ? 1 : 0.86 })), []);
+  return (
+    <Instanced items={items} castShadow receiveShadow>
+      <primitive object={geometry} attach="geometry" />
+      <meshStandardMaterial vertexColors roughness={0.85} />
+    </Instanced>
+  );
+}
+
+// ── 아치 창 ──────────────────────────────────────────
+/** 안쪽 벽 가운데의 아치 창. 바깥 풍경은 코드로 그린 그림이고, 창 앞 바닥에 빛이 떨어진다. */
+function ArchWindow({ theme }: { theme: GalleryTheme }) {
+  const hw = WINDOW.width / 2;
+  const rectH = WINDOW.springY - WINDOW.sill;
+  const geo = useMemo(() => {
+    const bar = (w: number, h: number, x: number, y: number) => new THREE.BoxGeometry(w, h, 0.1).translate(x, y, 0);
+    const frame = mergeGeometries(
+      [
+        bar(0.14, rectH, -hw, WINDOW.sill + rectH / 2),
+        bar(0.14, rectH, hw, WINDOW.sill + rectH / 2),
+        bar(0.08, rectH, 0, WINDOW.sill + rectH / 2),
+        bar(WINDOW.width + 0.14, 0.1, 0, WINDOW.springY),
+        bar(WINDOW.width, 0.07, 0, WINDOW.sill + rectH * 0.5),
+        // 창턱
+        new THREE.BoxGeometry(WINDOW.width + 0.5, 0.1, 0.26).translate(0, WINDOW.sill - 0.05, 0.08),
+        new THREE.TorusGeometry(hw, 0.07, 6, 20, Math.PI).translate(0, WINDOW.springY, 0),
+        // 아치 안의 부챗살
+        ...[Math.PI / 4, Math.PI / 2, (Math.PI * 3) / 4].map((a) =>
+          new THREE.BoxGeometry(hw, 0.06, 0.08)
+            .translate(hw / 2, 0, 0)
+            .rotateZ(a)
+            .translate(0, WINDOW.springY, 0),
+        ),
+      ].map((g) => g.toNonIndexed()),
+    )!;
+    // 유리: 네모 부분과 반달 부분. 풍경 그림이 한 장으로 이어지도록 UV 를 높이에 맞춘다.
+    const total = rectH + hw;
+    const rect = new THREE.PlaneGeometry(WINDOW.width, rectH).translate(0, WINDOW.sill + rectH / 2, 0);
+    const arch = new THREE.CircleGeometry(hw, 20, 0, Math.PI).translate(0, WINDOW.springY, 0);
+    for (const g of [rect, arch]) {
+      const p = g.getAttribute('position');
+      const uv = g.getAttribute('uv');
+      for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + hw) / WINDOW.width, (p.getY(i) - WINDOW.sill) / total);
+    }
+    const glass = mergeGeometries([rect.toNonIndexed(), arch.toNonIndexed()])!;
+    return { frame, glass };
+  }, [hw, rectH]);
+  useEffect(() => () => Object.values(geo).forEach((g) => g.dispose()), [geo]);
+  const glow = glowTexture();
+  return (
+    <group position={[WINDOW.x, 0, -ROOM.halfD + 0.02]}>
+      <mesh geometry={geo.glass} position-z={0.01}>
+        <meshBasicMaterial map={windowViewTexture()} toneMapped={false} />
+      </mesh>
+      <mesh geometry={geo.frame} position-z={0.06} castShadow>
+        <meshStandardMaterial color={theme.wainscot ?? theme.trim} roughness={0.7} />
+      </mesh>
+      {/* 창으로 들어온 빛: 벽과 바닥에 번진다 */}
+      <mesh position={[0, 2.3, 0.03]}>
+        <planeGeometry args={[4.6, 5.4]} />
+        <meshBasicMaterial map={glow} color="#fff4d6" transparent opacity={0.4} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.014, 2.3]}>
+        <planeGeometry args={[3.4, 5.2]} />
+        <meshBasicMaterial map={glow} color="#fff0c8" transparent opacity={0.34} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+    </group>
   );
 }
 
@@ -414,6 +605,7 @@ function ArtFrame({ artwork, slot, theme, onOpen }: { artwork: Artwork; slot: Fr
   const aspect = image?.aspect ?? FRAME.maxW / FRAME.maxH;
   const w = Math.min(FRAME.maxW, FRAME.maxH * aspect);
   const h = w / aspect;
+  const border = (theme.frame.border ?? 0.21) * 2;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -442,21 +634,26 @@ function ArtFrame({ artwork, slot, theme, onOpen }: { artwork: Artwork; slot: Fr
           document.body.style.cursor = '';
         }}
       >
-        <boxGeometry args={[w + 0.42, h + 0.42, 0.1]} />
-        <meshStandardMaterial color={hover ? '#e2b04a' : theme.frame.color} roughness={0.5} metalness={theme.frame.metal ? 0.6 : 0.1} />
+        <boxGeometry args={[w + border, h + border, 0.1]} />
+        <meshStandardMaterial color={hover ? '#f0c060' : theme.frame.color} roughness={theme.frame.metal ? 0.35 : 0.55} metalness={theme.frame.metal ? 0.65 : 0.05} />
+      </mesh>
+      {/* 액자 안쪽 턱: 테두리에 깊이가 생긴다 */}
+      <mesh position-z={0.085}>
+        <boxGeometry args={[w + 0.36, h + 0.36, 0.07]} />
+        <meshStandardMaterial color={theme.frame.color} roughness={0.7} metalness={theme.frame.metal ? 0.4 : 0} />
       </mesh>
       {/* 넓은 흰 매트 */}
-      <mesh position-z={0.115}>
+      <mesh position-z={0.122}>
         <planeGeometry args={[w + 0.3, h + 0.3]} />
         <meshStandardMaterial color={theme.frame.mat} roughness={1} />
       </mesh>
-      <mesh position-z={0.12}>
+      <mesh position-z={0.126}>
         <planeGeometry args={[w, h]} />
         {/* key 로 재질을 새로 만든다: 이미 만들어진 재질에 map 만 끼워 넣으면 셰이더가 다시 컴파일되지 않는다. */}
         <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
       </mesh>
       <TextPlane
-        position={[0, -h / 2 - 0.52, 0.085]}
+        position={[0, -h / 2 - 0.34 - border / 2, 0.085]}
         size={[1.5, 0.3]}
         text={{ lines: [artwork.title || '제목 없음'], color: theme.plaque.text, bg: theme.plaque.bg, radius: 6, fontSize: 22, bold: false }}
       />

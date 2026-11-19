@@ -2,10 +2,20 @@ import type { ReactNode } from 'react';
 import { CATEGORIES } from '../data/categories';
 import { listGalleriesByCategory } from '../data/galleries';
 import { goTo } from '../game/nav';
-import { AVATAR_PALETTE, AVATAR_PARTS, type AvatarCustomization } from '@gallery-town/shared';
+import {
+  AVATAR_BODY_TYPES,
+  AVATAR_HAIR_STYLES,
+  AVATAR_PALETTE,
+  AVATAR_PARTS,
+  BODY_TYPE_DEFAULT_HAIR,
+  type AvatarBodyType,
+  type AvatarColorPart,
+  type AvatarHairStyle,
+} from '@gallery-town/shared';
 import { QUALITY_LEVELS, type QualityLevel } from '../game/quality';
 import { useGame, type PanelId } from '../store';
 import { AccountPanel } from './AccountPanel';
+import { AvatarPreview } from './AvatarPreview';
 
 const TITLES: Record<PanelId, string> = {
   my: '내 전시관',
@@ -86,12 +96,14 @@ function TopicsPanel() {
   );
 }
 
-const PART_LABELS: Record<keyof AvatarCustomization, string> = {
-  hairColor: '머리카락',
-  topColor: '상의',
-  pantsColor: '바지',
-  shoesColor: '신발',
+const PART_LABELS: Record<AvatarColorPart, string> = {
+  hairColor: '머리카락 색',
+  topColor: '상의 색',
+  pantsColor: '바지 색',
+  shoesColor: '신발 색',
 };
+const BODY_LABELS: Record<AvatarBodyType, string> = { male: '남성형', female: '여성형' };
+const HAIR_LABELS: Record<AvatarHairStyle, string> = { short: '짧은 머리', long: '긴 머리' };
 
 function CharacterPanel() {
   const avatar = useGame((s) => s.avatar);
@@ -100,6 +112,41 @@ function CharacterPanel() {
     <div className="avatar-editor">
       <AvatarPreview avatar={avatar} />
       <div className="avatar-parts">
+        <fieldset>
+          <legend>기본형</legend>
+          <div className="choices" role="radiogroup" aria-label="기본형">
+            {AVATAR_BODY_TYPES.map((type) => (
+              <button
+                type="button"
+                key={type}
+                role="radio"
+                aria-checked={avatar.bodyType === type}
+                className={avatar.bodyType === type ? 'choice selected' : 'choice'}
+                // 기본형을 바꾸면 그 기본형의 헤어스타일로 시작하고, 그 뒤에는 따로 바꿀 수 있다.
+                onClick={() => type !== avatar.bodyType && setAvatar({ ...avatar, bodyType: type, hairStyle: BODY_TYPE_DEFAULT_HAIR[type] })}
+              >
+                {BODY_LABELS[type]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>헤어스타일</legend>
+          <div className="choices" role="radiogroup" aria-label="헤어스타일">
+            {AVATAR_HAIR_STYLES.map((style) => (
+              <button
+                type="button"
+                key={style}
+                role="radio"
+                aria-checked={avatar.hairStyle === style}
+                className={avatar.hairStyle === style ? 'choice selected' : 'choice'}
+                onClick={() => setAvatar({ ...avatar, hairStyle: style })}
+              >
+                {HAIR_LABELS[style]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
         {AVATAR_PARTS.map((part) => (
           <fieldset key={part}>
             <legend>{PART_LABELS[part]}</legend>
@@ -110,7 +157,7 @@ function CharacterPanel() {
                   key={c}
                   className={c === avatar[part] ? 'swatch selected' : 'swatch'}
                   style={{ background: c }}
-                  aria-label={`${PART_LABELS[part]} 색 ${c}`}
+                  aria-label={`${PART_LABELS[part]} ${c}`}
                   aria-pressed={c === avatar[part]}
                   onClick={() => setAvatar({ ...avatar, [part]: c })}
                 />
@@ -118,33 +165,9 @@ function CharacterPanel() {
             </div>
           </fieldset>
         ))}
-        <p className="panel-note">고른 색은 바로 적용되고 이 브라우저에 저장됩니다. 로그인하면 계정에도 저장되어 다른 기기에서 같은 모습으로 나타납니다.</p>
+        <p className="panel-note">고른 모습은 바로 적용되고 이 브라우저에 저장됩니다. 로그인하면 계정에도 저장되어 다른 기기에서 같은 모습으로 나타납니다.</p>
       </div>
     </div>
-  );
-}
-
-/** 고른 색을 바로 확인하는 2D 미리보기. 3D 캐릭터와 같은 비율로 그린다. */
-function AvatarPreview({ avatar }: { avatar: AvatarCustomization }) {
-  return (
-    <svg className="avatar-preview" viewBox="0 0 120 170" role="img" aria-label="캐릭터 미리보기">
-      <ellipse cx="60" cy="158" rx="34" ry="7" fill="rgba(0,0,0,0.28)" />
-      {[46, 74].map((x) => (
-        <g key={x}>
-          <rect x={x - 9} y="112" width="18" height="38" rx="9" fill={avatar.pantsColor} />
-          <ellipse cx={x} cy="152" rx="13" ry="7.5" fill={avatar.shoesColor} />
-        </g>
-      ))}
-      <rect x="24" y="84" width="13" height="38" rx="6.5" fill={avatar.topColor} transform="rotate(12 30 86)" />
-      <rect x="83" y="84" width="13" height="38" rx="6.5" fill={avatar.topColor} transform="rotate(-12 90 86)" />
-      <circle cx="23" cy="122" r="7" fill="#ffd9b3" />
-      <circle cx="97" cy="122" r="7" fill="#ffd9b3" />
-      <rect x="35" y="72" width="50" height="58" rx="24" fill={avatar.topColor} />
-      <circle cx="60" cy="46" r="34" fill="#ffd9b3" />
-      <path d="M25 46a35 35 0 0 1 70 0c-6-10-16-15-35-15s-29 5-35 15z" fill={avatar.hairColor} />
-      <ellipse cx="48" cy="52" rx="3.6" ry="5" fill="#2a2320" />
-      <ellipse cx="72" cy="52" rx="3.6" ry="5" fill="#2a2320" />
-    </svg>
   );
 }
 

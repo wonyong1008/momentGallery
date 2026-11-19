@@ -200,6 +200,169 @@ function draw(kind: PatternKind): HTMLCanvasElement {
   return canvas;
 }
 
+let banner: THREE.Texture | null = null;
+
+/** 가로등에 거는 깃발: 보라색 바탕에 집 모양 표식과 Gallery Town 글자 (직접 그린 것) */
+export function bannerTexture(): THREE.Texture {
+  if (banner) return banner;
+  const w = 192;
+  const h = 400;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#9a78e0');
+  g.addColorStop(1, '#7d5fcf');
+  ctx.fillStyle = g;
+  // 아래가 제비꼬리처럼 갈라진 깃발
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(w, 0);
+  ctx.lineTo(w, h);
+  ctx.lineTo(w / 2, h - 38);
+  ctx.lineTo(0, h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(12, 12, w - 24, h - 78);
+  // 집 모양
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(52, 132);
+  ctx.lineTo(96, 88);
+  ctx.lineTo(140, 132);
+  ctx.moveTo(62, 124);
+  ctx.lineTo(62, 180);
+  ctx.lineTo(130, 180);
+  ctx.lineTo(130, 124);
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(86, 146, 20, 34);
+  ctx.font = '600 44px "Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Gallery', w / 2, 252);
+  ctx.fillText('Town', w / 2, 304);
+  banner = new THREE.CanvasTexture(canvas);
+  banner.colorSpace = THREE.SRGBColorSpace;
+  banner.anisotropy = 4;
+  return banner;
+}
+
+let waterfall: THREE.Texture | null = null;
+
+/** 떨어지는 물막: 투명한 바탕에 세로로 긴 흰 줄. offset.y 를 움직여 흐르게 한다. */
+export function waterfallTexture(): THREE.Texture {
+  if (waterfall) return waterfall;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const rng = makeRng(31);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 46; i++) {
+    const x = rng() * 128;
+    const y = rng() * 128;
+    const len = 30 + rng() * 60;
+    const g = ctx.createLinearGradient(0, y, 0, y + len);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, `rgba(255,255,255,${0.35 + rng() * 0.5})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    const w = 1.5 + rng() * 3;
+    // 위아래가 이어지도록 한 번 더 그린다
+    ctx.fillRect(x, y, w, len);
+    ctx.fillRect(x, y - 128, w, len);
+  }
+  waterfall = new THREE.CanvasTexture(canvas);
+  waterfall.colorSpace = THREE.SRGBColorSpace;
+  waterfall.wrapS = THREE.RepeatWrapping;
+  waterfall.wrapT = THREE.RepeatWrapping;
+  waterfall.repeat.set(6, 1);
+  return waterfall;
+}
+
+let windowView: THREE.Texture | null = null;
+
+/** 전시관 창밖 풍경: 맑은 하늘, 먼 언덕, 벚나무 (직접 그린 그림) */
+export function windowViewTexture(): THREE.Texture {
+  if (windowView) return windowView;
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#9fd0fb');
+  sky.addColorStop(0.6, '#e4f3ff');
+  sky.addColorStop(1, '#fff6e0');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  const blob = (x: number, y: number, r: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  // 구름
+  for (const [x, y, r] of [[30, 60, 14], [46, 56, 18], [62, 62, 13], [96, 100, 12], [108, 96, 15]]) blob(x, y, r, 'rgba(255,255,255,0.9)');
+  // 먼 산과 언덕
+  ctx.fillStyle = '#b9c3e0';
+  ctx.beginPath();
+  ctx.moveTo(0, 190);
+  ctx.lineTo(34, 140);
+  ctx.lineTo(62, 178);
+  ctx.lineTo(92, 132);
+  ctx.lineTo(128, 186);
+  ctx.lineTo(128, 256);
+  ctx.lineTo(0, 256);
+  ctx.fill();
+  blob(20, 250, 62, '#8fcf72');
+  blob(104, 262, 70, '#7cc063');
+  // 벚나무
+  ctx.fillStyle = '#6b4a3a';
+  ctx.fillRect(86, 176, 6, 44);
+  for (const [x, y, r] of [[88, 168, 20], [72, 178, 14], [104, 176, 15], [90, 150, 13]]) blob(x, y, r, '#f9aecd');
+  blob(84, 160, 8, '#fcc9df');
+  windowView = new THREE.CanvasTexture(canvas);
+  windowView.colorSpace = THREE.SRGBColorSpace;
+  return windowView;
+}
+
+const awnings = new Map<string, THREE.Texture>();
+
+/** 차양 천: 주어진 색과 크림색이 번갈아 나오는 세로 줄무늬 */
+export function awningTexture(color: string, stripes = 8): THREE.Texture {
+  const key = `${color}:${stripes}`;
+  let tex = awnings.get(key);
+  if (tex) return tex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d')!;
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 ? '#fff6e6' : color;
+    ctx.fillRect(i * 16, 0, 16, 32);
+  }
+  // 아래쪽이 살짝 어두워지도록
+  const g = ctx.createLinearGradient(0, 0, 0, 32);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,0,0.14)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 32);
+  tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(stripes / 8, 1);
+  awnings.set(key, tex);
+  return tex;
+}
+
 /** 무늬 텍스처. 같은 (종류, 반복 횟수) 조합은 한 번만 만들어 모든 장면에서 재사용한다. */
 export function patternTexture(kind: PatternKind, repeatX = 1, repeatY = repeatX): THREE.Texture {
   const key = `${kind}:${repeatX}:${repeatY}`;
