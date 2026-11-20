@@ -8,6 +8,7 @@ import type { GalleryDto, UserDto } from '@gallery-town/shared';
 import { createApp } from '../src/app';
 import { db, pool } from '../src/db/client';
 import { users } from '../src/db/schema';
+import { resetSeen } from '../src/discovery';
 import { seedCategories } from '../src/db/seed';
 import { env } from '../src/env';
 import type { Mail, Mailer } from '../src/lib/mailer';
@@ -41,11 +42,12 @@ export async function resetDb(): Promise<void> {
   const name = databaseNameOf(env.DATABASE_URL);
   if (!name.endsWith('_test')) throw new Error(`테스트 DB 가 아닌 곳을 비우려 했습니다: ${name}`);
   await db.execute(
-    sql`truncate table users, auth_identities, sessions, password_reset_tokens, email_verification_tokens, categories, galleries, artworks, gallery_layouts restart identity cascade`,
+    sql`truncate table users, auth_identities, sessions, password_reset_tokens, email_verification_tokens, categories, galleries, artworks, gallery_layouts, gallery_daily_stats, street_assignments restart identity cascade`,
   );
   await seedCategories();
   rateLimit.reset();
   rateLimit.setEnabled(false);
+  resetSeen();
 }
 
 interface RequestOptions {

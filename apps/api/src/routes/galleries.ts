@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
@@ -30,11 +30,15 @@ import {
   type FramePlacement,
   type FurniturePlacement,
   type GalleryLayoutData,
+  type Visibility,
 } from '@gallery-town/shared';
 import { db, type Tx } from '../db/client';
 import { artworks, categories, galleries, galleryLayouts, users } from '../db/schema';
 import { artworkOrder, loadGalleries, loadGalleryDto, publicGalleries, requireOwnedGallery, requireViewableGallery, storageKeysOf, toArtworkDtos } from '../galleryData';
+import { recordVisit, relatedGalleries } from '../discovery';
 import { randomHex, randomUrlSafe } from '../lib/crypto';
+import { rateLimit } from '../lib/rateLimit';
+import { viewerOf } from './discovery';
 import { badRequest, conflict, errorBody, notFound, payloadTooLarge } from '../lib/errors';
 import { completeFrames, currentFrames, noWallSpace, rewriteLayout } from '../lib/frames';
 import { processUploadedImage } from '../lib/images';
@@ -43,7 +47,10 @@ import type { Storage } from '../lib/storage';
 import { currentUser, requireVerified, type AppEnv } from '../session';
 import { artworkFields, galleryFields, onInvalid } from '../validation';
 
-const createSchema = z.object({ ...galleryFields, description: galleryFields.description.default(''), isPublic: galleryFields.isPublic.default(true) });
+const createSchema = z.object({ ...galleryFields, description: galleryFields.description.default(''), isPublic: galleryFields.isPublic.optional(), visibility: galleryFields.visibility.optional() });
+/** 공개 범위: visibility 가 있으면 그것, 없으면 isPublic(이전 클라이언트). 둘 다 없으면 undefined */
+const visibilityOf = (input: { visibility?: Visibility; isPublic?: boolean }): Visibility | undefined =>
+  input.visibility ?? (input.isPublic === undefined ? undefined : input.isPublic ? 'public' : 'private');
 const patchSchema = z.object(galleryFields).partial();
 /** 액자 하나의 배치 (벽·크기·위치). 위치는 5cm 단위로 맞추고 모르는 필드는 버린다. 걸 수 있는 자리인지는 저장할 때 따로 본다 */
 const frameSchema = z
@@ -124,6 +131,21 @@ export function galleryRoutes(deps: { storage: Storage }) {
     return c.json(await loadGalleryDto(gallery.id));
   });
 
+  /** 전시관에 들어온 것을 센다 (실제 방문). 주인의 방문과 같은 사람의 30분 안 재방문은 세지 않는다 (D-101) */
+  app.post('/:id/visits', async (c) => {
+    const gallery = await requireViewableGallery(c.req.param('id'), c.get('user'));
+    const viewer = viewerOf(c);
+    rateLimit.hit(`visit:${viewer.key}`, 120);
+    await recordVisit(gallery, viewer);
+    return c.body(null, 204);
+  });
+
+  /** 이 전시관과 같은 주제의 다른 공개 전시관 (전시관 안의 "다른 전시관") */
+  app.get('/:id/related', zValidator('query', z.object({ limit: z.coerce.number().int().min(1).max(12).default(3) }), onInvalid), async (c) => {
+    const gallery = await requireViewableGallery(c.req.param('id'), c.get('user'));
+    return c.json({ items: await relatedGalleries(gallery, c.req.valid('query').limit) });
+  });
+
   app.post('/', requireVerified, zValidator('json', createSchema, onInvalid), async (c) => {
     const user = currentUser(c);
     const input = c.req.valid('json');
@@ -144,7 +166,9 @@ export function galleryRoutes(deps: { storage: Storage }) {
         theme: input.interiorTheme,
         exterior: input.exterior,
         exteriorColor: input.exteriorColor,
-        visibility: input.isPublic ? 'public' : 'private',
+        visibility: visibilityOf(input) ?? 'public',
+        // 처음 전체 공개한 시각 ("새로 공개" 노출 기간의 기준). 링크 공개·비공개로 만들면 나중에 전체 공개할 때 정해진다
+        publishedAt: (visibilityOf(input) ?? 'public') === 'public' ? new Date() : null,
       });
       await tx.insert(galleryLayouts).values({ galleryId: id, layoutData: { version: 1, slots: {} } });
     });
@@ -163,7 +187,9 @@ export function galleryRoutes(deps: { storage: Storage }) {
         ...(input.interiorTheme !== undefined ? { theme: input.interiorTheme } : {}),
         ...(input.exterior !== undefined ? { exterior: input.exterior } : {}),
         ...(input.exteriorColor !== undefined ? { exteriorColor: input.exteriorColor } : {}),
-        ...(input.isPublic !== undefined ? { visibility: input.isPublic ? ('public' as const) : ('private' as const) } : {}),
+        ...(visibilityOf(input) !== undefined ? { visibility: visibilityOf(input)! } : {}),
+        // 처음 전체 공개할 때만 공개 시각을 정한다. 내렸다가 다시 올리거나 수정해도 바뀌지 않는다 (D-101)
+        ...(visibilityOf(input) === 'public' ? { publishedAt: sql`coalesce(${galleries.publishedAt}, now())` } : {}),
         updatedAt: new Date(),
       })
       .where(eq(galleries.id, gallery.id));

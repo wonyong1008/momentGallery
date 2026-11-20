@@ -75,16 +75,48 @@
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `GET /galleries?category=<slug>` | — | `{galleries: GalleryDto[]}` 공개 전시관만. 운영자 전시관이 먼저, 그다음 최신순. 작품 포함 |
-| `GET /galleries/:id` | — | `GalleryDto`. 비공개는 주인만, 그 외에는 404 |
-| `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, isPublic}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT` |
-| `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto` |
+| `GET /galleries?category=<slug>` | — | `{galleries: GalleryDto[]}` 전체 공개 전시관 전부. **호환용 — 화면은 쓰지 않습니다** (아래 "발견"의 목록을 쓰세요) |
+| `GET /galleries/:id` | — | `GalleryDto`. 전체 공개·링크 공개는 누구나, 비공개는 주인만 (그 외 404) |
+| `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, visibility?}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT`. `visibility` 를 빼면 전체 공개 |
+| `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto`. 남의 전체·링크 공개 전시관 403, 비공개 404 |
+| `POST /galleries/:id/visits` | — | 204. 이 전시관에 들어온 것 (실제 방문 수, 아래 "발견") |
+| `GET /galleries/:id/related?limit=3` | — | `{items: GallerySummaryDto[]}` 같은 주제의 다른 전체 공개 전시관 (모자라면 다른 주제). 볼 수 없는 전시관이면 404 |
 | `DELETE /galleries/:id` 🔒 | — | 204. 작품과 저장된 이미지 파일도 삭제 |
 | `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 번호}, frames?: {작품ID: 액자 배치}, furniture?: 가구 배치[], frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기"). 걸 수 없는 배치·둘 수 없는 가구는 400 |
 
 - 전시관 ID 는 바뀌지 않습니다. 운영자 전시관은 `world-landscapes` 같은 이름, 사용자 전시관은 `g_` + 무작위 12자.
 - `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `wood·white·classic·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
 - 운영자 전시관은 시스템 계정 소유라 API 로 고칠 수 없습니다 (403).
+- **공개 범위** `visibility` (0.10.0, D-098): `public`(전체 공개 — 거리·탐색·검색·추천에 나옴) · `unlisted`(링크 공개 — 주소를 아는 사람은 들어옴, 목록에는 안 나옴) · `private`(비공개 — 주인만). 이전 클라이언트의 `isPublic`(true = public, false = private)도 받고, 둘 다 오면 `visibility` 가 우선입니다. 응답의 `isPublic` 은 `visibility === 'public'` 입니다.
+- `publishedAt`: 처음 전체 공개한 시각. 수정하거나 내렸다 다시 공개해도 바뀌지 않습니다. 한 번도 전체 공개하지 않았으면 `null`.
+
+## 발견 (0.10.0, D-099~D-102)
+
+전시 거리의 건물, 광장의 대표 전시관, 탐색 패널의 목록. 모두 **전체 공개이고 작품이 한 점 이상 걸린** 전시관만 나옵니다. 로그인은 필요 없습니다.
+
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `GET /streets/:category` | — | `StreetAssignmentDto` 지금 기간(UTC 6시간)의 거리 배정. 처음 요청될 때 정해 저장하고, 기간 동안 누가 받아도 같습니다 |
+| `GET /streets/assignments/:id` | `id` = `<주제>:<기간>` (예 `photo:20261120T06`, `:` 는 인코딩) | 같은 배정. 저장되지 않은 지난 기간·잘못된 ID 는 404 |
+| `POST /streets/assignments/:id/views` | — | 204. 거리에 들어가 그 배정의 건물을 본 것 (실제 노출). 같은 사람은 배정마다 한 번, 자기 전시관은 세지 않음 |
+| `GET /plaza` | — | `{galleries: GalleryDto[]}` 주제마다 지금 거리 배정의 첫 부지 (광장의 대표 전시관) |
+| `GET /discovery?topics=photo,pets` | `topics`(선택, 최대 3개): 이 브라우저가 기억한 관심 주제 | `DiscoveryDto` `{periodKey, sections: {topic, recommended, fresh, discover, curator}, counts}`. 목록마다 최대 6곳, 한 전시관은 한 목록에만 |
+| `GET /explore?category=&q=&cursor=&limit=12` | `q` 제목 검색(최대 40자, 대소문자 무시, `%`·`_` 는 글자 그대로), `limit` 1~30 | `GalleryPageDto` `{items: GallerySummaryDto[], nextCursor}` 최신 공개순. 다음 쪽은 `nextCursor` 를 그대로 넘깁니다 (없으면 끝). 잘못된 커서 400 |
+
+```json
+{
+  "id": "photo:20261120T06",
+  "category": "photo",
+  "periodStart": "2026-11-20T06:00:00.000Z",
+  "periodEnd": "2026-11-20T12:00:00.000Z",
+  "lots": [{ "index": 0, "reason": "new", "gallery": { "id": "g_…", "…": "GalleryDto" } }]
+}
+```
+
+- **부지 8곳의 몫** (`STREET_MIX`): 추천(`featured`) 2 · 새로 공개(`new`, 공개 14일 안) 2 · 새롭게 발견(`discover`, 최근 7일 노출이 적은 순) 2 · 큐레이터(`curator`) 2. 못 채운 자리는 다른 회원 전시관 → 큐레이터 전시관으로 채우고, 그래도 남으면 그 부지는 비어 있습니다 (`lots` 에 없음). 같은 전시관은 한 거리에 한 번만.
+- 배정된 전시관이 그 사이 비공개·링크 공개가 되거나 지워지면, 저장해 둔 예비 후보로 같은 순서로 채워 돌려줍니다 (모두에게 같은 결과).
+- `GallerySummaryDto` = `{id, title, description, category, ownerName, isOperator, exterior, exteriorColor, coverImageUrl, artworkCount, publishedAt, createdAt}` (작품·배치 없음).
+- 노출·방문 수는 응답에 내보내지 않습니다. 같은 사람의 되풀이는 서버 메모리에서 거르고(노출 6시간, 방문 30분), 접속 주소는 DB·로그에 남기지 않습니다.
 
 ### 꾸미기 (`PUT /galleries/:id/layout`)
 
@@ -172,7 +204,7 @@
 `GET /files/<저장 키>` → `image/webp`
 
 - DB 에 등록된 키만 내보냅니다. 형식에 맞지 않는 경로(`..` 등)는 404.
-- 공개 전시관의 이미지는 `Cache-Control: public, max-age=31536000, immutable`, 비공개는 주인에게만 `private, no-store` 로 주고 그 외에는 404.
+- 전체 공개 전시관의 이미지는 `Cache-Control: public, max-age=31536000, immutable`, 링크 공개는 누구에게나 `private, max-age=3600`, 비공개는 주인에게만 `private, no-store` 로 주고 그 외에는 404.
 
 ## 서버 상태
 
@@ -191,11 +223,11 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 ## 아직 없는 것
 
-신고·관리자 API, 이메일 주소 변경, 소셜 로그인, 목록 페이지 나누기, 이웃 전시관 추천.
+신고·관리자 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
 
 ## 실시간 (WebSocket) — 계획, 미구현
 
-Room ID 는 경로와 같습니다: `plaza`, `street:{category}`, `gallery:{id}`. 서버는 같은 Room 안에서만 중계합니다.
+Room ID 는 경로와 같습니다: `plaza`, `street:{category}`, `gallery:{id}`. 서버는 같은 Room 안에서만 중계합니다. 거리 Room 은 입장할 때 서버가 정한 거리 배정 ID(`<주제>:<기간>`, D-100)를 함께 알려 주어, 같은 Room 의 사람들이 같은 건물 배치를 봅니다.
 
 | 방향 | 메시지 | 내용 |
 | --- | --- | --- |

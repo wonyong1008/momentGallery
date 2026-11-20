@@ -3,9 +3,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Canvas, useThree } from '@react-three/fiber';
 import { NeutralToneMapping } from 'three';
 import { PerformanceMonitor } from '@react-three/drei';
-import { getCategory } from './data/categories';
+import { CATEGORIES, getCategory } from './data/categories';
 import { loadSession, resyncAfterReconnect, saveAvatarToAccount } from './api/auth';
 import { fetchGallery, getGallery, loadGalleriesFromApi } from './data/galleries';
+import { prefetchStreets } from './data/streets';
 import type { Category, Gallery } from './data/types';
 import { useKeyboard, useLookControls } from './game/controls';
 import { setNavigator } from './game/nav';
@@ -91,7 +92,8 @@ export function App() {
   // 시작할 때 로그인 상태와 전시관 목록을 서버에서 받는다. 서버가 없으면 번들된 운영자 전시관만 보인다.
   useEffect(() => {
     void loadSession();
-    void loadGalleriesFromApi();
+    // 광장의 대표 전시관을 받고, 거리 배정을 미리 받아 둔다 (모든 전시관을 한꺼번에 받지 않는다)
+    void loadGalleriesFromApi().then((ok) => ok && prefetchStreets(CATEGORIES.map((c) => c.id)));
     // 로그인 중에 캐릭터를 꾸미면 계정에도 저장한다.
     return useGame.subscribe((s, prev) => {
       if (s.avatar !== prev.avatar) saveAvatarToAccount(s.avatar);

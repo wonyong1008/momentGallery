@@ -94,7 +94,9 @@ export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[
       exterior: gallery.exterior as ExteriorStyle,
       exteriorColor: gallery.exteriorColor,
       isPublic: gallery.visibility === 'public',
+      visibility: gallery.visibility,
       isOperator,
+      publishedAt: gallery.publishedAt?.toISOString() ?? null,
       coverImageUrl: cover?.imageUrl ?? null,
       artworks: artworkDtos,
       layout,
@@ -118,19 +120,26 @@ async function findGallery(id: string): Promise<GalleryRow | undefined> {
   return row;
 }
 
-/** 볼 수 있는 전시관만 돌려준다. 비공개 전시관은 주인이 아니면 없는 것처럼 404. */
+/**
+ * 볼 수 있는 전시관만 돌려준다 (D-098). 전체 공개·링크 공개는 누구나(주소를 아는 사람),
+ * 비공개 전시관은 주인이 아니면 ID 를 직접 넣어도 없는 것처럼 404.
+ */
 export async function requireViewableGallery(id: string, user: UserRow | null): Promise<GalleryRow> {
   const gallery = await findGallery(id);
-  if (!gallery || (gallery.visibility !== 'public' && gallery.ownerId !== user?.id)) throw galleryNotFound();
+  if (!gallery || !canView(gallery, user)) throw galleryNotFound();
   return gallery;
 }
+
+/** 이 사람이 이 전시관(과 그 이미지)을 볼 수 있는지 */
+export const canView = (gallery: Pick<GalleryRow, 'visibility' | 'ownerId'>, user: Pick<UserRow, 'id'> | null | undefined): boolean =>
+  gallery.visibility !== 'private' || gallery.ownerId === user?.id;
 
 /** 고칠 수 있는 전시관만 돌려준다. 남의 전시관이면 공개는 403, 비공개는 404. */
 export async function requireOwnedGallery(id: string, user: UserRow): Promise<GalleryRow> {
   const gallery = await findGallery(id);
   if (!gallery) throw galleryNotFound();
   if (gallery.ownerId !== user.id) {
-    if (gallery.visibility !== 'public') throw galleryNotFound();
+    if (gallery.visibility === 'private') throw galleryNotFound();
     throw forbidden('다른 사람의 전시관은 수정할 수 없습니다.');
   }
   return gallery;
@@ -148,7 +157,7 @@ export async function requireOwnedArtwork(id: string, user: UserRow): Promise<{ 
     .limit(1);
   if (!row) throw artworkNotFound();
   if (row.gallery.ownerId !== user.id) {
-    if (row.gallery.visibility !== 'public') throw artworkNotFound();
+    if (row.gallery.visibility === 'private') throw artworkNotFound();
     throw forbidden('다른 사람의 작품은 수정할 수 없습니다.');
   }
   return row;

@@ -36,6 +36,8 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
 
 `src/framing.ts` 는 **액자 배치 규칙**입니다 (D-073~D-076). 전시관 방의 크기와 벽, 액자 크기 4종의 치수, 배치 하나가 벽에서 차지하는 사각형(`frameRect`), 걸 수 있는지의 판단(`checkPlacement` — 겹침·간격·벽 끝·높이·문·이름표·창), 가까운 빈 자리(`findSpot`), 걸 수 있는 자리 안내(`suggestSpots`), 저장된 배치를 지금의 작품·벽 구조에 맞춰 푸는 것(`resolveFrames` — 이전 형식 호환 포함)을 순수 함수로 둡니다. 웹은 꾸미기 화면과 3D 장면에서, API 는 저장할 때의 검증과 읽을 때의 풀기에 같은 함수를 씁니다.
 
+`src/discovery.ts` 는 **전시관 발견 규칙**입니다 (D-099~D-102): 거리 부지 배정(`assignStreet`, 유형별 몫 `STREET_MIX`), 저장된 배정을 지금 볼 수 있는 전시관에 맞추기(`settleAssignment`), 탐색 목록(`discoverySectionsOf`), 기간·배정 ID, 관심 주제. 서버가 결과를 정하고, 서버에 닿지 않을 때 웹이 예시 데이터로 같은 함수를 돌립니다.
+
 `src/furniture.ts` 는 **가구·소품의 카탈로그와 배치 규칙**입니다 (D-092~D-094). 종류 8종의 치수·색·앉는 자리(`FURNITURE_SPECS`), 저장 값 읽기(`normalizeFurniture`), 방에 원래 있는 기본 벤치·화분(`ROOM_FIXTURES`)과 출입구 통로, 둘 수 있는지(`checkFurniture` — 벽·기본 가구·출입구·작품 앞 감상 공간·겹침·통로), 전체 검증(`validateFurniture`), 가까운 빈 자리(`findFurnitureSpot`), 액자 규칙에 가구를 알려 주는 `featuresWithFurniture` 입니다. 회전된 사각형의 계산은 `src/geometry2d.ts` 에 있습니다.
 
 ## 4. 백엔드 (`apps/api`)
@@ -71,7 +73,9 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
        ├─< email_verification_tokens  token_hash, email, expires_at, used_at
        └─< galleries >── categories
               ├─< artworks        image_path, sort_order
-              └── gallery_layouts layout_data (JSONB)
+              ├── gallery_layouts layout_data (JSONB)
+              └─< gallery_daily_stats  day, impressions, visits (실제 노출·방문, D-101)
+street_assignments                id = <주제>:<기간>, plan(JSONB) — 거리 부지 배정 (D-100)
 ```
 
 | 테이블 | 주요 열 | 제약·인덱스 |
@@ -82,9 +86,11 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 | `password_reset_tokens` | token_hash, user_id, expires_at, used_at | — |
 | `email_verification_tokens` | token_hash, user_id, email, expires_at, used_at | 인덱스(user_id). 회원당 최신 1개만 남김 |
 | `categories` | id, slug, name, sort_order | UNIQUE(slug) |
-| `galleries` | id(text), owner_id, title, description, category_id, theme, exterior, exterior_color, visibility | visibility ∈ public·private. 인덱스(category_id, visibility), (owner_id) |
+| `galleries` | id(text), owner_id, title, description, category_id, theme, exterior, exterior_color, visibility, published_at | visibility ∈ public·unlisted·private (D-098). 인덱스(category_id, visibility), (owner_id), (visibility, published_at, id) |
 | `artworks` | id(text), gallery_id, title, description, image_path, sort_order | 인덱스(gallery_id, sort_order), (image_path) |
 | `gallery_layouts` | gallery_id(PK), layout_data(JSONB), updated_at | — |
+| `gallery_daily_stats` | gallery_id, day(date), impressions, visits | PK(gallery_id, day), 인덱스(day). 하루 한 행에 더함 |
+| `street_assignments` | id(text), category, period_start, period_end, plan(JSONB), created_at | 기간마다 주제당 한 행. 같은 ID 는 한 번만 저장 |
 
 외래 키는 모두 `ON DELETE CASCADE` 입니다 (사용자를 지우면 전시관·작품·세션이 함께 지워짐).
 
@@ -146,7 +152,8 @@ src/
 
 ### 5.1 데이터 흐름
 
-- 시작할 때 `data/galleries.ts` 는 번들된 운영자 시드로 채워져 있고, 곧바로 `GET /api/galleries` 결과로 교체됩니다. API 가 없으면 시드로 계속 동작합니다 (D-033).
+- 시작할 때 `data/galleries.ts` 는 번들된 운영자 시드로 채워져 있고, 서버에서는 **광장의 대표 전시관(`GET /api/plaza`)과 거리 배정 6개(`GET /api/streets/:category`, `data/streets.ts`)만** 받아 더합니다. 모든 공개 전시관을 한꺼번에 받지 않습니다 (D-102). 탐색 패널(`ui/ExplorePanel.tsx`)은 `GET /api/discovery`·`GET /api/explore` 로 한 쪽씩 받고, 전시관 안의 추천은 `GET /api/galleries/:id/related`. API 가 없으면 시드로 같은 규칙(`assignStreet`, `discoverySectionsOf`)을 돌려 계속 동작합니다 (D-033).
+- **발견** (D-099~D-102): 고르는 규칙은 `packages/shared/src/discovery.ts` 의 순수 함수, 후보·수 모으기와 배정 저장은 `apps/api/src/discovery.ts`. 거리 배정은 (주제, 6시간) 마다 서버가 한 번 정해 `street_assignments` 에 저장하고, 웹은 받은 배정을 기간이 끝날 때까지 쓴다(거리에 있는 동안 건물이 바뀌지 않음). 거리에 들어가면 `POST /streets/assignments/:id/views`(실제 노출), 남의 전시관에 들어가면 `POST /galleries/:id/visits`(실제 방문). 관심 주제는 `data/interests.ts`(localStorage)에만 두고 탐색 목록 요청에만 붙인다 — 거리·광장 배정은 모두에게 같다.
 - 목록에 없는 전시관 주소(방금 만든 것, 내 비공개 전시관)는 `GET /api/galleries/:id` 로 따로 받습니다. 없으면 "찾을 수 없음".
 - 전시관을 만들거나 고치면 캐시에 반영하고 `dataVersion` 을 올립니다. 거리의 부지, 건물 간판, 전시관 내부가 이 값을 보고 다시 그려집니다.
 - **예시와 서버 데이터의 구분** (D-060): `store.ts` 의 `gallerySource`(example·server)와 `serverReachable` 로 지금 보이는 전시관의 출처와 연결 상태를 알고, 예시를 보여 주거나 연결이 끊긴 동안 화면 위에 안내를 띄웁니다 (`ui/Hud.tsx` 의 `DataNotice`). `api/client.ts` 가 모든 요청의 결과로 `serverReachable` 을 갱신하고(연결 실패·5xx 는 false), 끊긴 동안 `App.tsx` 가 15초마다 다시 시도합니다.
@@ -163,7 +170,8 @@ src/
 Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layouts/*` 가 만들고 단위 테스트로 검증합니다.
 
 - 광장: 반지름 30. 둘레 12자리 중 짝수는 거리 입구, 홀수는 주제 대표 전시관. 그 사이에 돌 화단 12개.
-- 거리: 폭 14, 길이 71. 부지 8개에 그 주제의 공개 전시관을 운영자 것부터 채웁니다 (큐레이터 전시 5곳 + 회원 전시관 3곳, D-083). 사용자 전시관이 생기면 빈 부지에 건물이 섭니다.
+- 거리: 폭 14, 길이 71. 부지 8개에 서버의 거리 배정(추천 2 · 새로 공개 2 · 새롭게 발견 2 · 큐레이터 2, 모자라면 큐레이터로 채움)대로 건물이 섭니다 (D-099, D-100). 배정이 비운 부지는 화단(`VacantLot`).
+- 광장의 대표 전시관 6곳은 주제마다 지금 거리 배정의 첫 부지입니다. 바뀌면 `buildPlazaLayout()` 으로 충돌체·NPC 자리를 다시 만듭니다.
 - 전시관: 14×20×5 방. 액자는 벽 네 면 위의 배치(`FramePlacement`: 벽, 벽을 따라간 위치, 높이, 크기)에 걸립니다. 방의 크기·벽 좌표·배치 규칙은 `packages/shared/src/framing.ts` 가 정의하고(서버와 함께 쓰기 위한 예외, D-074) `game/layouts/galleryLayout.ts` 가 그것으로 월드 좌표(`frameSpot`)·감상 자리·NPC 경로를 만듭니다. 이전 형식의 전시관은 예전 자리 10곳(`FRAME_SLOTS`)에 걸립니다. 테마가 달라도 방의 구조는 같고, 안쪽 벽의 창만 테마에 따라 있습니다.
 
 ### 5.4 이동·충돌·카메라
@@ -298,5 +306,5 @@ three/NpcCrowd.tsx ── CharacterCrowd(위치·자세·옅어짐) + 이름표 
 
 ## 6. 앞으로
 
-- 실시간 멀티플레이어: Room(광장·거리·전시관) 단위 WebSocket 서버. 캐릭터 외형은 `AvatarCustomization` 그대로 전달하고 `CharacterCrowd` 로 그립니다. 프로토콜 초안은 [API.md](API.md).
+- 실시간 멀티플레이어: Room(광장·거리·전시관) 단위 WebSocket 서버. 캐릭터 외형은 `AvatarCustomization` 그대로 전달하고 `CharacterCrowd` 로 그립니다. 거리 Room 은 서버가 정한 거리 배정 ID 를 나눠 가져 같은 건물을 봅니다 (D-100). 프로토콜 초안은 [API.md](API.md).
 - 배포: DB 는 PostgreSQL 유지, 이미지는 `Storage` 구현 교체. 비용 검토는 [AWS_COST.md](AWS_COST.md) (DB 선택이 바뀌어 다시 계산해야 함).

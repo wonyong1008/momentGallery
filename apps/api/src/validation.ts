@@ -6,6 +6,7 @@ import {
   EXTERIOR_STYLES,
   INTERIOR_THEMES,
   LIMITS,
+  VISIBILITIES,
   isValidAvatar,
   normalizeAvatar,
   type AvatarCustomization,
@@ -53,7 +54,9 @@ export const galleryFields = {
   interiorTheme: z.enum(INTERIOR_THEMES),
   exterior: z.enum(EXTERIOR_STYLES),
   exteriorColor: z.enum(EXTERIOR_COLORS),
+  /** 이전 클라이언트: true = 전체 공개, false = 비공개. visibility 를 함께 보내면 visibility 가 우선이다 */
   isPublic: z.boolean(),
+  visibility: z.enum(VISIBILITIES),
 };
 
 export const artworkFields = {

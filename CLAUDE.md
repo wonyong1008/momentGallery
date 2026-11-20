@@ -38,7 +38,9 @@
 - 건물 정면 앞에 놓는 것(현관 기둥, 화분, 입간판, 제목 간판)의 자리는 `game/layouts/common.ts` 의 `facadeProps(양식)` 에서만 정한다. `three/GalleryBuilding.tsx` 의 모양과 광장·거리의 충돌체(`facadeColliders`)가 같은 값을 쓴다 (D-070). 클래식 양식은 벽 앞에 기둥이 있으므로 기둥 뒤에 글자를 두지 않는다.
 - 전시관 내부에서 방의 가운데 줄(x = 0)에는 천장등이 달려 있고 문 위에 이름표가 있다. 이 줄에 매다는 것은 이름표를 가리지 않는 높이로 둔다 (D-072).
 - 큐레이터(운영자) 전시관은 시드 JSON 의 `layout` 으로 꾸민다 (D-082). 회원과 같은 배치 규칙·같은 팔레트만 쓰고, 시드를 넣을 때와 웹 테스트(`data/galleries.test.ts`)가 `validateFrames` 로 검증한다. 작품 이미지의 주소는 `artworkImageUrl(주소, 'thumb'|'texture'|'full')` 로 고른다 — 목록은 thumb, 3D 액자는 `three/useImageTexture.ts` 의 `useFrameTexture`(거리에 따라 바꿈), 크게 보기는 full (D-081).
-- 전시관 데이터는 `data/galleries.ts` 를 통해서만 읽고 쓴다. 번들 시드로 시작해 API 데이터로 교체되고, 바뀌면 `dataVersion` 이 올라가 장면이 다시 그려진다.
+- 전시관 데이터는 `data/galleries.ts` 를 통해서만 읽고 쓴다. 번들 시드로 시작해 서버가 고른 것(광장 `GET /plaza`, 거리 배정, 들어간 전시관)만 받아 더하고, 바뀌면 `dataVersion` 이 올라가 장면이 다시 그려진다. **공개 전시관 전체를 한꺼번에 받지 않는다** — 목록은 `GET /discovery`·`GET /explore`(커서)로 한 쪽씩 (D-102).
+- 공개 범위는 `public`·`unlisted`·`private` 셋이고 서버가 강제한다 (D-098). 볼 수 있는지는 `galleryData.ts` 의 `canView` 한 곳 — 새 라우트도 이것을 쓴다. 거리·탐색·검색·추천에 나오는 것은 **전체 공개이고 작품이 한 점 이상 걸린** 전시관뿐이다(`apps/api/src/discovery.ts` 의 `discoverable`). 처음 공개한 시각 `published_at` 은 한 번만 정하고 다시 쓰지 않는다.
+- 전시관 발견 (D-099~D-102): 고르는 규칙은 `packages/shared/src/discovery.ts`(순수 함수, 비율·기간은 `STREET_MIX`·`DISCOVERY_SETTINGS`), DB 에서 후보·수를 모으고 배정을 저장하는 것은 `apps/api/src/discovery.ts`. 거리 배정은 (주제, 6시간)마다 서버가 한 번 정해 `street_assignments` 에 저장하고 같은 ID 는 누구에게나 같다 — 웹(`data/streets.ts`)은 받은 배정을 기간 동안 그대로 쓰고 거리에 있는 동안 건물을 바꾸지 않는다. **개인화(관심 주제, `data/interests.ts`)는 탐색 목록에만 쓰고 거리·광장 배정에는 쓰지 않는다.** 노출·방문은 실제 이벤트만 `gallery_daily_stats` 에 세고 화면·응답에 내보내지 않는다(주인·NPC·시드 제외). 큐레이터 전시관은 회원 줄에 섞지 않고 "큐레이터 전시" 표시를 유지한다.
 - 캔버스(R3F) 안에서는 라우터 훅을 쓰지 않는다. 장면 전환은 `game/nav.ts`.
 - 저장 실패를 숨기지 않는다. 서버 응답을 받기 전에 화면에 먼저 반영하는 값(지금은 캐릭터 외형)은 저장 결과를 화면에 보여 준다 (`api/auth.ts` 의 `avatarSync`). 예시 데이터를 보여 주는 중인지와 서버 연결 상태는 `store.ts` 의 `gallerySource`·`serverReachable` 이고 `api/client.ts` 가 갱신한다 (D-060, D-061).
 - 매 프레임 바뀌는 값은 모듈 객체(`game/input.ts`, `game/playerState.ts`), UI·설정 상태는 zustand(`store.ts`), 로그인 상태는 `api/auth.ts`.
@@ -55,6 +57,7 @@
 
 ## 검증 요령
 
+- 거리 배정·탐색을 확인할 때: `await (await fetch('/api/streets/photo')).json()` 의 `lots` 와 화면의 건물이 같은지, 거리에 들어가면 `POST /api/streets/assignments/<id>/views` 가 나가는지 본다. 로컬의 검증용 회원 전시관이 있으면 그 주제 거리에 "새로 공개"로 선다.
 - 개발 모드 콘솔: `__gt`(플레이어 위치·입력·스토어 — 가구는 `__gt.store.getState().decor` 의 `draft.furniture`·`placing`·`furnitureSelected`, 패널 버튼과 같은 동작은 `startFurniturePlacing`·`moveFurnitureGhost`·`rotateFurniture`·`confirmFurniturePlacing`), `__gl`(렌더러), `await __perf()`(FPS·드로우콜·텍스처 메모리), `await __audit()`(글자 면 점검), `__npc`(지금 장면의 NPC 시뮬레이션: `__npc.npcs` 의 `state`·`lastPlan`·`goal`, `__npc.stage.spots`).
 - `__audit()` 는 장면 안의 글자 면마다 `fit`(줄인 배율·줄 수·`truncated`)과, 그 앞 여러 자리에서 쏜 광선이 다른 물체에 막힌 비율(`blockedPct`, 정면만은 `frontBlockedPct`)과 막은 물체(`blockedBy`)를 돌려준다. 걸어 다닐 수 있는 범위만 보려면 `inside: { minX, maxX, minZ, maxZ }`, 실내에서 멀리까지 보려면 `dists: [2, 4, 7, 10, 14, 18], heights: [1.4, 2.3, 3]` 을 준다. 전시관 안의 `inside` 는 카메라가 갈 수 있는 곳(`{ minX: -6.7, maxX: 6.7, minZ: -9.7, maxZ: 9.7 }`)으로 준다 — 벽면(±7, ±10)까지 넣으면 액자 뒤에 놓인 시점이 섞여 가림이 있는 것처럼 나온다 (D-091). NPC 는 기본으로 빼고 재며, `npcs: true` 를 주면 지금 서 있는 NPC 가 가리는 정도가 `blockedBy.NPC` 로 나온다. 멀리 있는 건물은 세부(간판)를 그리지 않으므로 가까이 간 뒤에 잰다. 캐릭터를 옮길 때는 `__gt.input.moveTarget = { x, z }`(걸어감), 시점은 `__gt.input.camYaw`·`camPitch`·`camDist`.
 - 주소를 바꾸지 않고 장면만 바꾸려면 콘솔에서 `history.pushState({}, '', '/gallery/<id>'); dispatchEvent(new PopStateEvent('popstate'))`. 페이지를 새로 고치지 않으므로 콘솔에 정의해 둔 것이 남는다.

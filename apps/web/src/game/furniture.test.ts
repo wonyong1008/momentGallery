@@ -54,7 +54,9 @@ function makeGallery(opts: { artworks?: number; frames?: Record<string, FramePla
     exterior: 'cottage',
     exteriorColor: '#f6e3c5',
     isPublic: true,
+    visibility: 'public',
     isOperator: false,
+    publishedAt: null,
     coverImageUrl: null,
     artworks,
     layout: {

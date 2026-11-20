@@ -15,6 +15,13 @@
       "when": 1795131727382,
       "tag": "0001_email_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795160041240,
+      "tag": "0002_discovery",
+      "breakpoints": true
     }
   ]
 }

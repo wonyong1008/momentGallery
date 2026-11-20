@@ -1,7 +1,5 @@
-import { artworkImageUrl } from '@gallery-town/shared';
 import type { ReactNode } from 'react';
 import { CATEGORIES } from '../data/categories';
-import { listGalleriesByCategory } from '../data/galleries';
 import { goTo } from '../game/nav';
 import {
   AVATAR_BODY_TYPES,
@@ -18,6 +16,7 @@ import { saveAvatarToAccount, useAuth } from '../api/auth';
 import { useGame, type PanelId } from '../store';
 import { AccountPanel } from './AccountPanel';
 import { AvatarPreview } from './AvatarPreview';
+import { ExplorePanel, useCategoryCounts } from './ExplorePanel';
 
 const TITLES: Record<PanelId, string> = {
   my: '내 전시관',
@@ -54,35 +53,8 @@ export function Panels() {
   );
 }
 
-function ExplorePanel() {
-  // 전시관 목록이 바뀌면 다시 그린다.
-  useGame((s) => s.dataVersion);
-  return (
-    <>
-      <p className="panel-note">전시관을 고르면 걸어가지 않고 바로 입장합니다.</p>
-      {CATEGORIES.map((c) => (
-        <div key={c.id} className="explore-group">
-          <h3 style={{ color: c.color }}>{c.name}</h3>
-          {listGalleriesByCategory(c.id).map((g) => (
-            <button type="button" key={g.id} className="gallery-row" onClick={() => goTo(`/gallery/${g.id}`)}>
-              <img src={g.coverImageUrl ? artworkImageUrl(g.coverImageUrl, 'thumb') : undefined} alt="" loading="lazy" />
-              <span>
-                <strong>
-                  {g.title}
-                  {g.isOperator && <i className="curator-badge">큐레이터 전시</i>}
-                </strong>
-                <em>{g.description}</em>
-              </span>
-            </button>
-          ))}
-        </div>
-      ))}
-    </>
-  );
-}
-
 function TopicsPanel() {
-  useGame((s) => s.dataVersion);
+  const counts = useCategoryCounts();
   return (
     <>
       <p className="panel-note">주제별 전시 거리로 바로 이동합니다.</p>
@@ -90,7 +62,7 @@ function TopicsPanel() {
         {CATEGORIES.map((c) => (
           <button type="button" key={c.id} style={{ background: c.color }} onClick={() => goTo(`/street/${c.id}`)}>
             <strong>{c.name}</strong>
-            <span>전시관 {listGalleriesByCategory(c.id).length}곳</span>
+            <span>{counts ? `공개 전시관 ${counts[c.id] ?? 0}곳` : '\u00a0'}</span>
           </button>
         ))}
       </div>

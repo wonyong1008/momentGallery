@@ -1,10 +1,11 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto } from '@gallery-town/shared';
+import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, VISIBILITIES, VISIBILITY_NAMES } from '@gallery-town/shared';
 import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
 import { loadGalleriesFromApi, removeGallery, upsertGallery } from '../data/galleries';
+import { refreshStreets } from '../data/streets';
 import { FRAME_SIZE_NAMES, SLOT_NAMES, WALL_NAMES } from '../game/layouts/galleryLayout';
 import { goTo } from '../game/nav';
 import { GALLERY_THEMES } from '../scenes/galleryThemes';
@@ -410,6 +411,8 @@ function MyGallery({ user }: { user: UserDto }) {
   }, [user.id]);
 
   const apply = (g: GalleryDto) => {
+    // 공개 범위·주제가 바뀌었으면 거리 배정을 다시 받는다 (비공개가 된 내 전시관은 거리에서 빠진다)
+    if (gallery && (gallery.visibility !== g.visibility || gallery.category !== g.category)) refreshStreets([gallery.category, g.category]);
     setGallery(g);
     upsertGallery(g);
   };
@@ -451,7 +454,10 @@ function MyGallery({ user }: { user: UserDto }) {
         <CopyLink id={gallery.id} />
       </div>
       <p className="panel-note">꾸미기에서는 전시관 안을 위에서 내려다보며 작품 자리를 옮기고 액자·벽 색·바닥을 바꿀 수 있습니다.</p>
-      {!gallery.isPublic && <p className="panel-note">비공개 상태입니다. 나만 들어갈 수 있고 거리와 탐색 목록에 나오지 않습니다.</p>}
+      <p className="panel-note" data-visibility={gallery.visibility}>
+        <strong>{VISIBILITY_NAMES[gallery.visibility].name}</strong> — {VISIBILITY_NAMES[gallery.visibility].summary}.
+        {gallery.visibility === 'public' && gallery.artworks.length === 0 && ' 작품을 한 점 이상 걸어야 거리·탐색·검색에 나옵니다.'}
+      </p>
       <Artworks gallery={gallery} onChanged={() => refresh(gallery.id)} />
       <details className="section">
         <summary>전시관 정보·분위기 바꾸기</summary>
@@ -460,6 +466,7 @@ function MyGallery({ user }: { user: UserDto }) {
           gallery={gallery}
           onDeleted={() => {
             removeGallery(gallery.id);
+            refreshStreets([gallery.category]);
             setGallery(null);
           }}
         />
@@ -497,7 +504,7 @@ function GalleryForm({ gallery, onSaved }: { gallery?: GalleryDto; onSaved: (g: 
     interiorTheme: gallery?.interiorTheme ?? DEFAULT_INTERIOR_THEME,
     exterior: gallery?.exterior ?? 'cottage',
     exteriorColor: gallery?.exteriorColor ?? EXTERIOR_COLORS[0],
-    isPublic: gallery?.isPublic ?? true,
+    visibility: gallery?.visibility ?? 'public',
   }));
   const { busy, run, status } = useSubmit();
   const set = <K extends keyof GalleryInput>(key: K, value: GalleryInput[K]) => setForm((f) => ({ ...f, [key]: value }));
@@ -561,10 +568,19 @@ function GalleryForm({ gallery, onSaved }: { gallery?: GalleryDto; onSaved: (g: 
           ))}
         </div>
       </fieldset>
-      <label className="check">
-        <input type="checkbox" checked={form.isPublic} onChange={(e) => set('isPublic', e.target.checked)} />
-        <span>공개하기 — 누구나 방문할 수 있고 전시 거리에 건물이 세워집니다</span>
-      </label>
+      <fieldset>
+        <legend>공개 범위</legend>
+        <div className="visibility-options" role="radiogroup" aria-label="공개 범위">
+          {VISIBILITIES.map((v) => (
+            <label key={v} className={form.visibility === v ? 'check selected' : 'check'}>
+              <input type="radio" name="visibility" checked={form.visibility === v} onChange={() => set('visibility', v)} />
+              <span>
+                <strong>{VISIBILITY_NAMES[v].name}</strong> — {VISIBILITY_NAMES[v].summary}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       {status}
       <button type="submit" className="primary wide" disabled={busy}>
         {gallery ? '저장' : '전시관 만들기'}

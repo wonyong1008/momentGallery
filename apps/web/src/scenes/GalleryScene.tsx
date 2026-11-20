@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { api } from '../api/client';
+import { useAuth } from '../api/auth';
+import { noteInterest } from '../data/interests';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { MeshReflectorMaterial } from '@react-three/drei';
@@ -106,6 +109,15 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
   const ghost = placing ? { item: placing.item, ok: !placing.issue } : furnitureDrag ? { item: furnitureDrag.item, ok: !furnitureDrag.issue } : null;
   // 둘러보기 카메라가 들어가지 않는 키 큰 가구 (꾸미는 중인 배치 기준)
   const tallColliders = useMemo(() => furnitureColliders(allFurniture).filter((c) => !c.low), [allFurniture]);
+  // 들어온 것을 알린다 (실제 방문 수, D-101): 주인의 방문과 같은 사람의 30분 안 재방문은 서버가 거른다. 예시 데이터일 때는 알리지 않는다.
+  // 관심 주제는 이 브라우저에만 기억한다 (내 전시관은 빼고).
+  useEffect(() => {
+    const me = useAuth.getState().user;
+    if (me?.id === gallery.ownerId) return;
+    noteInterest(gallery.category);
+    if (useGame.getState().gallerySource === 'server') void api.visited(gallery.id).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gallery.id]);
   // 꾸미는 사이 전시관이 바뀌면(작품을 올리고 내림, 테마 변경) draft 를 새 작품 목록과 벽 구조에 맞춘다.
   useEffect(() => {
     useGame.getState().syncDecor(gallery);
