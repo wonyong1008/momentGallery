@@ -19,6 +19,7 @@ const SEED_GALLERIES: Gallery[] = (seed as SeedGallery[]).map((g) => {
     id: seedArtworkId(g.id, i),
     title: a.title,
     description: a.description,
+    kind: 'photo' as const,
     imageUrl: seedImagePath(g.id, i, a),
     slot: i,
     sortOrder: i,

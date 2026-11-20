@@ -3,7 +3,7 @@
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { ADMIN_ACTION_TARGETS, ARTWORK_STATUSES, CATEGORY_SLUGS, COMMENT_KINDS, COMMENT_MODERATION_ACTIONS, COMMENT_STATUSES, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
+import { ADMIN_ACTION_TARGETS, ARTWORK_KINDS, ARTWORK_STATUSES, CATEGORY_SLUGS, COMMENT_KINDS, COMMENT_MODERATION_ACTIONS, COMMENT_STATUSES, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
 import { listActions, listAdminComments, listArtworks, listCommentReports, listGalleries, listReports, listUsers, moderateArtwork, moderateComment, overview, updateCommentReport, updateReport } from '../admin';
 import { badRequest } from '../lib/errors';
 import { currentUser, requireAdmin, type AppEnv } from '../session';
@@ -64,6 +64,7 @@ export function adminRoutes() {
         ...paging,
         q,
         status: z.enum(ARTWORK_STATUSES).optional(),
+        media: z.enum(ARTWORK_KINDS).optional(),
         kind: z.enum(['curator', 'member']).optional(),
         galleryId: z.string().refine(isIdLike).optional(),
         reported: z.enum(['1', 'true']).optional().transform((v) => v !== undefined),

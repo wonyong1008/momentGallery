@@ -41,7 +41,7 @@ const frame = (wallId: FramePlacement['wallId'], x: number, size: FramePlacement
 const sofaRow = () => [-5.55, -3.7, -1.85, 0, 1.85, 3.7, 5.55].map((x) => item('sofa', x, -5));
 
 function makeGallery(opts: { artworks?: number; frames?: Record<string, FramePlacement>; furniture?: FurniturePlacement[]; theme?: Gallery['interiorTheme'] } = {}): Gallery {
-  const artworks = Array.from({ length: opts.artworks ?? 0 }, (_, i) => ({ id: `a${i + 1}`, title: `작품 ${i + 1}`, description: '', imageUrl: `/img/${i + 1}.webp`, slot: i, sortOrder: i }));
+  const artworks = Array.from({ length: opts.artworks ?? 0 }, (_, i) => ({ id: `a${i + 1}`, title: `작품 ${i + 1}`, description: '', kind: 'photo' as const, imageUrl: `/img/${i + 1}.webp`, slot: i, sortOrder: i }));
   const slots = Object.fromEntries(artworks.map((a) => [a.id, a.slot]));
   return {
     id: 'g_furn',

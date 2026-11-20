@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { CLIENT_EVENT_TYPES } from '@gallery-town/shared';
-import { recordArtworkExpand, recordArtworkView, recordEnter, recordExit } from '../analytics';
+import { recordArtworkExpand, recordArtworkView, recordEnter, recordExit, recordVideoPlay } from '../analytics';
 import { db } from '../db/client';
 import { artworks } from '../db/schema';
 import { requireViewableGallery } from '../galleryData';
@@ -23,6 +23,7 @@ const eventSchema = z.discriminatedUnion(
     z.object({ type: z.literal('gallery_exit'), galleryId: id }),
     z.object({ type: z.literal('artwork_view'), galleryId: id, artworkId: id }),
     z.object({ type: z.literal('artwork_expand'), galleryId: id, artworkId: id }),
+    z.object({ type: z.literal('video_play'), galleryId: id, artworkId: id }),
   ],
   { error: `type 은 ${CLIENT_EVENT_TYPES.join(', ')} 중 하나여야 합니다.` },
 );
@@ -45,15 +46,21 @@ export function eventRoutes() {
       case 'gallery_exit':
         return c.json(await recordExit(gallery, viewer));
       case 'artwork_view':
-      case 'artwork_expand': {
+      case 'artwork_expand':
+      case 'video_play': {
         const [artwork] = await db
-          .select({ id: artworks.id, galleryId: artworks.galleryId, ownerHidden: artworks.ownerHidden, moderation: artworks.moderation })
+          .select({ id: artworks.id, galleryId: artworks.galleryId, kind: artworks.kind, ownerHidden: artworks.ownerHidden, moderation: artworks.moderation })
           .from(artworks)
           .where(eq(artworks.id, ev.artworkId))
           .limit(1);
         if (!artwork) throw notFound('작품을 찾을 수 없습니다.');
         if (artwork.galleryId !== gallery.id) throw badRequest('그 전시관의 작품이 아닙니다.');
         if (ev.type === 'artwork_view') return c.json(await recordArtworkView(artwork, gallery.ownerId, viewer));
+        if (ev.type === 'video_play') {
+          // 재생은 영상 작품에만 있다 — 사진 작품에 재생 수를 만들 수 없다
+          if (artwork.kind !== 'youtube') throw badRequest('영상 작품이 아닙니다.');
+          return c.json(await recordVideoPlay(artwork, gallery.ownerId, viewer));
+        }
         const result = await recordArtworkExpand(artwork, gallery.ownerId, viewer);
         return c.json({ ...result.expand, view: result.view });
       }

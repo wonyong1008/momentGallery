@@ -1,5 +1,6 @@
 // 운영: 작품 상태(사용자 비공개·관리자 숨김·삭제 처리), 신고, 행동 이벤트, 관리자 통계 응답 (D-105~D-111).
 // 웹(관리자 화면·관람 화면)과 API 가 같은 목록을 쓴다.
+import type { ArtworkKind } from './media';
 
 // ── 작품 상태 ───────────────────────────────────────────
 /**
@@ -64,11 +65,12 @@ export const MODERATION_REASON_MAX = 500;
 /**
  * 수집하는 행동 이벤트 (docs/ANALYTICS.md 에 정의와 집계 기준이 있다).
  * gallery_impression·gallery_search 는 서버가 직접 만든다 (브라우저가 보내면 거절).
+ * video_play 는 영상 작품의 감상 패널에서 플레이어가 실제로 재생을 시작한 것이다 (D-125) — YouTube 의 조회수와는 별개의 수다.
  */
-export const EVENT_TYPES = ['gallery_impression', 'gallery_enter', 'gallery_exit', 'artwork_view', 'artwork_expand', 'gallery_search'] as const;
+export const EVENT_TYPES = ['gallery_impression', 'gallery_enter', 'gallery_exit', 'artwork_view', 'artwork_expand', 'video_play', 'gallery_search'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 /** 브라우저가 POST /api/events 로 보낼 수 있는 것 */
-export const CLIENT_EVENT_TYPES = ['gallery_enter', 'gallery_exit', 'artwork_view', 'artwork_expand'] as const satisfies readonly EventType[];
+export const CLIENT_EVENT_TYPES = ['gallery_enter', 'gallery_exit', 'artwork_view', 'artwork_expand', 'video_play'] as const satisfies readonly EventType[];
 export type ClientEventType = (typeof CLIENT_EVENT_TYPES)[number];
 
 export const ANALYTICS_RULES = {
@@ -112,6 +114,8 @@ export interface AdminTrendPoint {
   impressions: number;
   artworkViews: number;
   artworkExpands: number;
+  /** 영상 작품의 재생 시작 수 (Gallery Town 안에서 센 것. YouTube 의 조회수가 아니다) */
+  videoPlays: number;
   searches: number;
   /** 그날 이벤트를 하나 이상 남긴 방문자 수 (회원+비회원, 날마다 바뀌는 익명 식별값으로 센다) */
   visitors: number;
@@ -123,7 +127,7 @@ export interface AdminOverviewDto {
   /** 회원 = role 'user' 인 실제 회원. 관리자 계정·운영팀 시스템 계정은 따로 센다. NPC 는 DB 에 없다 */
   members: { total: number; verified: number; today: number; admins: number; system: number };
   galleries: { total: number; member: number; curator: number; byVisibility: Record<'public' | 'unlisted' | 'private', number> };
-  artworks: { total: number; uploaded: number; curator: number; byStatus: Record<ArtworkStatus, number> };
+  artworks: { total: number; uploaded: number; curator: number; byStatus: Record<ArtworkStatus, number>; byKind: Record<ArtworkKind, number> };
   visitsToday: number;
   openReports: number;
   /** 좋아요·댓글·방명록의 수 (댓글·방명록은 지금 보이는 것만, 숨긴 것은 따로) 와 처리 전 댓글·방명록 신고 */
@@ -132,7 +136,7 @@ export interface AdminOverviewDto {
   trend7: AdminTrendPoint[];
   trend30: AdminTrendPoint[];
   topGalleries: { id: string; title: string; isCurator: boolean; visits: number }[];
-  topArtworks: { id: string; title: string; galleryId: string; galleryTitle: string; thumbUrl: string; views: number; expands: number }[];
+  topArtworks: { id: string; title: string; kind: ArtworkKind; galleryId: string; galleryTitle: string; thumbUrl: string; views: number; expands: number; plays: number }[];
 }
 
 export interface AdminPage<T> {
@@ -175,6 +179,10 @@ export interface AdminGalleryRow {
 export interface AdminArtworkRow {
   id: string;
   title: string;
+  /** 작품 유형. 영상이면 videoId 와 원본 링크(watchUrl)가 함께 온다 */
+  kind: ArtworkKind;
+  videoId: string | null;
+  watchUrl: string | null;
   thumbUrl: string;
   galleryId: string;
   galleryTitle: string;
@@ -185,6 +193,8 @@ export interface AdminArtworkRow {
   moderationReason: string | null;
   views: number;
   expands: number;
+  /** 영상 작품의 재생 시작 수 (사진은 0) */
+  plays: number;
   openReports: number;
   createdAt: string;
 }
@@ -195,6 +205,10 @@ export interface AdminReportRow {
   artworkTitle: string;
   galleryId: string | null;
   thumbUrl: string | null;
+  /** 작품이 남아 있을 때의 유형과 영상 ID·원본 링크 */
+  artworkKind: ArtworkKind | null;
+  videoId: string | null;
+  watchUrl: string | null;
   artworkStatus: ArtworkStatus | null;
   reason: ReportReason;
   detail: string;

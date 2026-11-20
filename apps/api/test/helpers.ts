@@ -4,7 +4,7 @@ import path from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll } from 'vitest';
-import type { GalleryDto, UserDto } from '@gallery-town/shared';
+import type { GalleryDto, UserDto, VideoCheckStatus } from '@gallery-town/shared';
 import { createApp } from '../src/app';
 import { db, pool } from '../src/db/client';
 import { users } from '../src/db/schema';
@@ -28,11 +28,22 @@ export function makeTestApp() {
     },
   };
   const storage = createLocalStorage(uploadDir);
-  const app = createApp({ storage, mailer });
+  // YouTube 에 실제로 묻지 않는다: 영상 ID 마다 결과를 정해 두고(없으면 ok), 몇 번 물었는지 센다
+  const videoStatus = new Map<string, VideoCheckStatus>();
+  const videoLookups: string[] = [];
+  const app = createApp({
+    storage,
+    mailer,
+    videos: async (videoId) => {
+      videoLookups.push(videoId);
+      const status = videoStatus.get(videoId) ?? 'ok';
+      return status === 'ok' ? { videoId, status, title: `영상 ${videoId}`, channel: '테스트 채널' } : { videoId, status };
+    },
+  });
   afterAll(async () => {
     await pool.end();
   });
-  return { app, storage, uploadDir, mails };
+  return { app, storage, uploadDir, mails, videoStatus, videoLookups };
 }
 
 export type TestApp = ReturnType<typeof makeTestApp>['app'];

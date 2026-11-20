@@ -55,7 +55,7 @@ src/
   discovery.ts     거리 배정·탐색·검색 (D-099~D-102)
   analytics.ts     행동 이벤트 기록·중복 거르기·일별 집계·보존 정리 (D-107, D-108, docs/ANALYTICS.md)
   admin.ts         관리자 화면의 통계·목록 조회와 작품 조치·신고 처리·감사 로그 (D-105~D-110)
-  routes/          auth · me · galleries · artworks(신고 포함) · files · discovery · users · events · admin
+  routes/          auth · me · galleries · artworks(신고 포함) · videos(YouTube 미리 확인) · files · discovery · users · events · admin
   lib/             crypto(Argon2id, 토큰) · images(sharp) · storage · mailer · rateLimit · slots · errors · requestLog
   db/              schema(Drizzle) · client(연결 풀) · migrate · seed · setRole(관리자 지정) · pruneAnalytics
 drizzle/           마이그레이션 SQL (커밋 대상)
@@ -77,7 +77,7 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
        ├─< password_reset_tokens  token_hash, expires_at, used_at
        ├─< email_verification_tokens  token_hash, email, expires_at, used_at
        └─< galleries >── categories
-              ├─< artworks        image_path, sort_order
+              ├─< artworks        kind(photo·youtube), image_path | video_id, sort_order
               ├── gallery_layouts layout_data (JSONB)
               │     └─< artwork_daily_stats  day, views, expands (작품 유효 조회·확대, D-108)
               │     └─< artwork_reports      신고 (작품이 지워지면 artwork_id = null, 제목은 남음, D-109)
@@ -98,7 +98,7 @@ admin_actions                     관리자 조치 이력 — 추가만 (트리�
 | `email_verification_tokens` | token_hash, user_id, email, expires_at, used_at | 인덱스(user_id). 회원당 최신 1개만 남김 |
 | `categories` | id, slug, name, sort_order | UNIQUE(slug) |
 | `galleries` | id(text), owner_id, title, description, category_id, theme, exterior, exterior_color, visibility, published_at | visibility ∈ public·unlisted·private (D-098). 인덱스(category_id, visibility), (owner_id), (visibility, published_at, id) |
-| `artworks` | id(text), gallery_id, title, description, image_path, sort_order, owner_hidden, moderation, moderation_reason, moderated_at | 인덱스(gallery_id, sort_order), (image_path). moderation ∈ none·hidden·removed (D-106) |
+| `artworks` | id(text), gallery_id, title, description, **kind**(photo·youtube, 0.13.0), image_path(사진만), **video_id**(영상만), sort_order, owner_hidden, moderation, moderation_reason, moderated_at | 인덱스(gallery_id, sort_order), (image_path). moderation ∈ none·hidden·removed (D-106) |
 | `gallery_layouts` | gallery_id(PK), layout_data(JSONB), updated_at | — |
 | `gallery_daily_stats` | gallery_id, day(date, 한국 시간), impressions, visits, exits, dwell_seconds | PK(gallery_id, day), 인덱스(day). 하루 한 행에 더함 |
 | `artwork_daily_stats` | artwork_id, gallery_id, day, views, expands | PK(artwork_id, day), 인덱스(day), (gallery_id, day) — 나중에 주인용 작품별 통계 |
@@ -354,6 +354,27 @@ apps/web/src/ui/Social.tsx      ArtworkStats(하트·말풍선·눈) · CommentT
 - **조회 수 읽는 순서**: 확대 이벤트(`artwork_expand`)의 답을 받은 뒤에 `social` 을 읽어, 방금 연 것까지 조회 수에 담깁니다.
 - **입력과 캐릭터 조작**: 입력창은 TEXTAREA 라 `game/controls.ts` 의 `isTyping` 이 이동·E·방향키 단축키를 넘기고, 확대 보기·패널이 열린 동안 `input.locked` 로 이동이 잠겨 있습니다.
 - **화면 키보드**: `useKeyboardInset` 이 `visualViewport` 로 키보드가 가린 높이를 CSS 변수 `--kb` 에 넣고, 확대 보기·패널·댓글 시트가 그만큼 위에서 끝납니다.
+
+### 5.11 영상 작품 — YouTube 임베드 (0.13.0, D-121~D-127)
+
+```
+packages/shared/src/media.ts      ARTWORK_KINDS · parseYouTubeVideoId(주소 → 영상 ID) · youtubeEmbedUrl/ThumbUrl/WatchUrl · VIDEO_ASPECT · 플레이어 오류 → 안내
+apps/api/src/lib/youtube.ts       createYouTubeLookup: oEmbed 로 "있는지·퍼갈 수 있는지" 확인 (앱에는 videos 함수로 주입, 테스트에서는 바꿔 끼움)
+apps/api/src/routes/galleries.ts  POST /:id/artworks — multipart 는 사진, JSON 은 영상. 둘 다 insertArtwork(한도·자리·배치)
+apps/api/src/routes/videos.ts     GET /api/videos/youtube/lookup (등록 화면의 미리 확인)
+apps/api/src/analytics.ts         recordVideoPlay → artwork_daily_stats.plays
+apps/web/src/three/useImageTexture.ts  useFrameTexture(…, videoId): 썸네일 320×180 ↔ 가까이 1280×720
+apps/web/src/scenes/GalleryScene.tsx   ArtFrame: 영상이면 16:9 고정 + 재생 표시 판 (playBadgeTexture)
+apps/web/src/ui/VideoPlayer.tsx   감상 패널의 플레이어: iframe 하나, IFrame API 로 재생 시작·오류만 듣기, 정리
+apps/web/src/ui/Lightbox.tsx      영상이면 <img> 자리에 VideoPlayer, 출처·권리 안내, video_play 보고
+apps/web/src/ui/AccountPanel.tsx  작품 올리기: 사진 / YouTube 영상 (VideoForm)
+```
+
+- **데이터**: 작품 한 행이 유형(`kind`)과 그 유형의 원본(`image_path` 또는 `video_id`)을 갖고 DB 의 check 가 어긋난 조합을 막습니다. 배치(`layout_data`)는 작품 ID 만 가리키므로 유형을 모릅니다 — 액자 크기 4종·겹침·문·창·가구 규칙이 그대로 적용됩니다.
+- **3D 에는 iframe 이 없습니다**: 벽의 영상 액자는 사진 액자와 같은 메시에 썸네일 텍스처, 그리고 재생 표시 판 하나(+드로우콜 1)입니다. 전시관에 들어와 돌아다니는 동안 브라우저는 `i.ytimg.com` 의 썸네일만 받고 `youtube.com` 의 스크립트·플레이어는 받지 않습니다.
+- **플레이어의 수명**: 패널을 열 때 iframe 을 만들고(자동 재생 없음), 처음 한 번 IFrame API 스크립트를 받습니다. 닫기·다른 작품으로 넘기기·장면 이동(`App.tsx` 가 경로가 바뀌면 확대 보기를 닫음)에서 `stopVideo` → `destroy` → iframe 제거. 모듈에 "지금 떠 있는 플레이어의 정리 함수" 하나를 두어 둘이 동시에 있을 수 없습니다.
+- **권한과 숨김**: 영상 ID 는 `loadGalleries(where, viewer)` 가 만드는 응답에만 실립니다. 숨긴 영상은 주인이 아닌 사람의 응답에 없으므로 장면·패널·소셜·이벤트가 한꺼번에 막힙니다 (썸네일은 우리 서버를 지나지 않아 파일 라우트로는 막을 수 없습니다).
+- **배포할 때**: 플레이어는 어느 사이트에서 임베드했는지(Referer)를 요구합니다. HTML 을 주는 서버가 `Referrer-Policy: no-referrer` 를 보내면 오류 153 이 납니다 — `strict-origin-when-cross-origin`(브라우저 기본값)으로 둡니다. CSP 를 넣게 되면 `frame-src https://www.youtube-nocookie.com`, `script-src https://www.youtube.com`, `img-src https://i.ytimg.com` 을 허용해야 합니다.
 
 ## 6. 앞으로
 

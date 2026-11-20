@@ -1932,3 +1932,153 @@ strong > .curator-badge {
     animation: none;
   }
 }
+
+/* ── 영상 작품 (D-121~D-127) ───────────────── */
+/* 감상 패널의 플레이어. YouTube 임베드 플레이어는 200×200 보다 작으면 안 된다 — 좁은 화면에서도 높이 200px 을 지킨다.
+   이 위에는 아무것도 올리지 않는다 (조작 버튼·로고를 가리지 않는다) */
+.video-player {
+  background: #000;
+}
+.video-stage {
+  width: 100%;
+  min-width: 200px;
+  aspect-ratio: 16 / 9;
+  min-height: 200px;
+  max-height: 68vh;
+  background: #000;
+}
+.video-stage iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.lightbox-body.reporting .video-stage {
+  max-height: max(34vh, 200px);
+}
+.video-problem {
+  margin: 0 !important;
+  padding: 10px 16px;
+  background: rgba(255, 211, 138, 0.12);
+  border-top: 1px solid rgba(255, 211, 138, 0.4);
+  color: var(--ink) !important;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.video-problem a,
+.video-source a {
+  color: var(--warm);
+  white-space: nowrap;
+}
+.video-source {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.video-source span {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12px;
+}
+.video-metrics-note {
+  font-size: 12px;
+  margin: 0 0 6px !important;
+}
+/* 영상 패널은 폭을 내용이 아니라 화면에서 정한다: 플레이어(iframe)에는 제 크기가 없어 내용에 맞추면 폭이 0 이 되거나,
+   최소 높이 200px 에서 거꾸로 계산된 폭(356px)으로 좁은 화면을 넘친다 */
+.lightbox-frame.video {
+  width: min(980px, 100%);
+  min-width: 0;
+}
+.lightbox-frame.video .video-stage {
+  /* 폭은 언제나 상자의 폭. 높이만 16:9 와 최소 200px 중 큰 쪽을 따른다 */
+  max-width: 100%;
+}
+.lightbox-frame.video.with-comments {
+  width: min(1352px, 100%);
+}
+@media (max-width: 900px) {
+  /* 좁은 화면에서 댓글을 열면: 플레이어를 위에 두고 댓글을 그 아래 칸에 놓는다.
+     (사진처럼 아래에서 올라오는 시트로 덮으면 플레이어를 가리게 된다 — 플레이어 위에는 아무것도 올리지 않는다) */
+  .lightbox-frame.video.with-comments {
+    flex-direction: column;
+    height: 100%;
+    gap: 8px;
+  }
+  .lightbox-frame.video.with-comments .lightbox-body {
+    flex: none;
+  }
+  .lightbox-frame.video.with-comments .lightbox-body figcaption {
+    display: none;
+  }
+  .lightbox-frame.video.with-comments .comments-pane {
+    position: relative;
+    inset: auto;
+    flex: 1 1 0;
+    width: auto;
+    height: auto;
+    max-height: none;
+    border-radius: 22px;
+    border-bottom: 1px solid var(--line);
+    box-shadow: none;
+    animation: none;
+  }
+}
+
+/* 작품 올리기: 사진 / YouTube 영상 고르기 */
+.kind-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 10px 0 2px;
+}
+.kind-tabs button.selected {
+  border-color: var(--warm);
+  background: rgba(255, 211, 138, 0.14);
+}
+.video-preview {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.video-preview img {
+  flex: none;
+  width: 128px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #0c0e12;
+}
+.video-preview > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.video-preview strong {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.video-preview small {
+  color: var(--muted);
+}
+.video-preview p {
+  margin: 0;
+}
+.artwork-kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.artwork-kind a {
+  color: var(--warm);
+}
+.kind-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}

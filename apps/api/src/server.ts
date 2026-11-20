@@ -6,6 +6,7 @@ import { pool } from './db/client';
 import { env } from './env';
 import { createConsoleMailer, createSmtpMailer, withFallback, type Mailer } from './lib/mailer';
 import { createLocalStorage } from './lib/storage';
+import { createYouTubeLookup } from './lib/youtube';
 
 if (env.isProduction && !env.SMTP_HOST) {
   throw new Error('NODE_ENV=production 에서는 SMTP_HOST 가 필요합니다 (콘솔 메일러는 개발 전용).');
@@ -18,7 +19,7 @@ function createMailer(): Mailer {
   return env.isProduction ? smtp : withFallback(smtp, createConsoleMailer());
 }
 
-const app = createApp({ storage: createLocalStorage(env.uploadDir), mailer: createMailer() });
+const app = createApp({ storage: createLocalStorage(env.uploadDir), mailer: createMailer(), videos: createYouTubeLookup() });
 
 const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {
   console.log(`Gallery Town API — http://${info.address}:${info.port}  (${env.NODE_ENV}, 메일: ${env.SMTP_HOST ? `SMTP ${env.SMTP_HOST}:${env.SMTP_PORT}` : '콘솔 출력'})`);

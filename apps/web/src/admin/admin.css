@@ -574,3 +574,26 @@ a.stat:hover {
   max-height: 180px;
   overflow: auto;
 }
+
+/* 작품 유형 (사진·YouTube 영상)과 영상 ID·원본 링크 (D-127) */
+.media-info {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.media-info a {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.media-info code {
+  font-size: 12px;
+}
+.badge.media-youtube {
+  background: #fdecec;
+  color: #a3262b;
+}
+.badge.media-photo {
+  background: #eef1f5;
+  color: #4a5463;
+}

@@ -130,7 +130,7 @@ async function bumpGallery(tx: Tx, galleryId: string, day: string, add: { impres
     .onConflictDoUpdate({ target: [galleryDailyStats.galleryId, galleryDailyStats.day], set });
 }
 
-async function bumpArtwork(tx: Tx, artworkId: string, galleryId: string, day: string, field: 'views' | 'expands') {
+async function bumpArtwork(tx: Tx, artworkId: string, galleryId: string, day: string, field: 'views' | 'expands' | 'plays') {
   await tx
     .insert(artworkDailyStats)
     .values({ artworkId, galleryId, day, [field]: 1 })
@@ -190,12 +190,12 @@ async function artworkEvent(
   tx: Tx,
   v: { visitor: string; visitors: string[]; day: string; at: Date; member: boolean },
   artwork: ArtworkTarget,
-  type: 'artwork_view' | 'artwork_expand',
+  type: 'artwork_view' | 'artwork_expand' | 'video_play',
   props: Record<string, unknown>,
 ): Promise<RecordResult> {
   if (await latest(tx, { visitors: v.visitors, type, galleryId: artwork.galleryId, artworkId: artwork.id, since: since(v.at, ANALYTICS_RULES.artworkDedupeMinutes) })) return skip('duplicate');
   await insertEvent(tx, v, { type, galleryId: artwork.galleryId, artworkId: artwork.id, props });
-  await bumpArtwork(tx, artwork.id, artwork.galleryId, v.day, type === 'artwork_view' ? 'views' : 'expands');
+  await bumpArtwork(tx, artwork.id, artwork.galleryId, v.day, type === 'artwork_view' ? 'views' : type === 'artwork_expand' ? 'expands' : 'plays');
   return COUNTED;
 }
 
@@ -231,6 +231,18 @@ export async function recordArtworkExpand(artwork: ArtworkTarget, ownerId: strin
     const view = await artworkEvent(tx, v, artwork, 'artwork_view', { via: 'expand' });
     return { expand, view };
   });
+}
+
+/**
+ * 영상 재생 시작 (video_play, D-125): 영상 작품의 감상 패널에서 YouTube 플레이어가 실제로 재생 상태가 된 것 (사용자가 플레이어를 눌렀다).
+ * 같은 방문자·같은 작품은 30분에 한 번. 패널을 연 것(artwork_expand)·작품을 본 것(artwork_view)과 따로 센다 —
+ * 재생은 패널을 연 뒤에만 일어나므로 조회는 이미 세어져 있어 여기서 다시 올리지 않는다.
+ * Gallery Town 안에서의 재생 시작 수일 뿐 YouTube 의 조회수와는 관계가 없다. 사진 작품에는 없다 (라우트가 400 으로 거른다).
+ */
+export async function recordVideoPlay(artwork: ArtworkTarget, ownerId: string, viewer: Viewer, at = new Date()): Promise<RecordResult> {
+  if (viewer.staff) return skip('staff');
+  if (ownerId === viewer.userId) return skip('owner');
+  return withVisitor(viewer, at, ANALYTICS_RULES.sessionMinutes, async (tx, v) => (await artworkGate(tx, v, artwork)) ?? artworkEvent(tx, v, artwork, 'video_play', {}));
 }
 
 /** 거리 노출 (gallery_impression): 거리에 들어가 본 배정의 건물들. 같은 방문자에게 같은 전시관은 6시간에 한 번. 자기 전시관은 빼고 센다 */

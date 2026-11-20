@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db } from '../db/client';
 import { artworkStatusOf, REPORT_DETAIL_MAX, REPORT_REASONS } from '@gallery-town/shared';
 import { artworkReports, artworks, galleries, galleryLayouts } from '../db/schema';
-import { artworkOrder, canView, requireOwnedArtwork, toArtworkDtos } from '../galleryData';
+import { artworkOrder, canView, requireOwnedArtwork, storageKeysOf, toArtworkDtos } from '../galleryData';
 import { badRequest, conflict, isUniqueViolation, notFound } from '../lib/errors';
 import { rateLimit } from '../lib/rateLimit';
 import { resolveSlots } from '../lib/slots';
@@ -121,8 +121,9 @@ export function artworkRoutes(deps: { storage: Storage }) {
       }
       await touchGallery(tx, gallery.id);
     });
-    if (!artwork.imagePath.startsWith('/')) {
-      await deps.storage.delete(artwork.imagePath).catch((err: unknown) => console.error('[storage] 삭제 실패:', artwork.imagePath, err));
+    // 올린 사진만 파일이 있다 (영상 작품은 영상 ID 뿐이고, 큐레이터 사진은 웹의 정적 파일이다)
+    for (const key of storageKeysOf([artwork])) {
+      await deps.storage.delete(key).catch((err: unknown) => console.error('[storage] 삭제 실패:', key, err));
     }
     return c.body(null, 204);
   });

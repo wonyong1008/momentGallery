@@ -11,12 +11,14 @@ import { ApiError, errorBody, forbidden } from './lib/errors';
 import type { Mailer } from './lib/mailer';
 import { requestLog } from './lib/requestLog';
 import type { Storage } from './lib/storage';
+import type { VideoLookup } from './lib/youtube';
 import { adminRoutes } from './routes/admin';
 import { artworkRoutes } from './routes/artworks';
 import { eventRoutes } from './routes/events';
 import { authRoutes } from './routes/auth';
 import { discoveryRoutes } from './routes/discovery';
 import { userRoutes } from './routes/users';
+import { videoRoutes } from './routes/videos';
 import { fileRoutes } from './routes/files';
 import { galleryRoutes } from './routes/galleries';
 import { meRoutes } from './routes/me';
@@ -26,6 +28,8 @@ import { loadSession, type AppEnv } from './session';
 export interface AppDeps {
   storage: Storage;
   mailer: Mailer;
+  /** YouTube 영상이 있고 퍼갈 수 있는지 확인하는 함수 (바깥 서비스 호출. 테스트에서는 바꿔 끼운다) */
+  videos: VideoLookup;
 }
 
 const JSON_BODY_MAX_BYTES = 64 * 1024;
@@ -78,6 +82,7 @@ export function createApp(deps: AppDeps) {
   app.route('/api/users', userRoutes());
   app.route('/api', discoveryRoutes());
   app.route('/api/artworks', artworkRoutes(deps));
+  app.route('/api/videos', videoRoutes(deps));
   app.route('/api', socialRoutes());
   app.route('/api/files', fileRoutes(deps));
   app.route('/api/events', eventRoutes());

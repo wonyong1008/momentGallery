@@ -73,9 +73,19 @@ export async function artworkSocial(target: ArtworkTarget, user: UserRow | null)
     select (select count(*) from artwork_likes l where l.artwork_id = ${id})::int as likes,
            (select count(*) from comments c where c.artwork_id = ${id} and c.deleted_at is null and c.moderation = 'none')::int as comments,
            (select coalesce(sum(s.views), 0) from artwork_daily_stats s where s.artwork_id = ${id})::int as views,
+           (select coalesce(sum(s.plays), 0) from artwork_daily_stats s where s.artwork_id = ${id})::int as plays,
            ${user ? sql`exists (select 1 from artwork_likes l where l.artwork_id = ${id} and l.user_id = ${user.id})` : sql`false`} as liked`);
-  const r = result.rows[0] as { likes: number; comments: number; views: number; liked: boolean };
-  return { artworkId: id, likeCount: r.likes, liked: Boolean(r.liked), commentCount: showComments ? r.comments : 0, viewCount: r.views, commentsEnabled: target.gallery.commentsEnabled };
+  const r = result.rows[0] as { likes: number; comments: number; views: number; plays: number; liked: boolean };
+  return {
+    artworkId: id,
+    likeCount: r.likes,
+    liked: Boolean(r.liked),
+    commentCount: showComments ? r.comments : 0,
+    viewCount: r.views,
+    // 재생 시작 수는 영상 작품에만 (Gallery Town 안에서 센 수, D-125)
+    ...(target.artwork.kind === 'youtube' ? { playCount: r.plays } : {}),
+    commentsEnabled: target.gallery.commentsEnabled,
+  };
 }
 
 /** 좋아요를 누르거나(true) 취소한다(false). 여러 번 보내도 결과가 같다 — 한 사람·한 작품에 하나는 기본 키가 지킨다 */

@@ -1,6 +1,6 @@
 import type { ApiErrorBody } from '@gallery-town/shared';
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 429 | 500;
 
 /** 클라이언트에 그대로 내려가는 오류. message 는 사용자에게 보여 줄 한국어 문장이다. */
 export class ApiError extends Error {

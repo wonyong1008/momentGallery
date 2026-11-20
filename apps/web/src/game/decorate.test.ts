@@ -23,7 +23,7 @@ import {
 } from './decorate';
 
 function makeGallery(slots: number[], layout: Partial<Gallery['layout']> = {}, interiorTheme: Gallery['interiorTheme'] = 'wood'): Gallery {
-  const artworks = slots.map((slot, i) => ({ id: `a${i + 1}`, title: `작품 ${i + 1}`, description: '', imageUrl: `/img/${i + 1}.webp`, slot, sortOrder: i }));
+  const artworks = slots.map((slot, i) => ({ id: `a${i + 1}`, title: `작품 ${i + 1}`, description: '', kind: 'photo' as const, imageUrl: `/img/${i + 1}.webp`, slot, sortOrder: i }));
   return {
     id: 'g_test',
     ownerId: 'u1',

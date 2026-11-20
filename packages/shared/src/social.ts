@@ -97,6 +97,11 @@ export interface ArtworkSocialDto {
   commentCount: number;
   /** 유효 조회 수 (docs/ANALYTICS.md 의 artwork_view). 좋아요와 별개의 수다 */
   viewCount: number;
+  /**
+   * 영상 작품의 재생 시작 수 (docs/ANALYTICS.md 의 video_play). 영상 작품에만 있다.
+   * Gallery Town 안에서 센 수이고 YouTube 의 조회수·좋아요와는 관계가 없다
+   */
+  playCount?: number;
   commentsEnabled: boolean;
 }
 

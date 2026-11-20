@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
-import { fitImage, FRAME_SIZE_SPECS, frameRect, normalizeDecor, normalizeFurniture, ROOM_SIZE, wallFeaturesOf, wallSpot, type FramePlacement, type FrameSize, type WallId } from '@gallery-town/shared';
+import { fitImage, FRAME_SIZE_SPECS, frameRect, normalizeDecor, normalizeFurniture, ROOM_SIZE, VIDEO_ASPECT, wallFeaturesOf, wallSpot, type FramePlacement, type FrameSize, type WallId } from '@gallery-town/shared';
 import type { Artwork, Gallery } from '../data/types';
 import { aspectOf, rememberAspect } from '../game/artworkAspects';
 import { applyDraft, galleryFrames, spotsFor, type DecorView, type FrameTarget } from '../game/decorate';
@@ -25,7 +25,7 @@ import { FurnitureLayer } from '../three/FurnitureLayer';
 import { galleryVisitorCount } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
-import { glowTexture, patternTexture, windowViewTexture } from '../three/proceduralTextures';
+import { glowTexture, patternTexture, playBadgeTexture, windowViewTexture } from '../three/proceduralTextures';
 import { TextPlane } from '../three/TextPlane';
 import { useFrameTexture, type ImageTexture } from '../three/useImageTexture';
 import { useSurface } from '../three/useSurface';
@@ -163,7 +163,9 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
         const placement = saved[a.id];
         if (!placement) return [];
         const v = viewPoint(frameSpot(placement), placement.size);
-        return [{ id: `art:${a.id}`, label: `「${a.title || '작품'}」 크게 보기`, x: v.x, z: v.z, radius: VIEW_RADIUS[placement.size], action: () => openLightbox(gallery, a) }];
+        // 영상 작품은 감상 패널(공식 플레이어)을 연다. 재생은 그 안에서 사용자가 시작한다 — 가까이 갔다고 재생하지 않는다
+        const label = a.kind === 'youtube' ? `「${a.title || '영상'}」 영상 보기` : `「${a.title || '작품'}」 크게 보기`;
+        return [{ id: `art:${a.id}`, label, x: v.x, z: v.z, radius: VIEW_RADIUS[placement.size], action: () => openLightbox(gallery, a) }];
       }),
     ];
   }, [gallery, openLightbox]);
@@ -845,16 +847,22 @@ const TEXTURE_SIZE: Record<FrameSize, number> = { small: 512, medium: 1024, larg
 function ArtFrame({ artwork, placement, theme, view, state, onOpen }: ArtFrameProps) {
   const slot = frameSpot(placement);
   // 멀리서는 작은 파일, 가까이 오면 큰 파일. 작은 액자는 낮은 해상도로 충분하고, 메인 작품은 가까이서 가장 선명한 파일을 쓴다.
-  const image = useFrameTexture(artwork.imageUrl, { x: slot.x, y: placement.position.y, z: slot.z }, TEXTURE_SIZE[placement.size], placement.size === 'hero');
+  // 영상 작품: 벽에는 YouTube 썸네일과 재생 표시만 그린다. 플레이어(iframe)는 감상 패널을 열 때 하나만 만든다 (D-122)
+  const video = artwork.kind === 'youtube' ? artwork.video : undefined;
+  const image = useFrameTexture(artwork.imageUrl, { x: slot.x, y: placement.position.y, z: slot.z }, TEXTURE_SIZE[placement.size], placement.size === 'hero', video?.videoId);
   const [hover, setHover] = useState(false);
-  // 사진 비율을 기억해 둔다: 꾸미기 모드가 벽에서 차지하는 자리를 사진 모양에 맞춰 잡는다.
+  // 사진 비율을 기억해 둔다: 꾸미기 모드가 벽에서 차지하는 자리를 사진 모양에 맞춰 잡는다. 영상은 썸네일을 받기 전에도 16:9 다
+  const aspect = video ? VIDEO_ASPECT : image?.aspect;
   useEffect(() => {
-    if (image) rememberAspect(artwork.id, image.aspect);
-  }, [artwork.id, image]);
+    if (aspect) rememberAspect(artwork.id, aspect);
+  }, [artwork.id, aspect]);
   const spec = FRAME_SIZE_SPECS[placement.size];
   const look = FRAME_LOOK[placement.size];
   // 이미지 비율을 유지하면서 그 크기의 그림 상자 안에 맞춘다 (늘이거나 자르지 않는다).
-  const { w, h } = fitImage(placement, image?.aspect);
+  // 16:9 영상도 같다: 상자보다 납작하면 폭에 맞추고 남는 위아래는 벽으로 둔다 (액자가 그림을 따라 줄어든다).
+  const { w, h } = fitImage(placement, aspect);
+  // 재생 표시의 지름: 그림의 짧은 변의 1/3 (작은 액자에서도 알아볼 수 있게 0.22m 이상)
+  const badge = Math.max(0.22, Math.min(w, h) * 0.34);
   // 작품마다 고른 액자 스타일이 있으면 그것을, 없으면 전시관의 액자(테마 또는 꾸미기에서 고른 것)를 쓴다.
   const frame = placement.frameStyle ? FRAME_STYLE_SETTINGS[placement.frameStyle].frame : theme.frame;
   // 테두리 두께와 깊이는 액자 크기를 따라간다 (작은 액자는 가늘고 얕게, 큰 액자는 굵고 깊게).
@@ -919,8 +927,15 @@ function ArtFrame({ artwork, placement, theme, view, state, onOpen }: ArtFramePr
         <mesh position-z={front + 0.016}>
           <planeGeometry args={[w, h]} />
           {/* key 로 재질을 새로 만든다: 이미 만들어진 재질에 map 만 끼워 넣으면 셰이더가 다시 컴파일되지 않는다. */}
-          <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
+          <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : video ? '#20232b' : '#cfcac0'} toneMapped={false} />
         </mesh>
+        {/* 영상 작품의 재생 표시. 그림 바로 앞의 판 하나 (텍스처는 모든 영상 액자가 함께 쓴다) */}
+        {video && (
+          <mesh position-z={front + 0.022}>
+            <planeGeometry args={[badge, badge]} />
+            <meshBasicMaterial map={playBadgeTexture()} transparent depthWrite={false} toneMapped={false} />
+          </mesh>
+        )}
         {/* 작품 명패: 액자 크기에 맞춘 판. 긴 제목은 두 줄로 나누고, 그래도 넘치면 글자를 줄인다 */}
         <TextPlane
           position={[0, -h / 2 - b - spec.plaque.gap - spec.plaque.h / 2, 0.085]}
@@ -928,7 +943,7 @@ function ArtFrame({ artwork, placement, theme, view, state, onOpen }: ArtFramePr
           text={{ lines: [artwork.title || '제목 없음'], color: theme.plaque.text, bg: theme.plaque.bg, radius: 10, fontSize: look.plaqueFont, bold: false, padX: look.plaquePad, wrap: 2, pxPerUnit: look.plaquePx }}
         />
       </group>
-      {view === 'top' && <FloorCard placement={placement} image={image} title={artwork.title || '제목 없음'} state={state} onPick={onOpen} onDown={handleDown} />}
+      {view === 'top' && <FloorCard placement={placement} image={image} video={Boolean(video)} title={artwork.title || '제목 없음'} state={state} onPick={onOpen} onDown={handleDown} />}
     </>
   );
 }
@@ -956,6 +971,7 @@ function cardOut(placement: FramePlacement): number {
 function FloorCard({
   placement,
   image,
+  video,
   title,
   state,
   onPick,
@@ -963,6 +979,8 @@ function FloorCard({
 }: {
   placement: FramePlacement;
   image: ImageTexture | null;
+  /** 영상 작품이면 카드에도 재생 표시를 얹는다 (사진과 구분되게) */
+  video: boolean;
   title: string;
   state: FrameState;
   onPick: () => void;
@@ -974,7 +992,7 @@ function FloorCard({
   const picW = card.w - 0.2 * k;
   const labelH = 0.36 * k;
   const picH = card.h - labelH - 0.3 * k;
-  const aspect = image?.aspect ?? picW / picH;
+  const aspect = video ? VIDEO_ASPECT : (image?.aspect ?? picW / picH);
   const w = Math.min(picW, picH * aspect);
   const h = w / aspect;
   const picY = (card.h - picH) / 2 - 0.1 * k;
@@ -995,6 +1013,12 @@ function FloorCard({
         <planeGeometry args={[w, h]} />
         <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
       </mesh>
+      {video && (
+        <mesh position={[0, picY, 0.02]}>
+          <planeGeometry args={[Math.min(w, h) * 0.4, Math.min(w, h) * 0.4]} />
+          <meshBasicMaterial map={playBadgeTexture()} transparent depthWrite={false} toneMapped={false} />
+        </mesh>
+      )}
       <TextPlane position={[0, labelY, 0.01]} size={[picW, labelH]} text={{ lines: [title], color: '#1f2630', bg: 'rgba(255,255,255,0.92)', radius: 12, fontSize: 30, pxPerUnit: 128 / k }} />
     </group>
   );

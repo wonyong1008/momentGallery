@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { artworkImageUrl, hasImageVariants } from '@gallery-town/shared';
+import { artworkImageUrl, hasImageVariants, VIDEO_THUMB_MIN_WIDTH, youtubeThumbUrl } from '@gallery-town/shared';
 import { playerPosition } from '../game/playerState';
 
 const loader = new THREE.TextureLoader();
@@ -20,6 +20,9 @@ function downscale(image: HTMLImageElement, maxSize: number): HTMLImageElement |
   return canvas;
 }
 
+/** 받아 보니 기대한 그림이 아니었던 주소 (큰 썸네일이 없는 영상). 가까이 올 때마다 다시 받지 않게 기억해 둔다 */
+const unusable = new Set<string>();
+
 export interface ImageTexture {
   texture: THREE.Texture;
   aspect: number;
@@ -29,11 +32,11 @@ export interface ImageTexture {
  * 이미지 URL 을 텍스처로 불러온다. 컴포넌트가 사라지면 텍스처를 dispose 해서
  * 전시관을 드나들 때 GPU 메모리가 쌓이지 않게 한다. 로딩 중·실패 시에는 null.
  */
-export function useImageTexture(url: string | null, maxSize = MAX_TEXTURE_SIZE): ImageTexture | null {
+export function useImageTexture(url: string | null, maxSize = MAX_TEXTURE_SIZE, minWidth = 0): ImageTexture | null {
   const [state, setState] = useState<ImageTexture | null>(null);
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || unusable.has(url)) return;
     let cancelled = false;
     let loaded: THREE.Texture | null = null;
     loader.load(
@@ -44,6 +47,12 @@ export function useImageTexture(url: string | null, maxSize = MAX_TEXTURE_SIZE):
           return;
         }
         const img = tex.image as HTMLImageElement;
+        // 기대한 그림이 아니면 버린다 (YouTube 는 큰 썸네일이 없는 영상에 120px 짜리 빈 그림을 준다)
+        if (minWidth > 0 && (img.naturalWidth || img.width) < minWidth) {
+          unusable.add(url);
+          tex.dispose();
+          return;
+        }
         // 같은 사진의 크기별 파일은 반올림 때문에 비율이 조금씩 다르다. 액자 크기가 흔들리지 않게 소수 둘째 자리까지만 쓴다
         const aspect = Math.round(((img.naturalWidth || img.width || 4) / (img.naturalHeight || img.height || 3)) * 100) / 100;
         (tex as THREE.Texture<TexImageSource>).image = downscale(img, maxSize);
@@ -55,6 +64,7 @@ export function useImageTexture(url: string | null, maxSize = MAX_TEXTURE_SIZE):
       },
       undefined,
       () => {
+        if (minWidth > 0) unusable.add(url);
         if (!cancelled) setState(null);
       },
     );
@@ -63,7 +73,7 @@ export function useImageTexture(url: string | null, maxSize = MAX_TEXTURE_SIZE):
       loaded?.dispose();
       setState(null);
     };
-  }, [url, maxSize]);
+  }, [url, maxSize, minWidth]);
 
   return state;
 }
@@ -82,9 +92,11 @@ const DETAIL_FAR = 10.5;
  * @param at 액자의 위치
  * @param detail 가까이서 쓸 텍스처의 긴 변 최대 크기 (작은 액자는 작게)
  * @param sharp 가까이서 가장 큰 파일(크게 보기용)을 쓸지 — 벽 하나를 채우는 메인 작품
+ * @param videoId YouTube 영상 작품이면 그 영상 ID. 영상 액자는 YouTube 의 썸네일만 그린다 — 멀리서는 320×180,
+ *   가까이서는 1280×720 (없는 영상은 작은 것을 그대로 둔다). 플레이어(iframe)는 3D 장면에 만들지 않는다 (D-122)
  */
-export function useFrameTexture(imageUrl: string, at: { x: number; y: number; z: number }, detail: number, sharp = false): ImageTexture | null {
-  const lod = hasImageVariants(imageUrl);
+export function useFrameTexture(imageUrl: string, at: { x: number; y: number; z: number }, detail: number, sharp = false, videoId?: string): ImageTexture | null {
+  const lod = videoId !== undefined || hasImageVariants(imageUrl);
   const camera = useThree((s) => s.camera);
   const [near, setNear] = useState(false);
   const { x, y, z } = at;
@@ -98,7 +110,8 @@ export function useFrameTexture(imageUrl: string, at: { x: number; y: number; z:
     const timer = window.setInterval(check, 400);
     return () => window.clearInterval(timer);
   }, [lod, camera, x, y, z]);
-  const base = useImageTexture(lod ? artworkImageUrl(imageUrl, 'thumb') : imageUrl, lod ? 512 : detail);
-  const close = useImageTexture(lod && near ? artworkImageUrl(imageUrl, sharp ? 'full' : 'texture') : null, detail);
+  const base = useImageTexture(videoId ? youtubeThumbUrl(videoId, 'thumb') : lod ? artworkImageUrl(imageUrl, 'thumb') : imageUrl, lod ? 512 : detail);
+  const closeUrl = !lod || !near ? null : videoId ? youtubeThumbUrl(videoId, 'full') : artworkImageUrl(imageUrl, sharp ? 'full' : 'texture');
+  const close = useImageTexture(closeUrl, detail, videoId ? VIDEO_THUMB_MIN_WIDTH : 0);
   return close ?? base;
 }

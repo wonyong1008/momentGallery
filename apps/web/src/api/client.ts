@@ -1,6 +1,6 @@
 // 백엔드(apps/api) 호출. 개발 서버가 /api 를 API 서버로 넘겨주므로 브라우저에는 같은 출처로 보이고,
 // 로그인 세션은 HttpOnly 쿠키로 오간다 (자바스크립트에서 토큰을 다루지 않는다).
-import type { AdminActionRow, AdminArtworkRow, AdminCommentReportRow, AdminCommentRow, ArtworkSocialDto, CommentDto, CommentKind, CommentModerationAction, CommentPageDto, CommentReportReason, LikeResultDto, AdminGalleryRow, AdminOverviewDto, AdminPage, AdminReportRow, AdminUserRow, ArtworkDto, ClientEventType, ModerationAction, ReportReason, ReportStatus, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
+import type { AdminActionRow, AdminArtworkRow, AdminCommentReportRow, AdminCommentRow, ArtworkSocialDto, CommentDto, CommentKind, CommentModerationAction, CommentPageDto, CommentReportReason, LikeResultDto, AdminGalleryRow, AdminOverviewDto, AdminPage, AdminReportRow, AdminUserRow, ArtworkDto, ClientEventType, ModerationAction, ReportReason, ReportStatus, VideoCheckStatus, VideoLookupDto, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
 import { useGame } from '../store';
 
 export class ApiError extends Error {
@@ -119,6 +119,14 @@ export const api = {
     form.append('description', input.description);
     return request<ArtworkDto>('POST', `/galleries/${encodeURIComponent(galleryId)}/artworks`, form);
   },
+  /**
+   * YouTube 영상 작품 등록 (D-121). 주소를 그대로 보내면 서버가 영상 ID 만 꺼내 저장한다.
+   * videoCheck 가 'unknown' 이면 서버가 YouTube 에서 영상을 확인하지 못한 채로 받은 것이다
+   */
+  addVideoArtwork: (galleryId: string, input: { url: string; title: string; description: string }) =>
+    request<ArtworkDto & { videoCheck?: VideoCheckStatus }>('POST', `/galleries/${encodeURIComponent(galleryId)}/artworks`, { kind: 'youtube', ...input }),
+  /** 등록하기 전에 영상이 있는지·다른 사이트에서 재생할 수 있는지 확인한다 (제목·채널도 함께) */
+  lookupVideo: (url: string) => request<VideoLookupDto>('GET', `/videos/youtube/lookup?url=${encodeURIComponent(url)}`),
   /** 행동 이벤트 (D-107). 서버가 중복·주인·운영 계정을 거른다. 결과를 기다리지 않아도 된다 */
   event: (input: { type: ClientEventType; galleryId: string; artworkId?: string }) => request<{ counted: boolean }>('POST', '/events', input),
   reportArtwork: (id: string, input: { reason: ReportReason; detail: string }) => request<{ id: string }>('POST', `/artworks/${encodeURIComponent(id)}/reports`, input),

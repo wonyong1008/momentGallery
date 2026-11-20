@@ -1,6 +1,6 @@
 import { zValidator } from '@hono/zod-validator';
 import { count, eq, sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import {
@@ -22,11 +22,15 @@ import {
   normalizeFrame,
   normalizeFurniture,
   normalizeFurnitureItem,
+  parseYouTubeVideoId,
   ROOM_SIZE,
   validateFurniture,
+  VIDEO_ASPECT,
+  VIDEO_CHECK_MESSAGES,
   WALL_COLORS,
   WALL_IDS,
   wallFeaturesOf,
+  YOUTUBE_URL_MAX,
   type FramePlacement,
   type FurniturePlacement,
   type GalleryLayoutData,
@@ -40,11 +44,12 @@ import { relatedGalleries } from '../discovery';
 import { randomHex, randomUrlSafe } from '../lib/crypto';
 import { rateLimit } from '../lib/rateLimit';
 import { viewerIdOf, viewerOf } from './discovery';
-import { badRequest, conflict, errorBody, notFound, payloadTooLarge } from '../lib/errors';
+import { ApiError, badRequest, conflict, errorBody, notFound, payloadTooLarge } from '../lib/errors';
 import { completeFrames, currentFrames, noWallSpace, rewriteLayout } from '../lib/frames';
 import { processUploadedImage } from '../lib/images';
 import { lowestFreeSlot, resolveSlots } from '../lib/slots';
 import type { Storage } from '../lib/storage';
+import type { VideoLookup } from '../lib/youtube';
 import { currentUser, requireVerified, type AppEnv } from '../session';
 import { artworkFields, galleryFields, onInvalid } from '../validation';
 
@@ -107,6 +112,18 @@ const layoutSchema = z
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { error: '바꿀 항목을 하나 이상 보내 주세요.' });
 
+/** 영상 작품 등록: 주소(또는 영상 ID)와 제목. 주소가 YouTube 영상 하나를 가리키는지는 parseYouTubeVideoId 가 본다 */
+const videoArtworkSchema = z.object({
+  kind: z.literal('youtube', { error: 'kind 는 youtube 여야 합니다.' }),
+  url: z.string({ error: 'YouTube 주소를 입력해 주세요.' }).max(YOUTUBE_URL_MAX, { error: '주소가 너무 깁니다.' }),
+  title: artworkFields.title,
+  description: artworkFields.description.default(''),
+  slot: artworkFields.slot.optional(),
+});
+export const INVALID_VIDEO_URL_MESSAGE = 'YouTube 영상 주소가 아닙니다. youtube.com/watch?v=…, youtu.be/…, youtube.com/shorts/… 같은 영상 주소를 넣어 주세요.';
+/** 한 회원이 1분에 YouTube 에 물어볼 수 있는 수 (미리 보기 + 등록) */
+export const VIDEO_LOOKUPS_PER_MINUTE = 20;
+
 const uploadTooLarge = () => payloadTooLarge(`이미지는 ${Math.floor(LIMITS.uploadMaxBytes / 1024 / 1024)}MB 이하만 올릴 수 있습니다.`);
 const artworkLimit = () => conflict('ARTWORK_LIMIT', `작품은 전시관마다 ${LIMITS.artworksPerGallery}개까지 올릴 수 있습니다.`);
 
@@ -126,7 +143,7 @@ export async function touchGallery(tx: Tx, galleryId: string): Promise<void> {
   await tx.update(galleries).set({ updatedAt: new Date() }).where(eq(galleries.id, galleryId));
 }
 
-export function galleryRoutes(deps: { storage: Storage }) {
+export function galleryRoutes(deps: { storage: Storage; videos: VideoLookup }) {
   const app = new Hono<AppEnv>();
 
   app.get('/', zValidator('query', z.object({ category: z.enum(CATEGORY_SLUGS).optional() }), onInvalid), async (c) => {
@@ -304,6 +321,86 @@ export function galleryRoutes(deps: { storage: Storage }) {
     return c.json({ artworks: (await loadGalleryDto(gallery.id, viewerIdOf(c))).artworks });
   });
 
+  /**
+   * 새 작품을 전시관에 더한다 (사진·영상 공통): 한도 확인 → 순서·자리 정하기 → 행 넣기 → 배치 다시 쓰기.
+   * 사진과 영상은 같은 작품 목록·같은 벽을 쓴다 — 한도(전시관마다 10점)와 자리 규칙이 같다 (D-121).
+   */
+  async function insertArtwork(
+    gallery: { id: string; theme: string },
+    id: string,
+    input: { title: string; description: string; slot?: number },
+    media: { kind: 'photo'; imagePath: string } | { kind: 'youtube'; videoId: string },
+  ) {
+    return db.transaction(async (tx) => {
+      await lockGallery(tx, gallery.id);
+      const rows = await tx.select().from(artworks).where(eq(artworks.galleryId, gallery.id)).orderBy(...artworkOrder);
+      if (rows.length >= LIMITS.artworksPerGallery) throw artworkLimit();
+      if (media.kind === 'youtube' && rows.some((r) => r.kind === 'youtube' && r.videoId === media.videoId)) {
+        throw conflict('VIDEO_DUPLICATE', '이미 이 전시관에 걸려 있는 영상입니다.');
+      }
+
+      const [layout] = await tx.select({ data: galleryLayouts.layoutData }).from(galleryLayouts).where(eq(galleryLayouts.galleryId, gallery.id));
+      const ids = rows.map((r) => r.id);
+      const slots = resolveSlots(ids, layout?.data.slots ?? {});
+      const used = Object.values(slots);
+      const slot = input.slot ?? lowestFreeSlot(used);
+      if (slot === null) throw artworkLimit();
+      if (used.includes(slot)) throw conflict('SLOT_TAKEN', '그 액자에는 이미 작품이 걸려 있습니다.');
+
+      const sortOrder = rows.reduce((max, r) => Math.max(max, r.sortOrder), -1) + 1;
+      const [created] = await tx
+        .insert(artworks)
+        .values({ id, galleryId: gallery.id, title: input.title, description: input.description, sortOrder, ...media })
+        .returning();
+      // 액자를 따로 배치한 전시관이면 새 작품의 자리도 정해 둔다: 그 번호의 자리 → 가까운 빈 자리 → 작은 액자
+      const frames = currentFrames(layout?.data, ids, slots, wallFeaturesOf(gallery.theme));
+      // 가구가 놓인 감상 공간 앞에는 새 액자를 걸지 않는다
+      const placed = frames ? autoPlace(Object.entries(frames), slot, featuresWithFurniture(wallFeaturesOf(gallery.theme), normalizeFurniture(layout?.data.furniture))) : null;
+      if (frames && !placed) throw noWallSpace();
+      // 배치만 바꾸고 꾸미기 항목(액자·벽·바닥)은 그대로 둔다. 영상 액자는 16:9 로 자리를 잡는다
+      const frame = placed && media.kind === 'youtube' ? { ...placed, aspect: Math.round(VIDEO_ASPECT * 1000) / 1000 } : placed;
+      const layoutData = rewriteLayout(layout?.data, { ...slots, [id]: slot }, frames && frame ? { ...frames, [id]: frame } : null);
+      await tx
+        .insert(galleryLayouts)
+        .values({ galleryId: gallery.id, layoutData })
+        .onConflictDoUpdate({ target: galleryLayouts.galleryId, set: { layoutData, updatedAt: new Date() } });
+      await touchGallery(tx, gallery.id);
+      return toArtworkDtos([created!], { [id]: slot }, { withStatus: true }).artworks[0]!;
+    });
+  }
+
+  /**
+   * YouTube 영상 작품 등록 (JSON 본문, D-121~D-123). 주소에서 영상 ID 만 꺼내 저장한다 — 받은 주소·HTML 은 저장하지 않고,
+   * 영상 파일도 받지 않는다. YouTube 에 없는 영상·퍼갈 수 없는 영상은 이유와 함께 거절하고, 확인하지 못했으면(YouTube 에 닿지 않음) 받는다.
+   */
+  async function createVideoArtwork(c: Context<AppEnv>, gallery: { id: string; theme: string }) {
+    const text = await c.req.text();
+    if (text.length > 16 * 1024) throw payloadTooLarge('요청 본문이 너무 큽니다.');
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw badRequest('요청 형식이 올바르지 않습니다.');
+    }
+    const fields = videoArtworkSchema.safeParse(body);
+    if (!fields.success) onInvalid(fields);
+    const input = fields.data!;
+    const videoId = parseYouTubeVideoId(input.url);
+    if (!videoId) throw new ApiError(400, 'INVALID_VIDEO_URL', INVALID_VIDEO_URL_MESSAGE);
+
+    const [before] = await db.select({ n: count() }).from(artworks).where(eq(artworks.galleryId, gallery.id));
+    if ((before?.n ?? 0) >= LIMITS.artworksPerGallery) throw artworkLimit();
+
+    rateLimit.hit(`video-lookup:${currentUser(c).id}`, VIDEO_LOOKUPS_PER_MINUTE);
+    const check = await deps.videos(videoId);
+    if (check.status === 'not_found') throw new ApiError(422, 'VIDEO_NOT_FOUND', VIDEO_CHECK_MESSAGES.not_found);
+    if (check.status === 'not_embeddable') throw new ApiError(422, 'VIDEO_NOT_EMBEDDABLE', VIDEO_CHECK_MESSAGES.not_embeddable);
+
+    const dto = await insertArtwork(gallery, `a_${randomUrlSafe(12)}`, input, { kind: 'youtube', videoId });
+    // videoCheck: 'unknown' 이면 화면이 "확인하지 못했다"는 안내를 함께 보여 준다
+    return c.json({ ...dto, videoCheck: check.status }, 201);
+  }
+
   app.post(
     '/:id/artworks',
     requireVerified,
@@ -311,6 +408,8 @@ export function galleryRoutes(deps: { storage: Storage }) {
     bodyLimit({ maxSize: LIMITS.uploadMaxBytes + 64 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE', uploadTooLarge().message), 413) }),
     async (c) => {
       const gallery = await requireOwnedGallery(c.req.param('id'), currentUser(c));
+      // 본문 형식이 유형을 가른다: JSON 은 영상(주소), multipart 는 사진(파일)
+      if ((c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return createVideoArtwork(c, gallery);
 
       let form: Record<string, string | File>;
       try {
@@ -340,38 +439,8 @@ export function galleryRoutes(deps: { storage: Storage }) {
       const key = `galleries/${gallery.id}/${randomHex(16)}.webp`;
       await deps.storage.put(key, processed.bytes, processed.contentType);
 
-      const id = `a_${randomUrlSafe(12)}`;
       try {
-        const dto = await db.transaction(async (tx) => {
-          await lockGallery(tx, gallery.id);
-          const rows = await tx.select().from(artworks).where(eq(artworks.galleryId, gallery.id)).orderBy(...artworkOrder);
-          if (rows.length >= LIMITS.artworksPerGallery) throw artworkLimit();
-
-          const [layout] = await tx.select({ data: galleryLayouts.layoutData }).from(galleryLayouts).where(eq(galleryLayouts.galleryId, gallery.id));
-          const ids = rows.map((r) => r.id);
-          const slots = resolveSlots(ids, layout?.data.slots ?? {});
-          const used = Object.values(slots);
-          const slot = input.slot ?? lowestFreeSlot(used);
-          if (slot === null) throw artworkLimit();
-          if (used.includes(slot)) throw conflict('SLOT_TAKEN', '그 액자에는 이미 작품이 걸려 있습니다.');
-
-          const sortOrder = rows.reduce((max, r) => Math.max(max, r.sortOrder), -1) + 1;
-          const [created] = await tx.insert(artworks).values({ id, galleryId: gallery.id, title: input.title, description: input.description, imagePath: key, sortOrder }).returning();
-          // 액자를 따로 배치한 전시관이면 새 작품의 자리도 정해 둔다: 그 번호의 자리 → 가까운 빈 자리 → 작은 액자
-          const frames = currentFrames(layout?.data, ids, slots, wallFeaturesOf(gallery.theme));
-          // 가구가 놓인 감상 공간 앞에는 새 액자를 걸지 않는다
-          const placed = frames ? autoPlace(Object.entries(frames), slot, featuresWithFurniture(wallFeaturesOf(gallery.theme), normalizeFurniture(layout?.data.furniture))) : null;
-          if (frames && !placed) throw noWallSpace();
-          // 배치만 바꾸고 꾸미기 항목(액자·벽·바닥)은 그대로 둔다
-          const layoutData = rewriteLayout(layout?.data, { ...slots, [id]: slot }, frames && placed ? { ...frames, [id]: placed } : null);
-          await tx
-            .insert(galleryLayouts)
-            .values({ galleryId: gallery.id, layoutData })
-            .onConflictDoUpdate({ target: galleryLayouts.galleryId, set: { layoutData, updatedAt: new Date() } });
-          await touchGallery(tx, gallery.id);
-          return toArtworkDtos([created!], { [id]: slot }, { withStatus: true }).artworks[0]!;
-        });
-        return c.json(dto, 201);
+        return c.json(await insertArtwork(gallery, `a_${randomUrlSafe(12)}`, input, { kind: 'photo', imagePath: key }), 201);
       } catch (err) {
         await deps.storage.delete(key).catch(() => {});
         throw err;

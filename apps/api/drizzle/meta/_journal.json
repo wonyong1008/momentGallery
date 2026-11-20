@@ -43,6 +43,13 @@
       "when": 1795165326903,
       "tag": "0005_social",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795176939473,
+      "tag": "0006_video_artworks",
+      "breakpoints": true
     }
   ]
 }

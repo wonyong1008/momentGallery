@@ -2,7 +2,7 @@
 // (공용 패키지는 타입만 가져온다).
 import { sql } from 'drizzle-orm';
 import { bigint, bigserial, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import type { AdminActionTarget, AvatarCustomization, GalleryLayoutData, StreetAssignmentPlan } from '@gallery-town/shared';
+import type { AdminActionTarget, ArtworkKind, AvatarCustomization, GalleryLayoutData, StreetAssignmentPlan } from '@gallery-town/shared';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
@@ -131,8 +131,12 @@ export const artworks = pgTable(
     galleryId: text('gallery_id').notNull().references(() => galleries.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
-    /** `/` 로 시작하면 웹 앱이 제공하는 정적 경로, 아니면 업로드 파일의 Storage 키 */
-    imagePath: text('image_path').notNull(),
+    /** 작품 유형 (D-121). photo = 이미지 파일, youtube = YouTube 영상 임베드. 유형마다 채워지는 열이 다르다 (아래 check) */
+    kind: text('kind').$type<ArtworkKind>().notNull().default('photo'),
+    /** 사진 작품의 이미지. `/` 로 시작하면 웹 앱이 제공하는 정적 경로, 아니면 업로드 파일의 Storage 키. 영상 작품은 null */
+    imagePath: text('image_path'),
+    /** 영상 작품의 영상 ID (YouTube 는 11자). 서버가 주소에서 꺼내 검증한 값만 들어간다. 사진 작품은 null */
+    videoId: text('video_id'),
     sortOrder: integer('sort_order').notNull().default(0),
     /** 주인이 다른 사람에게 보이지 않게 한 작품 (사용자 비공개) */
     ownerHidden: boolean('owner_hidden').notNull().default(false),
@@ -147,6 +151,12 @@ export const artworks = pgTable(
     index('artworks_gallery_sort_idx').on(t.galleryId, t.sortOrder),
     index('artworks_image_path_idx').on(t.imagePath),
     check('artworks_moderation_check', sql`${t.moderation} in ('none', 'hidden', 'removed')`),
+    // 유형과 원본이 어긋난 행(사진인데 파일이 없음, 영상인데 ID 가 없거나 모양이 틀림, 둘 다 있음)을 DB 가 받지 않는다.
+    // `null ~ 정규식` 은 null 이고 check 는 null 을 통과시키므로 `is not null` 을 따로 적는다
+    check(
+      'artworks_kind_check',
+      sql`(${t.kind} = 'photo' and ${t.imagePath} is not null and ${t.videoId} is null) or (${t.kind} = 'youtube' and ${t.imagePath} is null and ${t.videoId} is not null and ${t.videoId} ~ '^[A-Za-z0-9_-]{11}$')`,
+    ),
   ],
 );
 
@@ -217,7 +227,7 @@ export const analyticsEvents = pgTable(
     index('analytics_events_dedupe_idx').on(t.visitor, t.type, t.galleryId, t.occurredAt),
     index('analytics_events_day_type_idx').on(t.day, t.type),
     index('analytics_events_artwork_idx').on(t.artworkId, t.occurredAt),
-    check('analytics_events_type_check', sql`${t.type} in ('gallery_impression', 'gallery_enter', 'gallery_exit', 'artwork_view', 'artwork_expand', 'gallery_search')`),
+    check('analytics_events_type_check', sql`${t.type} in ('gallery_impression', 'gallery_enter', 'gallery_exit', 'artwork_view', 'artwork_expand', 'video_play', 'gallery_search')`),
     check('analytics_events_actor_check', sql`${t.actor} in ('member', 'guest')`),
   ],
 );
@@ -239,6 +249,8 @@ export const artworkDailyStats = pgTable(
     day: date('day').notNull(),
     views: integer('views').notNull().default(0),
     expands: integer('expands').notNull().default(0),
+    /** 영상 작품의 재생 시작 수 (video_play, D-125). 사진 작품은 늘 0 */
+    plays: integer('plays').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.artworkId, t.day] }), index('artwork_daily_stats_day_idx').on(t.day), index('artwork_daily_stats_gallery_idx').on(t.galleryId, t.day)],
 );

@@ -5,6 +5,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import {
   ANALYTICS_RULES,
   ARTWORK_STATUS_NAMES,
+  ARTWORK_KIND_NAMES,
+  ARTWORK_KINDS,
   ARTWORK_STATUSES,
   COMMENT_KIND_NAMES,
   COMMENT_KINDS,
@@ -16,6 +18,7 @@ import {
   REPORT_STATUS_NAMES,
   VISIBILITY_NAMES,
   type AdminArtworkRow,
+  type ArtworkKind,
   type AdminCommentRow,
   type AdminOverviewDto,
   type AdminPage,
@@ -299,6 +302,19 @@ function DataTable<T>({ rows, columns, rowKey, empty, error }: { rows: T[] | und
 }
 
 const StatusBadge = ({ status }: { status: ArtworkStatus }) => <span className={`badge status-${status}`}>{ARTWORK_STATUS_NAMES[status]}</span>;
+/** 작품 유형 배지와, 영상이면 YouTube 영상 ID·원본 링크 (D-127). 링크는 새 탭에서 연다 */
+function MediaInfo({ media }: { media: { kind: ArtworkKind; videoId: string | null; watchUrl: string | null } }) {
+  return (
+    <span className="media-info">
+      <span className={`badge media-${media.kind}`}>{ARTWORK_KIND_NAMES[media.kind]}</span>
+      {media.videoId && media.watchUrl && (
+        <a href={media.watchUrl} target="_blank" rel="noopener" title="YouTube 에서 원본 영상 열기">
+          <code>{media.videoId}</code> ↗
+        </a>
+      )}
+    </span>
+  );
+}
 const KindBadge = ({ curator }: { curator: boolean }) => <span className={curator ? 'badge curator' : 'badge member'}>{curator ? '큐레이터' : '회원'}</span>;
 const Thumb = ({ src, alt }: { src: string | null; alt: string }) => (src ? <img className="thumb" src={src} alt={alt} loading="lazy" /> : <span className="thumb empty" aria-hidden />);
 
@@ -307,6 +323,7 @@ const METRICS: { key: keyof Omit<AdminTrendPoint, 'day'>; name: string; unit: st
   { key: 'visits', name: '전시관 방문', unit: '회' },
   { key: 'artworkViews', name: '작품 유효 조회', unit: '회' },
   { key: 'artworkExpands', name: '작품 상세 확대', unit: '회' },
+  { key: 'videoPlays', name: '영상 재생 시작', unit: '회' },
   { key: 'impressions', name: '거리 노출', unit: '회' },
   { key: 'searches', name: '전시관 검색', unit: '회' },
   { key: 'visitors', name: '방문자', unit: '명' },
@@ -351,6 +368,7 @@ function Dashboard() {
               note={`링크 공개 ${n(data.galleries.byVisibility.unlisted)} · 비공개 ${n(data.galleries.byVisibility.private)}`}
             />
             <Stat label="전체 작품" value={data.artworks.total} note={`회원 업로드 ${n(data.artworks.uploaded)} · 큐레이터 ${n(data.artworks.curator)}`} />
+            <Stat label="영상 작품" value={data.artworks.byKind.youtube} unit="YouTube" note={`사진 ${n(data.artworks.byKind.photo)}`} to="/admin/artworks?media=youtube" />
             <Stat
               label="숨김·삭제 작품"
               value={data.artworks.byStatus.admin_hidden + data.artworks.byStatus.removed + data.artworks.byStatus.owner_hidden}
@@ -397,9 +415,10 @@ function Dashboard() {
                 error={null}
                 empty="아직 유효 조회가 없습니다."
                 columns={[
-                  { label: '작품', render: (a) => <span className="with-thumb"><Thumb src={a.thumbUrl} alt="" />{a.title}<small>{a.galleryTitle}</small></span> },
+                  { label: '작품', render: (a) => <span className="with-thumb"><Thumb src={a.thumbUrl} alt="" />{a.title}{a.kind === 'youtube' && <span className="badge media-youtube">영상</span>}<small>{a.galleryTitle}</small></span> },
                   { label: '조회', render: (a) => n(a.views), className: 'num' },
                   { label: '확대', render: (a) => n(a.expands), className: 'num' },
+                  { label: '재생', render: (a) => (a.kind === 'youtube' ? n(a.plays) : '–'), className: 'num' },
                 ]}
               />
             </section>
@@ -411,7 +430,8 @@ function Dashboard() {
               <li>회원 = 가입한 일반 회원. 관리자 계정과 운영팀 시스템 계정은 따로 세고, NPC 는 회원이 아니라 세지 않습니다.</li>
               <li>전시관 방문 = 다른 사람이 전시관에 들어온 것. 같은 방문자는 {ANALYTICS_RULES.enterDedupeMinutes}분에 한 번(새로 고침·들락날락 포함). 주인·관리자·NPC·시드는 세지 않습니다.</li>
               <li>작품 유효 조회 = 작품 앞 감상 거리에서 정면으로 {ANALYTICS_RULES.viewDwellSeconds}초 이상 보거나 상세 확대를 연 것. 같은 방문자·같은 작품은 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번. 화면에 잠깐 비친 것은 세지 않습니다.</li>
-              <li>상세 확대 = 확대 보기를 연 횟수(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). 조회와 따로 셉니다.</li>
+              <li>상세 확대 = 확대 보기를 연 횟수(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). 조회와 따로 셉니다. 영상 작품에서는 감상 패널(플레이어)을 연 횟수입니다.</li>
+              <li>영상 재생 시작 = 영상 작품의 감상 패널에서 방문자가 플레이어의 재생을 실제로 시작한 것(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). Gallery Town 안에서 센 수이며 YouTube 의 조회수와는 관계가 없습니다.</li>
               <li>거리 노출 = 전시 거리에 들어가 그 건물을 본 것(같은 방문자에게 6시간에 한 번). 검색 = 탐색 패널의 제목 검색 첫 쪽.</li>
               <li>방문자 = 그날 이벤트를 하나 이상 남긴 사람. IP·이메일을 저장하지 않고 날마다 바뀌는 익명 값으로만 셉니다.</li>
               <li>좋아요·댓글·방명록은 조회·방문과 별개로 셉니다. 댓글·방명록 수는 지금 보이는 글(지우거나 숨기지 않은 것)입니다. 글을 남겨도 방문 수는 늘지 않습니다.</li>
@@ -532,15 +552,15 @@ function GalleriesSection() {
 
 // ── 작품 ────────────────────────────────────────────────
 interface ModerationTarget {
-  artwork: Pick<AdminArtworkRow, 'id' | 'title' | 'status' | 'thumbUrl' | 'galleryTitle' | 'openReports'>;
+  artwork: Pick<AdminArtworkRow, 'id' | 'title' | 'status' | 'thumbUrl' | 'galleryTitle' | 'openReports' | 'kind' | 'videoId' | 'watchUrl'>;
   action: ModerationAction;
 }
 
 function ArtworksSection() {
-  const f = useFilters(['q', 'status', 'kind', 'reported', 'sort', 'galleryId'] as const);
+  const f = useFilters(['q', 'status', 'media', 'kind', 'reported', 'sort', 'galleryId'] as const);
   const { data, error, loading, reload } = useLoad(
     () => api.admin.artworks({ ...f.values, page: f.page }),
-    [f.values.q, f.values.status, f.values.kind, f.values.reported, f.values.sort, f.values.galleryId, f.page],
+    [f.values.q, f.values.status, f.values.media, f.values.kind, f.values.reported, f.values.sort, f.values.galleryId, f.page],
   );
   const [target, setTarget] = useState<ModerationTarget | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -548,7 +568,8 @@ function ArtworksSection() {
   return (
     <>
       <Toolbar onReload={reload} loading={loading}>
-        <SearchBox value={f.values.q} onSearch={(q) => f.set({ q })} placeholder="작품·전시관 제목, ID, 소유자" />
+        <SearchBox value={f.values.q} onSearch={(q) => f.set({ q })} placeholder="작품·전시관 제목, ID, 영상 ID, 소유자" />
+        <Select label="유형" value={f.values.media} options={[['', '전체'], ...ARTWORK_KINDS.map((k): [string, string] => [k, ARTWORK_KIND_NAMES[k]])]} onChange={(media) => f.set({ media })} />
         <Select label="상태" value={f.values.status} options={[['', '전체'], ...ARTWORK_STATUSES.map((s): [string, string] => [s, ARTWORK_STATUS_NAMES[s]])]} onChange={(status) => f.set({ status })} />
         <Select label="구분" value={f.values.kind} options={[['', '전체'], ['member', '회원 업로드'], ['curator', '큐레이터']]} onChange={(kind) => f.set({ kind })} />
         <Select label="신고" value={f.values.reported} options={[['', '전체'], ['1', '처리 전 신고 있음']]} onChange={(reported) => f.set({ reported })} />
@@ -574,11 +595,13 @@ function ArtworksSection() {
         empty="조건에 맞는 작품이 없습니다."
         columns={[
           { label: '작품', render: (a) => <span className="with-thumb"><Thumb src={a.thumbUrl} alt="" /><span className="stack">{a.title}<small className="muted">{a.id}</small></span></span> },
+          { label: '유형', render: (a) => <MediaInfo media={a} /> },
           { label: '전시관', render: (a) => <span className="stack"><a href={`/gallery/${encodeURIComponent(a.galleryId)}`} target="_blank" rel="noreferrer">{a.galleryTitle}</a><small className="muted">{VISIBILITY_NAMES[a.galleryVisibility].name}</small></span> },
           { label: '소유자', render: (a) => <span className="stack">{a.ownerName}<KindBadge curator={a.isCurator} /></span> },
           { label: '상태', render: (a) => <span className="stack"><StatusBadge status={a.status} />{a.moderationReason && <small className="muted">{a.moderationReason}</small>}</span> },
           { label: '유효 조회', render: (a) => n(a.views), className: 'num' },
           { label: '확대', render: (a) => n(a.expands), className: 'num' },
+          { label: '재생', render: (a) => (a.kind === 'youtube' ? n(a.plays) : '–'), className: 'num' },
           { label: '신고', render: (a) => (a.openReports ? <Link to="/admin/reports">{a.openReports}</Link> : '0'), className: 'num' },
           { label: '등록', render: (a) => when(a.createdAt) },
           { label: '조치', render: (a) => <ModerationButtons artwork={a} onPick={(action) => setTarget({ artwork: a, action })} /> },
@@ -671,6 +694,7 @@ function ModerationDialog({ target, onClose, onDone }: { target: ModerationTarge
           <span className="stack">
             {artwork.galleryTitle}
             <StatusBadge status={artwork.status} />
+            <MediaInfo media={artwork} />
           </span>
         </div>
         <p className="muted small">{ACTION_HELP[action]}</p>
@@ -772,7 +796,7 @@ function ArtworkReports() {
         rowKey={(r) => r.id}
         empty="해당하는 신고가 없습니다."
         columns={[
-          { label: '작품', render: (r) => <span className="with-thumb"><Thumb src={r.thumbUrl} alt="" /><span className="stack">{r.artworkTitle}{r.artworkStatus ? <StatusBadge status={r.artworkStatus} /> : <small className="muted">작품이 지워짐</small>}</span></span> },
+          { label: '작품', render: (r) => <span className="with-thumb"><Thumb src={r.thumbUrl} alt="" /><span className="stack">{r.artworkTitle}{r.artworkStatus ? <StatusBadge status={r.artworkStatus} /> : <small className="muted">작품이 지워짐</small>}{r.artworkKind && <MediaInfo media={{ kind: r.artworkKind, videoId: r.videoId, watchUrl: r.watchUrl }} />}</span></span> },
           { label: '사유', render: (r) => <span className="stack"><b>{REPORT_REASON_NAMES[r.reason]}</b>{r.detail && <small>{r.detail}</small>}</span> },
           { label: '신고자', render: (r) => r.reporterName ?? <span className="muted">탈퇴</span> },
           { label: '접수', render: (r) => when(r.createdAt) },
@@ -788,7 +812,7 @@ function ArtworkReports() {
                     </button>
                   )}
                   {r.artworkId && r.artworkStatus && r.artworkStatus !== 'admin_hidden' && r.artworkStatus !== 'removed' && (
-                    <button type="button" onClick={() => setTarget({ artwork: { id: r.artworkId!, title: r.artworkTitle, status: r.artworkStatus!, thumbUrl: r.thumbUrl ?? '', galleryTitle: '', openReports: 1 }, action: 'hide' })}>
+                    <button type="button" onClick={() => setTarget({ artwork: { id: r.artworkId!, title: r.artworkTitle, status: r.artworkStatus!, thumbUrl: r.thumbUrl ?? '', galleryTitle: '', openReports: 1, kind: r.artworkKind ?? 'photo', videoId: r.videoId, watchUrl: r.watchUrl }, action: 'hide' })}>
                       작품 숨김
                     </button>
                   )}

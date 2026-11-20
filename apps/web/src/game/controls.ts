@@ -65,6 +65,8 @@ export function useKeyboard(): void {
       if (e.code === 'KeyE' || (!onButton && (e.code === 'Enter' || e.code === 'Space'))) {
         e.preventDefault();
         if (e.repeat) return;
+        // 영상 감상 패널에서는 Space·Enter 로 닫지 않는다 — 재생·멈춤에 흔히 쓰는 키라 누르다가 영상이 꺼지면 안 된다. E 와 Esc 로 닫는다
+        if (game.lightbox?.artwork.kind === 'youtube' && e.code !== 'KeyE') return;
         if (game.lightbox) game.closeLightbox();
         else if (!game.panel) game.prompt?.action();
         return;

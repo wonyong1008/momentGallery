@@ -1,6 +1,6 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { ARTWORK_STATUS_NAMES, DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, VISIBILITIES, VISIBILITY_NAMES, HANDLE_MAX, HANDLE_MIN, handleIssue, normalizeHandle } from '@gallery-town/shared';
+import { ARTWORK_STATUS_NAMES, DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, type VideoLookupDto, VISIBILITIES, VISIBILITY_NAMES, HANDLE_MAX, HANDLE_MIN, handleIssue, normalizeHandle, parseYouTubeVideoId, VIDEO_CHECK_MESSAGES, YOUTUBE_URL_MAX, youtubeThumbUrl, youtubeWatchUrl } from '@gallery-town/shared';
 import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
@@ -671,7 +671,7 @@ function DeleteGallery({ gallery, onDeleted }: { gallery: GalleryDto; onDeleted:
   }
   return (
     <div className="form">
-      <p className="form-error">전시관과 올린 사진 {gallery.artworks.length}장이 모두 지워지고 되돌릴 수 없습니다.</p>
+      <p className="form-error">전시관과 걸어 둔 작품 {gallery.artworks.length}점이 모두 지워지고 되돌릴 수 없습니다.</p>
       {status}
       <div className="row">
         <button
@@ -715,7 +715,11 @@ async function prepareImage(file: File): Promise<File> {
   }
 }
 
+type NewArtworkKind = 'photo' | 'youtube';
+
 function Artworks({ gallery, onChanged }: { gallery: GalleryDto; onChanged: () => Promise<void> }) {
+  // 올릴 작품의 유형: 사진 파일 또는 YouTube 영상 주소 (D-121). 한도(전시관마다 10점)와 벽은 함께 쓴다
+  const [kind, setKind] = useState<NewArtworkKind>('photo');
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -723,6 +727,12 @@ function Artworks({ gallery, onChanged }: { gallery: GalleryDto; onChanged: () =
   const { busy, run, status } = useSubmit();
   const full = gallery.artworks.length >= LIMITS.artworksPerGallery;
   const ordered = [...gallery.artworks].sort((a, b) => a.slot - b.slot);
+  const reset = () => {
+    setFile(null);
+    setTitle('');
+    setDescription('');
+    setInputKey((k) => k + 1);
+  };
 
   return (
     <section className="artworks">
@@ -734,40 +744,164 @@ function Artworks({ gallery, onChanged }: { gallery: GalleryDto; onChanged: () =
       ))}
       {status}
       {full ? (
-        <p className="panel-note">전시관에는 사진을 {LIMITS.artworksPerGallery}장까지 걸 수 있습니다.</p>
+        <p className="panel-note">전시관에는 작품(사진·영상)을 {LIMITS.artworksPerGallery}점까지 걸 수 있습니다.</p>
       ) : (
-        <form
-          className="form upload"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!file) return;
-            void run(async () => {
-              if (file.size > LIMITS.uploadMaxBytes) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', `사진은 ${LIMITS.uploadMaxBytes / 1024 / 1024}MB 이하만 올릴 수 있습니다.`);
-              await api.uploadArtwork(gallery.id, { image: await prepareImage(file), title, description });
-              setFile(null);
-              setTitle('');
-              setDescription('');
-              setInputKey((k) => k + 1);
-              await onChanged();
-              return '사진을 걸었습니다. 전시관에서 바로 볼 수 있습니다.';
-            });
-          }}
-        >
-          <Field label="사진 올리기" hint="JPG · PNG · WebP. 촬영 위치 같은 정보는 저장할 때 지워집니다">
-            <input key={inputKey} type="file" accept={ACCEPT} required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </Field>
-          <Field label="제목">
-            <input required maxLength={LIMITS.artworkTitleMax} value={title} onChange={(e) => setTitle(e.target.value)} />
-          </Field>
-          <Field label="설명">
-            <input maxLength={LIMITS.artworkDescriptionMax} value={description} onChange={(e) => setDescription(e.target.value)} />
-          </Field>
-          <button type="submit" className="primary" disabled={busy || !file}>
-            {busy ? '올리는 중…' : '벽에 걸기'}
-          </button>
-        </form>
+        <>
+          <div className="kind-tabs" role="radiogroup" aria-label="올릴 작품의 유형">
+            {(['photo', 'youtube'] as const).map((k) => (
+              <button type="button" key={k} role="radio" aria-checked={kind === k} className={kind === k ? 'selected' : ''} disabled={busy} onClick={() => setKind(k)}>
+                {k === 'photo' ? '사진 올리기' : 'YouTube 영상'}
+              </button>
+            ))}
+          </div>
+          {kind === 'photo' ? (
+            <form
+              className="form upload"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!file) return;
+                void run(async () => {
+                  if (file.size > LIMITS.uploadMaxBytes) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', `사진은 ${LIMITS.uploadMaxBytes / 1024 / 1024}MB 이하만 올릴 수 있습니다.`);
+                  await api.uploadArtwork(gallery.id, { image: await prepareImage(file), title, description });
+                  reset();
+                  await onChanged();
+                  return '사진을 걸었습니다. 전시관에서 바로 볼 수 있습니다.';
+                });
+              }}
+            >
+              <Field label="사진 올리기" hint="JPG · PNG · WebP. 촬영 위치 같은 정보는 저장할 때 지워집니다">
+                <input key={inputKey} type="file" accept={ACCEPT} required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              </Field>
+              <Field label="제목">
+                <input required maxLength={LIMITS.artworkTitleMax} value={title} onChange={(e) => setTitle(e.target.value)} />
+              </Field>
+              <Field label="설명">
+                <input maxLength={LIMITS.artworkDescriptionMax} value={description} onChange={(e) => setDescription(e.target.value)} />
+              </Field>
+              <button type="submit" className="primary" disabled={busy || !file}>
+                {busy ? '올리는 중…' : '벽에 걸기'}
+              </button>
+            </form>
+          ) : (
+            <VideoForm key={inputKey} galleryId={gallery.id} title={title} setTitle={setTitle} description={description} setDescription={setDescription} busy={busy} run={run} onAdded={reset} onChanged={onChanged} />
+          )}
+        </>
       )}
     </section>
+  );
+}
+
+/**
+ * YouTube 영상 작품 등록 (D-121~D-123). 주소를 넣으면 브라우저가 먼저 모양을 보고(영상 ID 를 꺼낼 수 있는지),
+ * 서버에 그 영상이 있는지·다른 사이트에서 재생할 수 있는지 물어 미리 보기와 함께 알려 준다. 저장되는 것은 영상 ID 와 내가 적은 제목·설명뿐이다.
+ * iframe 코드나 다른 사이트 주소는 받지 않는다 — 서버가 다시 확인한다.
+ */
+function VideoForm({
+  galleryId,
+  title,
+  setTitle,
+  description,
+  setDescription,
+  busy,
+  run,
+  onAdded,
+  onChanged,
+}: {
+  galleryId: string;
+  title: string;
+  setTitle: (v: string) => void;
+  description: string;
+  setDescription: (v: string) => void;
+  busy: boolean;
+  run: (fn: () => Promise<string | void>) => Promise<void>;
+  onAdded: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const [url, setUrl] = useState('');
+  const videoId = parseYouTubeVideoId(url);
+  const [lookup, setLookup] = useState<VideoLookupDto | null>(null);
+  // 주소가 영상 하나를 가리키면 잠깐 뒤에 확인한다 (입력하는 동안 글자마다 묻지 않는다)
+  useEffect(() => {
+    setLookup(null);
+    if (!videoId) return;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void api
+        .lookupVideo(videoId)
+        .then((r) => alive && setLookup(r))
+        .catch(() => alive && setLookup({ videoId, status: 'unknown' }));
+    }, 450);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [videoId]);
+  const checked = lookup && lookup.videoId === videoId ? lookup : null;
+  const blocked = checked?.status === 'not_found' || checked?.status === 'not_embeddable';
+  const typed = url.trim().length > 0;
+
+  return (
+    <form
+      className="form upload"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!videoId || blocked) return;
+        void run(async () => {
+          const created = await api.addVideoArtwork(galleryId, { url: url.trim(), title, description });
+          onAdded();
+          await onChanged();
+          return created.videoCheck === 'unknown'
+            ? '영상을 걸었습니다. 다만 YouTube 에서 영상을 확인하지 못했습니다 — 전시관에서 재생되는지 한 번 확인해 주세요.'
+            : '영상을 걸었습니다. 전시관에서 액자를 누르면 재생할 수 있습니다.';
+        });
+      }}
+    >
+      <Field label="YouTube 주소" hint="youtube.com/watch?v=… · youtu.be/… · youtube.com/shorts/… · youtube.com/embed/…">
+        <input type="url" inputMode="url" autoComplete="off" spellCheck={false} required maxLength={YOUTUBE_URL_MAX} placeholder="https://www.youtube.com/watch?v=…" value={url} onChange={(e) => setUrl(e.target.value)} aria-invalid={typed && !videoId} />
+      </Field>
+      {typed && !videoId && (
+        <p className="form-error" role="alert">
+          YouTube 영상 주소가 아닙니다. 영상 페이지의 주소를 그대로 붙여 넣어 주세요. (퍼가기용 iframe 코드, 재생 목록·채널 주소는 쓸 수 없습니다)
+        </p>
+      )}
+      {videoId && (
+        <div className="video-preview">
+          <img src={youtubeThumbUrl(videoId, 'thumb')} alt="" width={160} height={90} />
+          <div>
+            {!checked && <p className="panel-note">YouTube 에서 영상을 확인하는 중…</p>}
+            {checked?.status === 'ok' && (
+              <>
+                <strong>{checked.title ?? '제목을 알 수 없는 영상'}</strong>
+                {checked.channel && <small>YouTube 채널 · {checked.channel}</small>}
+                {checked.title && !title && (
+                  <button type="button" className="link" onClick={() => setTitle(checked.title!.slice(0, LIMITS.artworkTitleMax))}>
+                    이 제목 쓰기
+                  </button>
+                )}
+              </>
+            )}
+            {checked && checked.status !== 'ok' && (
+              <p className={blocked ? 'form-error' : 'panel-note'} role={blocked ? 'alert' : 'status'}>
+                {VIDEO_CHECK_MESSAGES[checked.status]}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+      <Field label="제목">
+        <input required maxLength={LIMITS.artworkTitleMax} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </Field>
+      <Field label="설명">
+        <input maxLength={LIMITS.artworkDescriptionMax} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </Field>
+      <p className="panel-note">
+        다른 사이트에서 재생이 허용된 공개 영상만 걸 수 있습니다. 영상 파일은 Gallery Town 에 저장되지 않고 YouTube 의 플레이어로 재생됩니다. 영상을 걸어도 그 영상의 권리가 생기지는 않습니다 — 남의 영상은 원본 채널의
+        것으로 표시됩니다.
+      </p>
+      <button type="submit" className="primary" disabled={busy || !videoId || blocked}>
+        {busy ? '거는 중…' : '벽에 걸기'}
+      </button>
+    </form>
   );
 }
 
@@ -802,6 +936,16 @@ function ArtworkRow({
     <div className={status === 'active' ? 'artwork-row' : 'artwork-row hidden-artwork'}>
       <img src={artwork.imageUrl} alt="" loading="lazy" />
       <div>
+        {artwork.kind === 'youtube' && (
+          <p className="artwork-kind">
+            <span className="kind-badge">YouTube 영상</span>
+            {artwork.video && (
+              <a href={youtubeWatchUrl(artwork.video.videoId)} target="_blank" rel="noopener">
+                원본 보기 ↗
+              </a>
+            )}
+          </p>
+        )}
         {status !== 'active' && (
           <p className="moderation-notice" role="note">
             <b>{ARTWORK_STATUS_NAMES[status]}</b>{' '}
@@ -809,7 +953,7 @@ function ArtworkRow({
               ? '다른 사람에게 보이지 않습니다.'
               : status === 'admin_hidden'
                 ? '운영팀이 숨겨 다른 사람에게 보이지 않습니다. 직접 다시 공개할 수 없습니다.'
-                : '운영팀이 삭제 처리해 이미지가 누구에게도 보이지 않습니다. 내릴 수 있습니다.'}
+                : '운영팀이 삭제 처리해 누구에게도 보이지 않습니다. 내릴 수 있습니다.'}
             {moderated && artwork.moderationReason && <span> 사유: {artwork.moderationReason}</span>}
           </p>
         )}

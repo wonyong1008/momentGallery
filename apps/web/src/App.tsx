@@ -134,6 +134,12 @@ export function App() {
     setNavigator((path) => navigate(path));
   }, [navigate]);
 
+  // 장면이 바뀌면 열려 있던 확대 보기를 닫는다 — 앱 안의 이동(goTo)은 떠나기 전에 닫지만, 브라우저의 뒤로·앞으로 가기는 여기서만 잡힌다.
+  // 영상 감상 패널이 이것으로 닫히며 플레이어가 멈추고 없어진다 (다른 장면에서 영상이 계속 재생되지 않는다, D-124).
+  useEffect(() => {
+    useGame.getState().closeLightbox();
+  }, [location.pathname]);
+
   // 장면이 바뀐 뒤 화면을 다시 밝힌다.
   useEffect(() => {
     const t = window.setTimeout(() => useGame.getState().setFading(false), 140);

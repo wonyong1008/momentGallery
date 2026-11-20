@@ -4,6 +4,10 @@ import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import {
   artworkImageUrl,
   artworkStatusOf,
+  isYouTubeVideoId,
+  youtubeThumbUrl,
+  youtubeWatchUrl,
+  type ArtworkKind,
   MODERATION_RESULT,
   OPEN_REPORT_STATUSES,
   recentStatsDays,
@@ -47,6 +51,13 @@ const contains = (q: string) => `%${likeEscape(q.trim())}%`;
 /** 관리 화면에 보이는 이미지 주소: 큐레이터 작품은 작은 크기 파일, 회원 업로드는 파일 라우트(관리자는 숨긴 것도 받는다) */
 export const thumbOf = (imagePath: string): string => (imagePath.startsWith('/') ? artworkImageUrl(imagePath, 'thumb') : `/api/files/${imagePath}`);
 
+/** 질의 결과의 작품 행(kind·image_path·video_id) → 관리 화면에 쓰는 유형·썸네일·영상 ID·원본 링크 */
+function mediaOf(row: Record<string, unknown>): { kind: ArtworkKind; thumbUrl: string; videoId: string | null; watchUrl: string | null } {
+  const videoId = row.kind === 'youtube' && isYouTubeVideoId(row.video_id) ? row.video_id : null;
+  if (videoId) return { kind: 'youtube', thumbUrl: youtubeThumbUrl(videoId, 'thumb'), videoId, watchUrl: youtubeWatchUrl(videoId) };
+  return { kind: 'photo', thumbUrl: thumbOf(String(row.image_path ?? '')), videoId: null, watchUrl: null };
+}
+
 /** 이메일은 앞 두 글자와 도메인만 보인다 */
 export function maskEmail(email: string): string {
   const at = email.lastIndexOf('@');
@@ -85,7 +96,8 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
            count(*) filter (where a.moderation = 'none' and not a.owner_hidden) as active,
            count(*) filter (where a.moderation = 'none' and a.owner_hidden) as owner_hidden,
            count(*) filter (where a.moderation = 'hidden') as admin_hidden,
-           count(*) filter (where a.moderation = 'removed') as removed
+           count(*) filter (where a.moderation = 'removed') as removed,
+           count(*) filter (where a.kind = 'youtube') as youtube
     from artworks a join galleries g on g.id = a.gallery_id join users u on u.id = g.owner_id`);
   const [r] = await rows(sql`select count(*) as open from artwork_reports where status in ('received', 'reviewing')`);
   const [so] = await rows(sql`
@@ -103,13 +115,14 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
       coalesce((select sum(impressions) from gallery_daily_stats s where s.day = d.day), 0) as impressions,
       coalesce((select sum(views) from artwork_daily_stats s where s.day = d.day), 0) as views,
       coalesce((select sum(expands) from artwork_daily_stats s where s.day = d.day), 0) as expands,
+      coalesce((select sum(plays) from artwork_daily_stats s where s.day = d.day), 0) as plays,
       coalesce((select searches from site_daily_stats s where s.day = d.day), 0) as searches,
       coalesce((select member_visitors + guest_visitors from site_daily_stats s where s.day = d.day), 0) as visitors
     from d order by d.day`);
   const byDay = new Map(trendRows.map((t) => [dayText(t.day)!, t]));
   const trend30: AdminTrendPoint[] = days30.map((day) => {
     const t = byDay.get(day);
-    return { day, visits: num(t?.visits), impressions: num(t?.impressions), artworkViews: num(t?.views), artworkExpands: num(t?.expands), searches: num(t?.searches), visitors: num(t?.visitors) };
+    return { day, visits: num(t?.visits), impressions: num(t?.impressions), artworkViews: num(t?.views), artworkExpands: num(t?.expands), videoPlays: num(t?.plays), searches: num(t?.searches), visitors: num(t?.visitors) };
   });
 
   const topGalleries = await rows(sql`
@@ -119,10 +132,10 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
     group by g.id, g.title, u.role having sum(s.visits) > 0
     order by visits desc, g.id limit 10`);
   const topArtworks = await rows(sql`
-    select a.id, a.title, a.image_path, g.id as gallery_id, g.title as gallery_title, sum(s.views) as views, sum(s.expands) as expands
+    select a.id, a.title, a.kind, a.image_path, a.video_id, g.id as gallery_id, g.title as gallery_title, sum(s.views) as views, sum(s.expands) as expands, sum(s.plays) as plays
     from artwork_daily_stats s join artworks a on a.id = s.artwork_id join galleries g on g.id = a.gallery_id
     where s.day >= ${from30}::date
-    group by a.id, a.title, a.image_path, g.id, g.title having sum(s.views) > 0
+    group by a.id, a.title, a.kind, a.image_path, a.video_id, g.id, g.title having sum(s.views) > 0
     order by views desc, expands desc, a.id limit 10`);
 
   return {
@@ -140,6 +153,7 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
       uploaded: num(a?.uploaded),
       curator: num(a?.curator),
       byStatus: { active: num(a?.active), owner_hidden: num(a?.owner_hidden), admin_hidden: num(a?.admin_hidden), removed: num(a?.removed) },
+      byKind: { photo: num(a?.total) - num(a?.youtube), youtube: num(a?.youtube) },
     },
     visitsToday: trend30[trend30.length - 1]!.visits,
     openReports: num(r?.open),
@@ -153,9 +167,11 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
       title: String(t.title),
       galleryId: String(t.gallery_id),
       galleryTitle: String(t.gallery_title),
-      thumbUrl: thumbOf(String(t.image_path)),
+      kind: mediaOf(t).kind,
+      thumbUrl: mediaOf(t).thumbUrl,
       views: num(t.views),
       expands: num(t.expands),
+      plays: num(t.plays),
     })),
   };
 }
@@ -257,6 +273,8 @@ const statusSql: Record<ArtworkStatus, SQL> = {
 export async function listArtworks(opts: {
   q?: string;
   status?: ArtworkStatus;
+  /** 작품 유형으로 거르기: 사진 / YouTube 영상 */
+  media?: ArtworkKind;
   kind?: 'curator' | 'member';
   galleryId?: string;
   reported?: boolean;
@@ -268,10 +286,11 @@ export async function listArtworks(opts: {
     [
       sql`true`,
       opts.status ? statusSql[opts.status] : undefined,
+      opts.media ? sql`a.kind = ${opts.media}` : undefined,
       opts.kind === 'curator' ? sql`u.role = 'operator'` : opts.kind === 'member' ? sql`u.role <> 'operator'` : undefined,
       opts.galleryId ? sql`a.gallery_id = ${opts.galleryId}` : undefined,
       opts.reported ? sql`exists (select 1 from artwork_reports r where r.artwork_id = a.id and r.status in ('received', 'reviewing'))` : undefined,
-      opts.q?.trim() ? sql`(a.title ilike ${contains(opts.q)} or a.id ilike ${contains(opts.q)} or g.title ilike ${contains(opts.q)} or u.nickname ilike ${contains(opts.q)})` : undefined,
+      opts.q?.trim() ? sql`(a.title ilike ${contains(opts.q)} or a.id ilike ${contains(opts.q)} or a.video_id = ${opts.q.trim()} or g.title ilike ${contains(opts.q)} or u.nickname ilike ${contains(opts.q)})` : undefined,
     ].filter((x): x is SQL => Boolean(x)),
     sql` and `,
   );
@@ -279,10 +298,11 @@ export async function listArtworks(opts: {
   const [t] = await rows(sql`select count(*) as n from artworks a join galleries g on g.id = a.gallery_id join users u on u.id = g.owner_id where ${where}`);
   const list = await rows(sql`
     select * from (
-      select a.id, a.title, a.image_path, a.owner_hidden, a.moderation, a.moderation_reason, a.created_at,
+      select a.id, a.title, a.kind, a.image_path, a.video_id, a.owner_hidden, a.moderation, a.moderation_reason, a.created_at,
              g.id as gallery_id, g.title as gallery_title, g.visibility as gallery_visibility, u.nickname as owner_name, (u.role = 'operator') as is_curator,
              coalesce((select sum(s.views) from artwork_daily_stats s where s.artwork_id = a.id), 0) as views,
              coalesce((select sum(s.expands) from artwork_daily_stats s where s.artwork_id = a.id), 0) as expands,
+             coalesce((select sum(s.plays) from artwork_daily_stats s where s.artwork_id = a.id), 0) as plays,
              (select count(*) from artwork_reports r where r.artwork_id = a.id and r.status in ('received', 'reviewing')) as open_reports
       from artworks a join galleries g on g.id = a.gallery_id join users u on u.id = g.owner_id
       where ${where}
@@ -291,7 +311,7 @@ export async function listArtworks(opts: {
     list.map((a) => ({
       id: String(a.id),
       title: String(a.title),
-      thumbUrl: thumbOf(String(a.image_path)),
+      ...mediaOf(a),
       galleryId: String(a.gallery_id),
       galleryTitle: String(a.gallery_title),
       galleryVisibility: a.gallery_visibility as AdminArtworkRow['galleryVisibility'],
@@ -301,6 +321,7 @@ export async function listArtworks(opts: {
       moderationReason: (a.moderation_reason as string | null) ?? null,
       views: num(a.views),
       expands: num(a.expands),
+      plays: num(a.plays),
       openReports: num(a.open_reports),
       createdAt: iso(a.created_at),
     })),
@@ -355,7 +376,7 @@ export async function listReports(opts: { status?: ReportStatus | 'open'; page: 
     opts.status === 'open' ? sql`r.status in ('received', 'reviewing')` : opts.status ? sql`r.status = ${opts.status}` : sql`true`;
   const [t] = await rows(sql`select count(*) as n from artwork_reports r where ${where}`);
   const list = await rows(sql`
-    select r.*, a.image_path, a.owner_hidden, a.moderation, rep.nickname as reporter_name, h.nickname as handler_name
+    select r.*, a.id as live_artwork_id, a.kind, a.image_path, a.video_id, a.owner_hidden, a.moderation, rep.nickname as reporter_name, h.nickname as handler_name
     from artwork_reports r
     left join artworks a on a.id = r.artwork_id
     left join users rep on rep.id = r.reporter_id
@@ -369,8 +390,12 @@ export async function listReports(opts: { status?: ReportStatus | 'open'; page: 
       artworkId: (r.artwork_id as string | null) ?? null,
       artworkTitle: String(r.artwork_title),
       galleryId: (r.gallery_id as string | null) ?? null,
-      thumbUrl: r.image_path ? thumbOf(String(r.image_path)) : null,
-      artworkStatus: r.image_path ? artworkStatusOf({ ownerHidden: Boolean(r.owner_hidden), moderation: String(r.moderation) }) : null,
+      // 작품이 지워졌으면(live_artwork_id 가 null) 신고할 때 적어 둔 제목만 남는다
+      thumbUrl: r.live_artwork_id ? mediaOf(r).thumbUrl : null,
+      artworkKind: r.live_artwork_id ? mediaOf(r).kind : null,
+      videoId: r.live_artwork_id ? mediaOf(r).videoId : null,
+      watchUrl: r.live_artwork_id ? mediaOf(r).watchUrl : null,
+      artworkStatus: r.live_artwork_id ? artworkStatusOf({ ownerHidden: Boolean(r.owner_hidden), moderation: String(r.moderation) }) : null,
       reason: r.reason as ReportReason,
       detail: String(r.detail),
       status: r.status as ReportStatus,

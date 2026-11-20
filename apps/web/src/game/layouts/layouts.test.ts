@@ -330,7 +330,7 @@ describe('galleryLayout', () => {
   });
 
   it('작품이 10개 꽉 차도, 작품이 하나도 없어도 이동 그래프가 유효하다', () => {
-    const artworks = FRAME_SLOTS.map((_, i) => ({ id: `a${i}`, title: '', description: '', imageUrl: '', slot: i, sortOrder: i }));
+    const artworks = FRAME_SLOTS.map((_, i) => ({ id: `a${i}`, title: '', description: '', kind: 'photo' as const, imageUrl: '', slot: i, sortOrder: i }));
     const full = buildGalleryLayout(artworks);
     expectWalkableGraph({ ...full, waypoints: full.waypoints.map((w, i) => ({ ...w, links: new NavGraph(full).links[i].filter((l) => l < full.waypoints.length) })) });
     expectReachableSpots(full);
@@ -349,7 +349,7 @@ describe('galleryLayout', () => {
 
   it('감상 자리는 액자 크기와 위치를 따른다: 큰 작품일수록 멀리, 위아래로 건 액자는 한 자리, 벽 끝·문 옆에서는 설 수 있는 쪽만', () => {
     const at = (frames: FramePlacement[]) => {
-      const artworks = frames.map((_, i) => ({ id: `a${i}`, title: '', description: '', imageUrl: '', slot: i, sortOrder: i }));
+      const artworks = frames.map((_, i) => ({ id: `a${i}`, title: '', description: '', kind: 'photo' as const, imageUrl: '', slot: i, sortOrder: i }));
       return buildGalleryLayout(artworks, Object.fromEntries(frames.map((f, i) => [`a${i}`, f]))).spots.filter((s) => s.kind === 'view');
     };
     const one = (size: FramePlacement['size'], wallId: FramePlacement['wallId'] = 'left', x = 0): FramePlacement => ({ wallId, size, position: { x, y: FRAME_SIZE_SPECS[size].centerY }, rotation: 0 });

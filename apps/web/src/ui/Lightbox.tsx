@@ -1,12 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ARTWORK_STATUS_NAMES, artworkImageUrl, REPORT_DETAIL_MAX, REPORT_REASON_NAMES, REPORT_REASONS, type ReportReason } from '@gallery-town/shared';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ARTWORK_STATUS_NAMES, artworkImageUrl, REPORT_DETAIL_MAX, REPORT_REASON_NAMES, REPORT_REASONS, youtubeWatchUrl, type ReportReason } from '@gallery-town/shared';
 import { useAuth } from '../api/auth';
 import { api, ApiError } from '../api/client';
 import { stepLightbox } from '../game/controls';
 import { useGame } from '../store';
 import { ArtworkStats, CommentThread, useArtworkSocial } from './Social';
+import { VideoPlayer } from './VideoPlayer';
 
-/** 작품 확대 보기 */
+/**
+ * 작품 확대 보기. 사진은 큰 이미지를, 영상 작품은 YouTube 의 공식 플레이어를 보여 준다 (D-124).
+ * 제목·좋아요·댓글·조회 수·신고·이전/다음은 유형과 관계없이 같다.
+ */
 export function Lightbox() {
   const lightbox = useGame((s) => s.lightbox);
   const close = useGame((s) => s.closeLightbox);
@@ -43,6 +47,15 @@ export function Lightbox() {
   }, [artworkId]);
   // 좋아요·댓글·조회 수 (서버의 전시관일 때만. 예시 데이터에는 없다)
   const [social, setSocial] = useArtworkSocial(announced === artworkId ? artworkId : undefined, source === 'server');
+  // 영상: 플레이어가 실제로 재생을 시작하면 한 번 알린다 (video_play, D-125). 패널을 연 것(artwork_expand)과 다른 이벤트다.
+  // 주인·예시 데이터는 알리지 않는다. 집계에 들어갔으면 화면의 재생 수도 하나 올린다
+  const reportPlay = useCallback(() => {
+    if (!artworkId || !galleryId || source !== 'server' || useAuth.getState().user?.id === ownerId) return;
+    void api
+      .event({ type: 'video_play', galleryId, artworkId })
+      .then((r) => r.counted && setSocial((s) => (s && s.artworkId === artworkId && s.playCount !== undefined ? { ...s, playCount: s.playCount + 1 } : s)))
+      .catch(() => {});
+  }, [artworkId, galleryId, ownerId, source, setSocial]);
 
   if (!lightbox) return null;
   const { artwork, gallery } = lightbox;
@@ -53,21 +66,38 @@ export function Lightbox() {
   // 댓글을 받지 않는 전시관에서는 주인에게만 댓글 수·패널을 보여 준다 (남아 있는 댓글을 관리할 수 있게)
   const showComments = Boolean(social && (social.commentsEnabled || mine));
   const paneOpen = commentsOpen && showComments;
+  // 영상 작품 (삭제 처리된 영상은 주인에게도 영상 ID 가 오지 않아 빈 액자 그림으로 보인다)
+  const video = artwork.kind === 'youtube' ? artwork.video : undefined;
 
   return (
     <div className="lightbox" role="dialog" aria-modal="true" aria-label={artwork.title} onClick={close}>
-      <div className={paneOpen ? 'lightbox-frame with-comments' : 'lightbox-frame'} onClick={(e) => e.stopPropagation()}>
+      <div className={['lightbox-frame', paneOpen ? 'with-comments' : '', video ? 'video' : ''].filter(Boolean).join(' ')} onClick={(e) => e.stopPropagation()}>
         <figure className={reporting ? 'lightbox-body reporting' : 'lightbox-body'}>
-          {/* key: 다음 작품으로 넘길 때 이전 이미지가 잠깐 남아 보이지 않게 한다 */}
-          {/* 크게 볼 때만 가장 큰 파일을 받는다. 받는 동안에는 이미 받아 둔 작은 파일을 깔아 둔다 */}
-          <img key={artwork.id} src={artworkImageUrl(artwork.imageUrl, 'full')} alt={artwork.title} style={{ background: `center / contain no-repeat url("${artworkImageUrl(artwork.imageUrl, 'thumb')}")` }} />
+          {video ? (
+            // key: 다른 영상으로 넘기면 앞의 플레이어를 멈추고 없앤 뒤 새로 만든다. 한 번에 하나만 있다
+            <VideoPlayer key={artwork.id} videoId={video.videoId} title={artwork.title} onPlay={reportPlay} />
+          ) : (
+            // key: 다음 작품으로 넘길 때 이전 이미지가 잠깐 남아 보이지 않게 한다
+            // 크게 볼 때만 가장 큰 파일을 받는다. 받는 동안에는 이미 받아 둔 작은 파일을 깔아 둔다
+            <img key={artwork.id} src={artworkImageUrl(artwork.imageUrl, 'full')} alt={artwork.title} style={{ background: `center / contain no-repeat url("${artworkImageUrl(artwork.imageUrl, 'thumb')}")` }} />
+          )}
           <figcaption>
             <div>
               <h2>{artwork.title}</h2>
               <p>{artwork.description}</p>
+              {video && (
+                // 영상의 출처와 권리: 전시관 주인의 것이라고 보이지 않게 하고, 원본으로 가는 길을 둔다 (D-126)
+                <p className="video-source">
+                  <span>YouTube 영상</span> 전시관 주인이 YouTube 에 공개된 영상을 걸어 둔 것으로, 영상의 권리는 올린 채널에 있습니다.{' '}
+                  <a href={youtubeWatchUrl(video.videoId)} target="_blank" rel="noopener">
+                    YouTube 에서 보기 ↗
+                  </a>
+                </p>
+              )}
               {social && social.artworkId === artwork.id && (
                 <ArtworkStats social={social} onChange={setSocial} writable={status === 'active'} showComments={showComments} commentsOpen={paneOpen} onToggleComments={() => setCommentsOpen((v) => !v)} />
               )}
+              {video && social && social.artworkId === artwork.id && <p className="video-metrics-note">좋아요·댓글·조회·재생 수는 Gallery Town 안에서 센 것입니다. YouTube 의 수와는 별개입니다.</p>}
               {mine && status !== 'active' && <ModerationNotice status={status} reason={artwork.moderationReason ?? null} />}
               <small>
                 {gallery.isOperator ? '큐레이터 전시 · ' : ''}
@@ -138,7 +168,7 @@ function ModerationNotice({ status, reason }: { status: 'owner_hidden' | 'admin_
       ? '내가 숨긴 작품입니다. 다른 사람에게는 보이지 않습니다. 내 전시관 패널에서 다시 공개할 수 있습니다.'
       : status === 'admin_hidden'
         ? '운영팀이 이 작품을 숨겼습니다. 다른 사람에게 보이지 않으며 직접 다시 공개할 수 없습니다.'
-        : '운영팀이 이 작품을 삭제 처리했습니다. 이미지는 누구에게도 보이지 않습니다. 내 전시관 패널에서 지울 수 있습니다.';
+        : '운영팀이 이 작품을 삭제 처리했습니다. 누구에게도 보이지 않습니다. 내 전시관 패널에서 지울 수 있습니다.';
   return (
     <p className="moderation-notice" role="note">
       <b>{ARTWORK_STATUS_NAMES[status]}</b> {text}

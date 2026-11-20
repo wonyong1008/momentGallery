@@ -15,7 +15,10 @@ export * from './discovery';
 export * from './handle';
 export * from './admin';
 export * from './social';
+// 작품의 미디어 유형 (사진·YouTube 영상), YouTube 주소·썸네일·플레이어 규칙 (D-121~D-127)
+export * from './media';
 import type { ArtworkStatus } from './admin';
+import type { ArtworkKind, ArtworkVideo } from './media';
 // 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소
 export * from './seed';
 
@@ -169,7 +172,12 @@ export interface ArtworkDto {
   id: string;
   title: string;
   description: string;
+  /** 작품 유형. photo = 올린 사진, youtube = YouTube 영상(임베드) */
+  kind: ArtworkKind;
+  /** 벽에 걸리는 그림의 주소. 사진은 그 이미지, 영상은 YouTube 가 주는 썸네일(320×180)이다 — 목록·표지는 유형과 관계없이 이 주소를 쓴다 */
   imageUrl: string;
+  /** 영상 작품의 원본 (kind 가 youtube 일 때만). 삭제 처리된 작품은 주인에게도 주지 않는다 */
+  video?: ArtworkVideo;
   /** 전시관 내부의 액자 슬롯 번호 (0 ~ LIMITS.frameSlots-1) */
   slot: number;
   sortOrder: number;

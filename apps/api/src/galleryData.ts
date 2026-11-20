@@ -7,6 +7,7 @@ import {
   normalizeDecor,
   normalizeFurniture,
   wallFeaturesOf,
+  youtubeThumbUrl,
   type ArtworkDto,
   type CategoryId,
   type ExteriorStyle,
@@ -24,15 +25,23 @@ import { isIdLike } from './validation';
 /** image_path → 클라이언트가 쓰는 URL */
 export const imageUrlOf = (imagePath: string): string => (imagePath.startsWith('/') ? imagePath : `/api/files/${imagePath}`);
 
-/** 업로드 파일(Storage 키)인 image_path 만 고른다. */
-export const storageKeysOf = (rows: readonly { imagePath: string }[]): string[] => rows.map((r) => r.imagePath).filter((p) => !p.startsWith('/'));
+/**
+ * 작품을 벽·목록에 보여 줄 그림의 주소. 사진은 그 이미지, 영상은 YouTube 가 주는 썸네일이다 (D-122).
+ * 영상의 썸네일은 서버에 두지 않으므로 파일 라우트를 지나지 않는다 — 숨긴 영상은 응답에 작품 자체를 담지 않아 막는다.
+ */
+export const artworkThumbOf = (row: Pick<ArtworkRow, 'kind' | 'imagePath' | 'videoId'>): string =>
+  row.kind === 'youtube' && row.videoId ? youtubeThumbUrl(row.videoId, 'thumb') : imageUrlOf(row.imagePath ?? '');
+
+/** 업로드 파일(Storage 키)인 image_path 만 고른다. 영상 작품(파일 없음)과 웹의 정적 경로는 빠진다 */
+export const storageKeysOf = (rows: readonly { imagePath: string | null }[]): string[] =>
+  rows.map((r) => r.imagePath).filter((p): p is string => typeof p === 'string' && !p.startsWith('/'));
 
 /** 다른 사람에게 보이는 작품(정상 공개)만 고르는 SQL 조건 (D-106) */
 export const visibleArtworkSql = sql`${artworks.ownerHidden} = false and ${artworks.moderation} = 'none'`;
 
 /**
  * 작품 DTO. withStatus 는 주인에게 보내는 응답이다 — 공개 상태·관리자 조치 사유를 함께 주고,
- * 삭제 처리된 작품은 이미지 대신 빈 액자 그림을 준다 (주인도 원본을 받지 않는다).
+ * 삭제 처리된 작품은 이미지 대신 빈 액자 그림을 준다 (주인도 원본을 받지 않는다 — 영상이면 영상 ID 도 주지 않는다).
  */
 export function toArtworkDtos(rows: readonly ArtworkRow[], slots: Readonly<Record<string, unknown>>, opts: { withStatus?: boolean } = {}): { artworks: ArtworkDto[]; slots: Record<string, number> } {
   const resolved = resolveSlots(rows.map((r) => r.id), slots);
@@ -44,7 +53,9 @@ export function toArtworkDtos(rows: readonly ArtworkRow[], slots: Readonly<Recor
         id: r.id,
         title: r.title,
         description: r.description,
-        imageUrl: status === 'removed' ? REMOVED_ARTWORK_IMAGE : imageUrlOf(r.imagePath),
+        kind: r.kind,
+        imageUrl: status === 'removed' ? REMOVED_ARTWORK_IMAGE : artworkThumbOf(r),
+        ...(r.kind === 'youtube' && r.videoId && status !== 'removed' ? { video: { provider: 'youtube' as const, videoId: r.videoId } } : {}),
         slot: resolved[r.id]!,
         sortOrder: r.sortOrder,
         ...(opts.withStatus ? { status, moderationReason: r.moderation === 'none' ? null : r.moderationReason } : {}),

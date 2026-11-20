@@ -23,6 +23,7 @@ const ICONS = {
   heart: 'M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z',
   bubble: 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
   eye: 'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  play: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M10 8.2v7.6l6-3.8z',
 } as const;
 
 function Icon({ name }: { name: keyof typeof ICONS }) {
@@ -126,6 +127,13 @@ export function ArtworkStats({ social, onChange, writable, showComments, comment
           <Icon name="eye" />
           <span>{shortCount(social.viewCount)}</span>
         </span>
+        {/* 영상 작품: 이 전시관에서 재생을 시작한 횟수. YouTube 의 조회수가 아니다 (D-125) */}
+        {social.playCount !== undefined && (
+          <span className="stat" role="img" aria-label={`Gallery Town 에서 재생 ${social.playCount}회`} title="Gallery Town 에서 재생을 시작한 횟수 (YouTube 조회수와 다릅니다)">
+            <Icon name="play" />
+            <span>{shortCount(social.playCount)}</span>
+          </span>
+        )}
       </div>
       {note && (
         <p className="social-note" role="status">

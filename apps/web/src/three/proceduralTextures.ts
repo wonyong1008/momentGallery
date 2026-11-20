@@ -414,6 +414,39 @@ export function glowTexture(): THREE.Texture {
   return glow;
 }
 
+let playBadge: THREE.Texture | null = null;
+/**
+ * 영상 액자의 재생 표시: 어두운 반투명 원 안의 흰 삼각형. 모든 영상 액자가 이 텍스처 하나를 함께 쓴다.
+ * (YouTube 의 로고·빨간 버튼을 흉내 내지 않는다 — 여기서는 "영상 작품"임을 알리는 표시일 뿐이고 재생은 감상 패널의 공식 플레이어가 한다)
+ */
+export function playBadgeTexture(): THREE.Texture {
+  if (playBadge) return playBadge;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(16, 18, 24, 0.72)';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.stroke();
+  // 삼각형은 무게 중심이 원의 가운데에 오게 오른쪽으로 조금 민다
+  ctx.beginPath();
+  ctx.moveTo(size * 0.41, size * 0.3);
+  ctx.lineTo(size * 0.41, size * 0.7);
+  ctx.lineTo(size * 0.72, size * 0.5);
+  ctx.closePath();
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  playBadge = new THREE.CanvasTexture(canvas);
+  playBadge.colorSpace = THREE.SRGBColorSpace;
+  playBadge.anisotropy = 4;
+  return playBadge;
+}
+
 // ── 사진 기반 재질 (CC0, docs/ASSET_LICENSES.md) ─────────
 export type PhotoTextureName = 'wood_floor' | 'laminate_floor_02' | 'grey_plaster' | 'red_brick_03';
 

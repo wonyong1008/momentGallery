@@ -31,7 +31,7 @@ function makeFailingMailApp() {
       sent.push(mail);
     },
   };
-  return { app: createApp({ storage: createLocalStorage(mkdtempSync(path.join(tmpdir(), 'gallery-town-test-'))), mailer }), sent, setFailing: (v: boolean) => (failing = v) };
+  return { app: createApp({ storage: createLocalStorage(mkdtempSync(path.join(tmpdir(), 'gallery-town-test-'))), mailer, videos: async (videoId) => ({ videoId, status: 'ok' }) }), sent, setFailing: (v: boolean) => (failing = v) };
 }
 
 const sessionUser = async (client: Client) => ((await (await client.get('/api/auth/session')).json()) as { user: UserDto | null }).user;

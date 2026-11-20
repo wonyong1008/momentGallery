@@ -207,7 +207,9 @@
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
 | `GET /galleries/:id/artworks` | — | `{artworks: ArtworkDto[]}` |
-| `POST /galleries/:id/artworks` 🔒 | multipart: `image`(파일), `title`, `description`, `slot?` | 201 `ArtworkDto`. 409 `ARTWORK_LIMIT` / `SLOT_TAKEN` / `NO_WALL_SPACE`, 413, 415 |
+| `POST /galleries/:id/artworks` 🔒 (사진) | multipart: `image`(파일), `title`, `description`, `slot?` | 201 `ArtworkDto`(`kind: 'photo'`). 409 `ARTWORK_LIMIT` / `SLOT_TAKEN` / `NO_WALL_SPACE`, 413, 415 |
+| `POST /galleries/:id/artworks` 🔒 (YouTube 영상, 0.13.0) | JSON: `{kind: 'youtube', url, title, description?, slot?}` | 201 `ArtworkDto`(`kind: 'youtube'`, `video`) + `videoCheck`(`ok`·`unknown`). 400 `INVALID_VIDEO_URL`, 422 `VIDEO_NOT_FOUND` / `VIDEO_NOT_EMBEDDABLE`, 409 `VIDEO_DUPLICATE` / `ARTWORK_LIMIT` / `SLOT_TAKEN` / `NO_WALL_SPACE` |
+| `GET /videos/youtube/lookup?url=` 🔒 (0.13.0) | — | `{videoId, status: ok·not_found·not_embeddable·unknown, title?, channel?}`. 이메일 인증 필요(403), 주소가 틀리면 400 `INVALID_VIDEO_URL`, 분당 20번 |
 | `PATCH /artworks/:id` 🔒 | `{title?, description?, sortOrder?, slot?, hidden?}` | `ArtworkDto`. `slot` 을 이미 쓰는 번호로 바꾸면 두 작품의 번호가 서로 바뀜. `hidden: true` = 사용자 비공개(나만 보기), `false` = 다시 공개 — 관리자가 숨긴 작품은 풀리지 않음 |
 | `POST /artworks/:id/reports` 🔒 | `{reason: copyright·inappropriate·privacy·spam·other, detail?(500자)}` | 201 `{id, status, createdAt}`. 이메일 인증 필요(403), 볼 수 없는 작품 404, 내 작품 400, 처리 전 같은 신고 409 `ALREADY_REPORTED`, 한 시간 10건·하루 30건 429. 신고만으로 숨겨지지 않음 |
 | `DELETE /artworks/:id` 🔒 | — | 204. 이미지 파일도 삭제 |
@@ -215,7 +217,10 @@
 - `title` 1~60자, `description` 0~300자, `slot` 0~9 (전시관 안에서 겹치지 않음). `slot` 을 생략하면 빈 번호 중 가장 앞.
 - `slot` 은 이전 형식(layout version 1) 전시관에서는 액자의 자리(정해진 10곳)이고, 액자를 따로 배치한 전시관(version 2)에서는 작품의 순서일 뿐입니다 — 액자는 `PUT /galleries/:id/layout` 의 `frames` 로 옮깁니다. version 2 전시관에 작품을 올리면 서버가 빈 자리를 찾아 겁니다 (그 번호의 예전 자리 → 가까운 빈 자리 → 작은 액자). 어디에도 걸 수 없으면 409 `NO_WALL_SPACE`. 작품을 지우면 그 배치도 함께 지워집니다.
 - **업로드 처리**: 파일 이름과 Content-Type 을 믿지 않고 실제로 디코딩해 JPEG·PNG·WebP 인지 확인합니다. EXIF 방향을 반영한 뒤 긴 변 1600px 이하의 WebP 로 다시 인코딩해 저장하므로 촬영 위치 같은 메타데이터가 남지 않습니다. 저장 이름은 서버가 만든 무작위 값입니다.
-- `imageUrl`: 운영자 작품은 웹의 정적 경로(`/seed/…`), 올린 작품은 `/api/files/galleries/<전시관ID>/<무작위>.webp`.
+- `imageUrl`: 운영자 작품은 웹의 정적 경로(`/seed/…`), 올린 작품은 `/api/files/galleries/<전시관ID>/<무작위>.webp`, **영상 작품은 YouTube 의 썸네일 주소**(`https://i.ytimg.com/vi/<영상ID>/mqdefault.jpg`, 320×180).
+- **작품 유형** (0.13.0, D-121~D-127): 모든 `ArtworkDto` 에 `kind`(`photo`·`youtube`)가 있고, 영상이면 `video: {provider: 'youtube', videoId}` 가 함께 옵니다. 사진과 영상은 같은 목록·같은 한도(10점)·같은 `slot`·같은 `PUT /galleries/:id/layout` 의 `frames` 를 씁니다. 0.12.0 까지의 작품은 모두 `photo` 입니다 (응답에 필드가 더해졌을 뿐 기존 필드는 그대로).
+- **영상 등록**: `url` 은 `youtube.com/watch?v=…`·`youtu.be/…`·`youtube.com/shorts/…`·`youtube.com/embed/…`·`youtube.com/live/…`(스킴·`www.`·`m.`·뒤의 쿼리는 있어도 됨) 또는 영상 ID 11자. 입력 전체가 주소 하나여야 합니다 — iframe 코드, `javascript:` 같은 다른 스킴, 비슷한 이름의 호스트, 사용자 정보·포트가 든 주소, 재생 목록·채널은 400. 서버는 영상 ID 만 저장하고(받은 주소는 버림) 영상 파일·썸네일을 받지 않습니다. 저장하기 전에 YouTube 의 oEmbed 로 영상이 있는지·다른 사이트에서 재생할 수 있는지 확인합니다 — 확인하지 못하면(YouTube 에 닿지 않음) 등록을 받고 `videoCheck: 'unknown'` 으로 알립니다. 같은 영상을 한 전시관에 두 번 걸 수 없습니다. 16:9 로 자리를 잡습니다(version 2 전시관의 `frames[id].aspect = 1.778`).
+- 영상 작품의 `PATCH`·`DELETE`·신고·공개 상태는 사진과 같습니다. 영상 자체는 바꿀 수 없습니다(내리고 다시 겁니다). 숨긴 영상은 주인이 아닌 사람의 응답에 담기지 않고(영상 ID 도), 삭제 처리된 영상은 주인의 응답에서도 `video` 가 빠집니다.
 - **공개 상태** (0.11.0, D-106): 정상 공개 · 사용자 비공개(`hidden`) · 관리자 숨김 · 삭제 처리. **주인에게 가는 응답**(`GET /galleries/:id`, `/me/galleries`, 작품을 고친 응답)에만 `status`(`active`·`owner_hidden`·`admin_hidden`·`removed`)와 `moderationReason` 이 붙고, 삭제 처리된 작품의 `imageUrl` 은 빈 액자 그림(`/moderation/removed.svg`)입니다. **다른 사람에게 가는 모든 응답**(전시관·거리·광장·탐색·검색·추천·공개 프로필)에서는 정상 공개가 아닌 작품이 빠지고, 대표 이미지와 `artworkCount` 도 정상 공개 작품만 셉니다. 남은 작품의 `slot`·`frames` 는 그대로입니다.
 - 큐레이터 전시의 사진(`/seed/<전시관>/<이름>.webp`)은 같은 이름으로 `<이름>.tex.webp`(1024px)와 `<이름>.thumb.webp`(360px)가 함께 있습니다. 응답에는 큰 파일(1600px)의 주소만 실리고, 화면은 `packages/shared` 의 `artworkImageUrl(주소, 'thumb' | 'texture' | 'full')` 로 쓰임새에 맞는 주소를 얻습니다. 그 밖의 이미지는 같은 함수가 원래 주소를 돌려줍니다.
 
@@ -260,10 +265,11 @@
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `POST /events` | `{type: 'gallery_enter' \| 'gallery_exit', galleryId}` 또는 `{type: 'artwork_view' \| 'artwork_expand', galleryId, artworkId}` | 200 `{counted, reason?}` (`reason`: `duplicate`·`owner`·`staff`·`no_session`·`not_visible`). `artwork_expand` 는 `view` 결과도 함께. 다른 종류 400, 볼 수 없는 전시관 404, 그 전시관의 작품이 아니면 400. 방문자마다 분당 300번 |
+| `POST /events` | `{type: 'gallery_enter' \| 'gallery_exit', galleryId}` 또는 `{type: 'artwork_view' \| 'artwork_expand' \| 'video_play', galleryId, artworkId}` | 200 `{counted, reason?}` (`reason`: `duplicate`·`owner`·`staff`·`no_session`·`not_visible`). `artwork_expand` 는 `view` 결과도 함께. 다른 종류 400, 볼 수 없는 전시관 404, 그 전시관의 작품이 아니면 400. 방문자마다 분당 300번 |
 
 - 시각·체류 시간·방문자는 서버가 정합니다. 브라우저가 보낸 값은 종류와 ID 뿐입니다.
 - 거리 노출(`gallery_impression`)과 검색(`gallery_search`)은 서버가 다른 요청에서 직접 남깁니다.
+- `video_play` (0.13.0, D-125): 영상 작품의 감상 패널에서 플레이어가 실제로 재생을 시작한 것. 영상 작품이 아니면 400, 같은 방문자·같은 작품 30분에 한 번, 입장 기록·정상 공개를 확인합니다. `GET /artworks/:id/social` 의 `playCount`(영상 작품에만 있음)가 이 수의 합입니다 — YouTube 의 조회수가 아닙니다.
 - 탭을 닫을 때의 이탈은 `navigator.sendBeacon` 으로 같은 주소에 보냅니다 (같은 출처라 쿠키·Origin 이 함께 감).
 
 ## 관리자 (0.11.0, D-105~D-111) 🔒 관리자만
@@ -287,6 +293,13 @@
 
 - `AdminPage<T>` = `{items, page, pageSize, total}`. `pageSize` 기본 20, 최대 50. 목록은 한 쪽씩만 읽습니다.
 - 작품별 조회 수의 조회 함수(`artwork_daily_stats`, `(gallery_id, day)` 인덱스)는 나중에 전시관 주인에게도 줄 수 있게 나눠 두었고, 이번에는 관리자 API 에만 있습니다.
+
+### 영상 작품 (0.13.0, D-127)
+
+- `GET /admin/artworks` 에 `media=photo|youtube` 필터가 있고, 검색어(`q`)는 영상 ID 와도 맞춰 봅니다. 행마다 `kind`·`videoId`·`watchUrl`(영상이 아니면 null)·`plays`(재생 시작 수)가 더해졌습니다.
+- `GET /admin/reports` 의 행에 `artworkKind`·`videoId`·`watchUrl` 이 더해졌습니다 (작품이 지워졌으면 null).
+- `GET /admin/overview`: `artworks.byKind {photo, youtube}`, 추이의 `videoPlays`, `topArtworks[].kind`·`plays`.
+- 조치(`POST /admin/artworks/:id/moderation`)는 사진과 같습니다.
 
 ## 서버 상태
 

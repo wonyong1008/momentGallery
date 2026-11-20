@@ -42,6 +42,8 @@ describe('작품 올리기', () => {
       id: expect.stringMatching(/^a_[A-Za-z0-9_-]{16}$/),
       title: '첫 작품',
       description: '설명',
+      // 올린 사진은 유형이 photo 다 (영상 작품은 youtube, D-121)
+      kind: 'photo',
       imageUrl: expect.stringMatching(new RegExp(`^/api/files/galleries/${gallery.id}/[0-9a-f]{32}\\.webp$`)),
       slot: 0,
       sortOrder: 0,
