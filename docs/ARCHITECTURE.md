@@ -379,7 +379,7 @@ apps/web/src/ui/AccountPanel.tsx  작품 올리기: 사진 / YouTube 영상 (Vid
 - **권한과 숨김**: 영상 ID 는 `loadGalleries(where, viewer)` 가 만드는 응답에만 실립니다. 숨긴 영상은 주인이 아닌 사람의 응답에 없으므로 장면·패널·소셜·이벤트가 한꺼번에 막힙니다 (썸네일은 우리 서버를 지나지 않아 파일 라우트로는 막을 수 없습니다).
 - **배포할 때**: 플레이어는 어느 사이트에서 임베드했는지(Referer)를 요구합니다. HTML 을 주는 서버가 `Referrer-Policy: no-referrer` 를 보내면 오류 153 이 납니다 — `strict-origin-when-cross-origin`(브라우저 기본값)으로 둡니다. CSP 를 넣게 되면 `frame-src https://www.youtube-nocookie.com`, `script-src https://www.youtube.com`, `img-src https://i.ytimg.com` 을 허용해야 합니다.
 
-### 5.12 실시간 멀티플레이 (0.14.0 전시관, 0.15.0 광장·거리, D-129~D-143)
+### 5.12 실시간 멀티플레이 (0.14.0 전시관, 0.15.0 광장·거리, 0.15.1 안정성, D-129~D-146)
 
 ```
 브라우저 A ──WebSocket /api/realtime (탭마다 하나)──┐
@@ -394,7 +394,8 @@ packages/shared/src/spaces.ts     장면의 공간(SceneSpace) · 안으로 밀�
 packages/shared/src/collision.ts  충돌 풀이 (웹의 이동과 서버의 검증이 같은 함수)
 apps/api/src/realtime/hub.ts      Room·방 상태와 규칙. 전송 수단·DB 를 모른다 (Transport = send·close 두 함수)
 apps/api/src/realtime/socket.ts   ws 서버: upgrade 확인, 입장 권한(authorize), 심장 박동, 틱·재확인 타이머
-apps/web/src/net/presence.ts      연결 하나(모듈) · Room 바꾸기(setRoom, usePresenceRoom) · 다시 잇기 · 보내기 · 받은 움직임 쌓기. usePresence(상태·인원·방 번호)
+apps/web/src/net/presence.ts      연결 하나(모듈) · Room 바꾸기(setRoom, usePresenceRoom) · 연결 살피기와 다시 잇기 · 보내기 · 받은 움직임 쌓기. usePresence(상태·인원·방 번호·느림)
+apps/web/src/data/roomEvents.ts   서버가 Room 에 대해 알려 온 것(볼 수 없게 된 전시관 · 내용이 바뀐 전시관 · 받지 않는 거리 배정)을 화면의 자료에 반영
 apps/web/src/three/RemotePlayers.tsx  다른 사용자 그리기: CharacterCrowd + 이름표 스프라이트, 보간·걸음·나타남, 표시 인원 제한
 apps/web/src/game/playerState.ts  playerPosition · playerMotion · playerWarp(서버가 정한 자리로 옮기기) · playerPlaced(시작 자리에 놓였는지)
 apps/api/scripts/realtime-bots.mjs  확인용 봇 (npm run rt:bots)
@@ -409,9 +410,12 @@ apps/api/scripts/realtime-bots.mjs  확인용 봇 (npm run rt:bots)
 - **보내는 쪽**: `Player` 가 매 프레임 `playerPosition`·`playerMotion` 을 적고, `presence` 의 타이머가 100ms 마다 읽어 달라졌을 때만 보냅니다. 서 있으면 아무것도 보내지 않습니다. 탭이 가려지면(3D 루프가 멈춤) 서 있는 것으로 알립니다.
 - **받는 쪽** (D-132, D-143): `state` 의 위치를 사람마다 `MotionTrack` 에 쌓고(React 상태 아님), `RemotePlayers` 가 매 프레임 "서버 시각 − 200ms" 의 모습을 물어 그리는 자리가 그것을 따라가게 합니다(`followPose` — 몰려온 메시지에도 튀지 않음). 캐릭터는 내 캐릭터·NPC 와 같은 인스턴스 메시라 인원과 무관하게 드로우콜이 같고, 이름표만 보이는 사람에 하나씩 듭니다. 품질 단계에 따라 가까운 순서로 8·16·30명까지만 그립니다(D-142). 화면(React)은 사람이 들어오고 나갈 때만 다시 그려집니다.
 - **NPC 와의 관계** (D-136): NPC 는 여전히 `NpcSim` 이 이 브라우저에서만 돌립니다(광장·거리·전시관 모두). `RemotePlayers` 가 그려진 자리를 `remotePoints` 에 적어 두면 `NpcCrowd` 가 `sim.update(dt, player, remotePoints)` 로 넘겨 NPC 가 실제 사용자도 비켜 걷습니다. 서버는 NPC 를 모르고 인원 표시에도 없습니다.
-- **끊김** (D-143): 끊기면 1초에서 15초까지 간격을 늘려 다시 잇고 있던 Room 으로 돌아갑니다(새 ID 를 받고, 서버는 같은 회원·같은 탭의 이전 입장을 정리해 한 사람이 둘로 보이지 않음). 두 번 넘게 실패하면 화면에 안내를 띄웁니다. 다른 탭에 밀려났으면(`replaced`) 다시 들어가지 않고 "여기서 다시 보기"를 줍니다.
+- **끊김** (D-143, D-145): 끊기면(닫힘 알림, 또는 살펴보니 죽어 있음) 1·2·4·8·15·15초(±15%) 간격으로 다시 잇고 있던 Room 으로 돌아갑니다(새 ID 를 받고, 서버는 같은 회원·같은 탭의 이전 입장을 정리해 한 사람이 둘로 보이지 않음). 두 번 넘게 실패하면 화면에 안내를 띄우고, 여섯 번 안 되면 `failed`("다시 연결" 버튼, 그 뒤로는 60초에 한 번 + 네트워크·탭·서버가 돌아왔을 때 `kickPresence`). 다른 탭에 밀려났으면(`replaced`) 다시 들어가지 않고 "여기서 다시 보기"를 줍니다.
+- **볼 수 없게 된 전시관** (0.15.1, D-144): 공개 범위가 바뀌거나 지워지면 라우트가 `realtimeHooks.galleryChanged` 를 부르고, 허브가 그 Room 의 사람을 다시 확인해 볼 수 없게 된 사람에게 `denied {seq, reason: 'gone', room}` 을 보냅니다. `presence` 는 번호와 Room 이름이 지금 있으려는 곳과 같을 때만 따르고(`deniedApplies`), 듣는 쪽(`data/roomEvents.ts`)에 알립니다 → `revokeGallery` 가 전시관을 목록에서 빼고 `store.galleryLost` 가 확대 보기·영상 플레이어·방명록·안내·꾸미기를 닫고 `lostGalleries` 에 적습니다 → `App` 의 경로가 `revoked` 가 되어 `GalleryScene` 이 내려가고(텍스처 해제, Room 에서 나옴) 안내 화면이 뜹니다. 표시는 그 주소에 있는 동안만 두고, 다른 곳으로 갔다 오면 서버에 새로 묻습니다. 작품 하나가 숨겨지거나 지워진 경우는 `galleryContentChanged` → `refresh {room}` → `recheckGallery` 가 전시관을 자기 권한으로 다시 받아 벽과 확대 보기를 맞춥니다. **막는 것은 서버입니다**(`canView`·`loadGalleries`·파일 라우트) — 브라우저 쪽은 이미 그려 둔 것을 치울 뿐입니다. 입장 확인 중에 권한이 바뀌는 틈은 `socket.ts` 의 `accessEpoch` 로 닫습니다(바뀌었으면 다시 확인).
+- **연결 살피기** (0.15.1, D-145): 두 방향이 따로입니다. 서버 → 브라우저는 프로토콜의 ping 프레임(20초, 답이 없으면 끊음 — 반쯤 끊긴 연결이 Room 에 남지 않게). 브라우저 → 서버는 메시지 `ping`/`pong` — 브라우저의 WebSocket API 로는 ping 프레임을 보낼 수도 볼 수도 없기 때문입니다. `presence` 는 연결마다 `LinkMonitor`(`packages/shared`, 시각을 밖에서 받는 순수 클래스)를 두고 1초마다 살핍니다: 4초 조용하면 묻고, 8초면 `lagging`, 16초면 그 연결을 놓고(핸들러·타이머를 떼고 `close()` — 닫힘을 기다리지 않음) 다시 잇습니다. 타이머는 모두 `timers` 한 객체에 두어 같은 것을 두 번 걸지 않고 `__rt.debug()` 로 볼 수 있습니다.
+- **거리 배정의 경계** (D-139, D-146): 허브는 Room 을 시간으로 없애지 않습니다 — 마지막 사람이 나가거나 끊길 때만. 60초 재확인은 세션과 전시관만 봅니다. 그래서 거리에 있던 사람은 기간이 여러 번 바뀌어도 보던 배정의 Room 에 남고, 옛 배정으로 새로 들어오는 것만 `authorize` 가 막습니다. 시각은 `attachRealtime(server, { now })` 로 넣을 수 있어 테스트가 경계를 기다리지 않고 넘깁니다.
 - **여러 서버로 나눌 때**: 허브의 Room 상태와 중계를 공용 저장소·발행/구독으로 옮기면 되고 클라이언트의 메시지는 그대로입니다 (지금은 서버 한 대, Redis 없음).
-- **한계**: 서버가 아는 장애물은 큰 것뿐입니다(작은 소품은 웹에서만 막음). 사람끼리는 통과합니다. 방(인스턴스)을 고르거나 합치지 않습니다. 브라우저는 서버가 응답 없이 멈춘 것을 스스로 알아채지 못합니다(닫힘 알림이 와야 다시 이음). 전시관 주인이 꾸미기를 저장해도 들어와 있는 방문자의 화면은 새로 고칠 때까지 그대로입니다(가구의 서버 쪽 장애물만 바로 바뀜).
+- **한계**: 서버가 아는 장애물은 큰 것뿐입니다(작은 소품은 웹에서만 막음). 사람끼리는 통과합니다. 방(인스턴스)을 고르거나 합치지 않습니다. 볼 수 없게 된 전시관은 화면에서 내리지만 이미 내려받아 그렸던 것(브라우저 메모리, 화면 캡처)과 YouTube 가 직접 주는 영상 썸네일까지 되돌릴 수는 없습니다. 전시관 주인이 꾸미기를 저장해도 들어와 있는 방문자의 화면은 새로 고칠 때까지 그대로입니다(가구의 서버 쪽 장애물만 바로 바뀜).
 
 ## 6. 앞으로
 

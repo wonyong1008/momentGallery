@@ -98,6 +98,20 @@ export function refreshStreets(categories: readonly CategoryId[]): void {
   }
 }
 
+const refused = new Set<string>();
+
+/**
+ * 서버가 그 배정의 Room 을 받지 않았다 (D-146): 거리에 두 기간(12시간) 넘게 머문 뒤 연결이 끊겨 다시 이으려 한 경우다.
+ * 그 배정으로는 다른 사람과 만날 수 없으므로 지금 기간의 배정을 다시 받는다 — 건물이 새 배정으로 바뀌고 그 Room 에 들어간다.
+ * (거리에 있는 동안 건물을 바꾸지 않는다는 규칙의 하나뿐인 예외다. 연결이 이어져 있는 동안에는 일어나지 않는다.)
+ * 같은 배정으로 되풀이하지 않는다.
+ */
+export function streetRefused(assignmentId: string): void {
+  if (refused.has(assignmentId)) return;
+  refused.add(assignmentId);
+  for (const [category, plan] of cache) if (plan.id === assignmentId) void loadStreet(category, { force: true });
+}
+
 /** 시작할 때 모든 거리의 배정을 미리 받아 둔다 (거리에 들어갈 때 건물이 바로 서도록) */
 export function prefetchStreets(categories: readonly CategoryId[]): void {
   for (const c of categories) void loadStreet(c);

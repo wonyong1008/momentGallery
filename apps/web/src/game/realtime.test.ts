@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLOSE_CODES,
   DEFAULT_AVATAR,
+  LinkMonitor,
   MotionTrack,
   NO_RECONNECT,
   PLAZA,
@@ -11,6 +12,7 @@ import {
   SPAWN_GAP,
   STREET_DIMS,
   closeReasonOf,
+  deniedApplies,
   followPose,
   gallerySpace,
   guestName,
@@ -20,6 +22,7 @@ import {
   parseClientMessage,
   pickSpawn,
   plazaSpace,
+  reconnectDelay,
   roomBaseOf,
   settleInSpace,
   streetSpace,
@@ -475,5 +478,105 @@ describe('느리고 끊기는 네트워크 흉내 (D-143)', () => {
     for (const s of samples.slice(1, 11)) short.push(s);
     short.push(samples[13]!);
     expect(short.at(samples[13]!.t).teleported).toBe(false);
+  });
+});
+
+describe('권한 취소 알림을 따를지 (D-144)', () => {
+  const gallery = { kind: 'gallery' as const, galleryId: 'g_abc' };
+  it('입장 번호와 Room 이름이 지금 있으려는 곳과 모두 같을 때만 따른다', () => {
+    expect(deniedApplies({ seq: 5, room: 'gallery:g_abc' }, 5, gallery)).toBe(true);
+    // 그사이 다른 곳으로 갔다 (번호가 올랐다)
+    expect(deniedApplies({ seq: 5, room: 'gallery:g_abc' }, 6, { kind: 'plaza' })).toBe(false);
+    // 번호가 우연히 같아도 다른 Room 의 알림이면 따르지 않는다
+    expect(deniedApplies({ seq: 5, room: 'gallery:g_other' }, 5, gallery)).toBe(false);
+    expect(deniedApplies({ seq: 5, room: 'street:photo:20261120T12' }, 5, gallery)).toBe(false);
+    // 어디에도 있으려 하지 않는다 (예시 데이터, 길을 잃은 화면)
+    expect(deniedApplies({ seq: 5, room: 'gallery:g_abc' }, 5, null)).toBe(false);
+  });
+});
+
+describe('브라우저가 연결을 살핀다 (D-145)', () => {
+  const { pingIntervalMs: PING, slowAfterMs: SLOW, deadAfterMs: DEAD, watchTickMs: TICK } = REALTIME_RULES;
+  /** 1초마다 살피며 until 까지 간다. 그동안 나온 것 가운데 none 이 아닌 것을 [시각, 행동] 으로 모은다 */
+  const run = (monitor: LinkMonitor, from: number, until: number, heard: (t: number) => boolean = () => false) => {
+    const out: [number, string][] = [];
+    for (let t = from + TICK; t <= until; t += TICK) {
+      if (heard(t)) monitor.heard(t);
+      const action = monitor.tick(t);
+      if (action !== 'none') out.push([t - from, action]);
+    }
+    return out;
+  };
+
+  it('묻는 메시지(ping)를 받는다 — 프로토콜의 ping 프레임은 브라우저가 보낼 수 없다', () => {
+    expect(parseClientMessage(JSON.stringify({ t: 'ping', n: 3, userId: 'u1' }))).toEqual({ t: 'ping' });
+  });
+
+  it('무엇이든 오고 있으면 묻지 않는다 (다른 사람의 위치가 오는 동안에는 추가 메시지가 없다)', () => {
+    const m = new LinkMonitor(0);
+    expect(run(m, 0, 60_000, () => true)).toEqual([]);
+    expect(m.slow(60_000)).toBe(false);
+  });
+
+  it('조용하면 4초마다 묻고, 8초부터 느림, 16초에 죽은 것으로 본다', () => {
+    const m = new LinkMonitor(0);
+    expect(run(m, 0, DEAD)).toEqual([
+      [PING, 'ping'],
+      [PING * 2, 'ping'],
+      [PING * 3, 'ping'],
+      [DEAD, 'dead'],
+    ]);
+    const n = new LinkMonitor(0);
+    run(n, 0, SLOW - TICK);
+    expect(n.slow(SLOW - TICK)).toBe(false);
+    expect(n.slow(SLOW)).toBe(true);
+  });
+
+  it('잠깐의 지연은 끊지 않는다: 죽었다고 보기 전에 답이 오면 처음부터 다시 잰다', () => {
+    const m = new LinkMonitor(0);
+    // 12초 동안 조용하다가(느림) 답이 온다
+    const actions = run(m, 0, 40_000, (t) => t === 12_000 || t >= 24_000);
+    expect(actions.some(([, a]) => a === 'dead')).toBe(false);
+    expect(actions.filter(([t]) => t < 12_000).map(([, a]) => a)).toEqual(['ping', 'ping']);
+    // 답이 온 뒤로 다시 4초 조용하면 묻는다 (16초 지점)
+    expect(actions.find(([t]) => t > 12_000)).toEqual([16_000, 'ping']);
+    const again = new LinkMonitor(0);
+    run(again, 0, 11_000);
+    expect(again.slow(11_000)).toBe(true);
+    again.heard(11_500);
+    expect(again.slow(12_000)).toBe(false);
+  });
+
+  it('타이머가 멈췄다 돌아오면(가려진 탭, 잠든 기기) 그동안의 조용함으로 끊지 않는다 — 바로 묻고 답을 기다린다', () => {
+    const m = new LinkMonitor(0);
+    run(m, 0, 3000, () => true);
+    // 10분 동안 타이머가 돌지 않았다
+    const woke = 3000 + 600_000;
+    expect(m.tick(woke)).toBe('ping');
+    expect(m.slow(woke)).toBe(false);
+    // 깨어난 뒤에도 답이 없으면 12초 뒤 죽은 것으로 본다 (묻고 기다린 시간만 센다)
+    const after = run(m, woke, woke + DEAD);
+    expect(after.find(([, a]) => a === 'dead')).toEqual([DEAD - PING, 'dead']);
+    // 깨어난 뒤 답이 오면 살아 있는 것이다
+    const ok = new LinkMonitor(0);
+    expect(ok.tick(600_000)).toBe('ping');
+    ok.heard(600_300);
+    expect(run(ok, 600_000, 603_000)).toEqual([]);
+  });
+
+  it('다시 잇는 간격: 1초에서 두 배씩 15초까지, ±15% 를 흩뜨린다 (무한히 빠르게 다시 잇지 않는다)', () => {
+    expect([1, 2, 3, 4, 5, 6, 20].map((n) => reconnectDelay(n, 0.5))).toEqual([1000, 2000, 4000, 8000, 15_000, 15_000, 15_000]);
+    for (let n = 1; n <= 8; n++) {
+      const mid = reconnectDelay(n, 0.5);
+      expect(reconnectDelay(n, 0)).toBe(Math.round(mid * 0.85));
+      expect(reconnectDelay(n, 1)).toBe(Math.round(mid * 1.15));
+      expect(reconnectDelay(n, 0)).toBeGreaterThanOrEqual(850);
+    }
+    // 잘못된 값이 와도 0 이 되거나 한도를 넘지 않는다
+    expect(reconnectDelay(0, -3)).toBe(850);
+    expect(reconnectDelay(1e9, 9)).toBe(17_250);
+    // 포기하기 전까지 기다리는 시간의 합: 45초 안팎
+    const total = Array.from({ length: REALTIME_RULES.reconnectGiveUpAttempts }, (_, i) => reconnectDelay(i + 1, 0.5)).reduce((a, b) => a + b, 0);
+    expect(total).toBe(45_000);
   });
 });

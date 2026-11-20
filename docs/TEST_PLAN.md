@@ -374,6 +374,31 @@ API 서버와 DB 가 켜진 상태에서 확인합니다. 테스트 계정은 �
 | P21 | 봇·실시간 접속 뒤 DB | `analytics_events` 에 봇의 행이 없음. 광장·거리에 서 있는 것만으로 `gallery_enter` 가 늘지 않음 |
 | P22 | `await __audit()` (광장), `await __audit({ inside: { minX: -6.5, maxX: 6.5, minZ: -2.5, maxZ: 67 } })` (거리) | 잘림 0, 20% 넘게 가린 글자 면 없음 |
 
+### Q. 멀티플레이 안정성과 공개 권한 (0.15.1)
+
+준비: **다른 세션이 쓰는 개발 서버·DB 를 건드리지 않게 독립 서버로 한다** — DB `gallery_town_qa` 를 만들고(`docker exec momentgallery-db-1 psql -U gallery_town -d postgres -c 'create database gallery_town_qa'`, 그 주소로 `db:migrate`·`db:seed`), `preview_start` 로 `api-qa`(8797)·`web-qa`(5183)를 띄운다. 탭 둘을 `http://localhost:5183`(주인)과 `http://127.0.0.1:5183`(방문자)으로 열어 세션을 나눈다. 확인용 회원 셋(주인·방문자·관리자, 이메일 인증은 DB 에서 표시)과 주인의 공개 전시관(사진 둘 + 영상 하나). 가려진 탭은 3D 루프가 멈추므로 보려는 탭을 `tabs_select` 로 앞에 둔다. 끝나면 서버를 멈추고 DB 를 지우고(`drop database`), `apps/api/storage/uploads-qa`, 공용 Mailpit 의 내 확인용 메일만 지운다.
+
+**도구**: `__rt.status()`(`status`·`lagging`·`attempts`·`count`), `__rt.debug()`(소켓 상태, `timers` — 평소에는 `watch`·`sender` 만 true, `listeners` 는 1·1), `__rt.stats`(`connects`·`enters`·`pings`·`deadLinks`), `__gt.store.getState().lostGalleries`, 관리자 `GET /api/admin/realtime`. 응답 없는 서버는 확인용 API 프로세스를 `kill -STOP <pid>` / `kill -CONT <pid>` 로 만든다(8797 을 듣는 node).
+
+| # | 절차 | 기대 결과 |
+| --- | --- | --- |
+| Q1 | 주인·방문자가 광장 → 같은 거리 → 같은 전시관 | 곳마다 인원 2, 서로의 캐릭터·이름표. `connects` 는 1 그대로 |
+| Q2 | 방문자가 영상 작품의 플레이어를 재생 중일 때 주인이 `PATCH /galleries/:id {visibility: 'private'}` | 방문자: 0.1초 안에 "지금은 볼 수 없는 전시관입니다" 화면, 플레이어(`iframe`) 0, 확대 보기 닫힘, 장면의 메시 0, Room 없음. 그 뒤 나간 요청은 이탈 이벤트(404)와 거리 배정 새로 받기뿐. 주인은 그대로(혼자) |
+| Q3 | 방문자: 그 주소를 새로 고침 / 직접 열기 | "전시관을 찾을 수 없습니다". `GET /galleries/:id`·방명록·작품 소셜·댓글 404, 이미지 404(손님·다른 회원), `enter` 는 `denied gone` |
+| Q4 | 주인이 다시 공개 → 방문자가 "메인 광장으로 가기" → 다시 그 전시관 | 광장에 정상 입장, 다시 찾아가면 전시관이 보임(`lostGalleries` 비어 있음) |
+| Q5 | 방문자가 거리에 있는 동안 주인이 비공개로 → 방문자가 그 건물로 입장 | 받아 둔 자료로 잠깐(약 0.02초) 방이 뜨지만 이미지는 404 이고 곧 "볼 수 없는 전시관" 화면 |
+| Q6 | 방문자가 전시관에서 거리로 나가는 순간(이동 직후 0.05초)에 주인이 비공개로 | 방문자는 거리에 정상 입장(`online`), 안내 화면 없음, `lostGalleries` 0 — 뒤늦게 온 취소 알림은 버려짐 |
+| Q7 | 방문자가 사진을 확대해 보는 중 주인이 그 작품을 숨김(`PATCH /artworks/:id {hidden: true}`) / 영상을 재생 패널로 연 중 관리자가 숨김 | 0.1초 안에 확대 보기(플레이어)가 닫히고 그 작품이 벽에서 내려감. 방문자는 `online` 그대로, 요청은 `GET /galleries/:id` 한 번 |
+| Q8 | 확인용 API 를 `kill -STOP` (35초) → `kill -CONT` | 8초 뒤 "연결이 느립니다", 16초 뒤 `retrying`(다른 사람이 사라짐), 두 번째 실패부터 "다시 잇는 중" 안내. 재개하면 바로 같은 Room 에 `online`, 인원 2, 상대 한 명. 서버: 연결 2·사람 2 |
+| Q9 | `kill -STOP` 을 2분 유지 | 다시 잇는 시각이 1·2·4·8·15·15초 간격(+ 열리지 않는 8초씩), 약 110초 뒤 `failed` — "실시간 연결을 하지 못했습니다 … 다시 연결". 살아 있는 소켓은 늘 하나, 타이머는 `retry`·`sender` 뿐. "다시 연결"을 누르면 `connecting` → 8초 뒤 다시 `failed` |
+| Q10 | `kill -CONT` → "다시 연결" / 가려져 있던 다른 탭을 앞으로 | 누른 탭은 바로 `online`. 가려져 있던 탭도 앞으로 오면 바로 다시 이어 `online`. 서버: 연결 2·사람 2 (그동안 탭마다 열 번 안팎 시도했어도) |
+| Q11 | 장면을 0.1~0.3초 간격으로 스무 번 옮김 | `connects` 그대로, `__rt.debug()` 의 타이머는 `watch`·`sender` 뿐, 듣는 쪽 1·1, 마지막 장면에 `online` |
+| Q12 | 거리 배정 경계 (실제 경계를 기다리지 않음): DB 에 앞 기간·그 앞 기간의 배정 행을 넣고, 방문자 탭에서 `GET /streets/photo` 의 응답을 한 번만 **앞 기간의 ID·기간**으로 바꿔 받게 한 뒤 거리로 | 방문자는 `street:<앞 기간>` 에 `online`(걸어도 그대로), 새로 들어온 주인은 `street:<지금>` — 서로 보이지 않음. 방문자가 전시관에 다녀오면 거리에서 지금 배정을 받아 주인과 만남 |
+| Q13 | 같은 방법으로 **두 기간 전**의 배정을 받게 함 | `enter` 가 `gone` → 0.1초 안에 지금 배정을 다시 받아 그 Room 에 `online`, 주인과 만남. 연결은 그대로 |
+| Q14 | 기존 기능: 사진 확대, 영상 재생(`getPlayerState()` 1), 좋아요, 댓글 입력("wasd…")·등록, NPC | 그대로 동작. 댓글을 치는 동안 캐릭터가 움직이지 않음. NPC 는 `actor: 'npc'` 로 장면마다 그대로 |
+
+자동 테스트로만 보는 것: 공개 범위가 바뀌는 순간의 입장(되풀이해 주인만 남는지), 서버의 심장 박동이 응답 없는 연결을 끊고 Room 을 비우는 것(`rt.heartbeat()`), 시계를 넣은 6시간 경계(기간 1~3, `attachRealtime(server, { now })`), 브라우저 접속 모듈의 상태 기계(`net/presence.test.ts` — 가짜 소켓과 가짜 시계).
+
 ### I. 3D 글자와 배치 (안내판·간판·이름표·명패)
 
 3D 환경을 새로 만들거나 고친 뒤 PC 와 휴대폰 크기(375×812)에서 확인합니다. 기준은 DECISIONS D-071.

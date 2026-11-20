@@ -6,14 +6,20 @@
 // - 다른 사람의 움직임은 React 상태가 아니라 이 모듈의 객체에 쌓는다. 화면은 사람이 들어오고 나갈 때만 다시 그려지고
 //   (version), 걷는 동안에는 3D 루프가 이 객체를 읽을 뿐이다 — 영상 감상·댓글 입력 중에 화면이 다시 그려지지 않는다.
 // - NPC 는 여기에 없다. 이 목록에 있는 것은 서버가 알려 준 실제 사람뿐이다.
+// - 연결이 살아 있는지는 브라우저도 살핀다 (D-145): 조용하면 `ping` 으로 묻고, 답이 없으면 스스로 끊고 간격을 늘려 가며 다시 잇는다.
+//   서버가 응답 없이 멈추면 닫힘 알림이 오지 않기 때문이다. 다시 이으면 같은 Room 에 다시 들어간다 (서버가 이전 입장을 정리한다).
+// - 볼 수 없게 된 곳(`denied gone`)과 전시관 내용의 변경(`refresh`)은 듣는 쪽에 알리기만 한다 (`onRoomGone`·`onRoomRefresh`).
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import {
+  LinkMonitor,
   MotionTrack,
   NO_RECONNECT,
   REALTIME_PATH,
   REALTIME_RULES,
   closeReasonOf,
+  deniedApplies,
+  reconnectDelay,
   roomBaseOf,
   type AvatarCustomization,
   type MoveMode,
@@ -33,6 +39,8 @@ export type PresenceStatus =
   | 'online'
   /** 연결이 끊겨 다시 잇는 중 (서버가 내려갔거나 네트워크가 끊겼다) */
   | 'retrying'
+  /** 정해진 횟수만큼 다시 이어도 되지 않았다 (D-145). 드문드문 계속 해 보고, 사용자가 "다시 연결"을 누를 수 있다 */
+  | 'failed'
   /** 같은 계정이 다른 탭에서 이 Room 에 들어와 이 탭이 물러났다 */
   | 'replaced'
   /** 이 Room 의 모든 방이 찼다 (혼자 본다. 자리가 나면 다시 들어간다) */
@@ -52,9 +60,11 @@ interface PresenceState {
   instance: number;
   /** 잇지 못한 채 다시 시도한 횟수 (끊김 안내를 띄울지 정한다) */
   attempts: number;
+  /** 연결은 있지만 서버의 답이 늦다 (D-145). 잠깐의 지연이면 곧 풀리고, 계속되면 끊고 다시 잇는다 */
+  lagging: boolean;
 }
 
-export const usePresence = create<PresenceState>(() => ({ status: 'off', count: 0, version: 0, me: null, instance: 1, attempts: 0 }));
+export const usePresence = create<PresenceState>(() => ({ status: 'off', count: 0, version: 0, me: null, instance: 1, attempts: 0, lagging: false }));
 
 /** 다른 실제 사용자 한 명 */
 export interface RemotePlayer {
@@ -72,7 +82,7 @@ export const remotePlayers = new Map<string, RemotePlayer>();
 export const remotePoints: { x: number; z: number }[] = [];
 
 /** 주고받은 양과, 마지막 프레임에 그린 다른 사람 수 `shown` (개발 모드의 측정용) */
-export const presenceStats = { sentMessages: 0, sentBytes: 0, receivedMessages: 0, receivedBytes: 0, connects: 0, enters: 0, shown: 0 };
+export const presenceStats = { sentMessages: 0, sentBytes: 0, receivedMessages: 0, receivedBytes: 0, connects: 0, enters: 0, shown: 0, pings: 0, deadLinks: 0 };
 
 /** 서버 시각 − 이 브라우저의 performance.now(). 가장 빨리 도착한 메시지를 기준으로 삼는다 */
 let clockOffset = 0;
@@ -117,6 +127,22 @@ const SIM = (() => {
   return lag > 0 || jitter > 0 || loss > 0 ? { lag, jitter, loss, dropped: 0, delayed: 0 } : null;
 })();
 
+// ── Room 에 대해 서버가 알려 온 것 ───────────────────────
+// 이 모듈은 화면의 자료(전시관 목록, 거리 배정)를 모른다 — 듣는 쪽(data/roomEvents.ts)이 그것을 고친다.
+type RoomListener = (room: RoomTarget) => void;
+const goneListeners = new Set<RoomListener>();
+const refreshListeners = new Set<RoomListener>();
+/** 지금 있으려는 곳을 서버가 받지 않았다: 볼 수 없게 된 전시관, 받지 않는 거리 배정 (D-144, D-146). 돌려주는 함수로 그만 듣는다 */
+export function onRoomGone(fn: RoomListener): () => void {
+  goneListeners.add(fn);
+  return () => void goneListeners.delete(fn);
+}
+/** 들어와 있는 전시관의 내용이 바뀌었다 (작품이 숨겨지거나 지워짐, D-144) */
+export function onRoomRefresh(fn: RoomListener): () => void {
+  refreshListeners.add(fn);
+  return () => void refreshListeners.delete(fn);
+}
+
 // ── 연결 ────────────────────────────────────────────────
 let ws: WebSocket | null = null;
 /** 들어가 있으려는 곳. null 이면 어느 Room 에도 없다 */
@@ -125,10 +151,29 @@ let target: RoomTarget | null = null;
 let seq = 0;
 let joined = false;
 let attempts = 0;
-let retryTimer = 0;
 let last: { x: number; z: number; yaw: number; m: MoveMode } | null = null;
 let lastAvatar: AvatarCustomization | null = null;
-let senderStarted = false;
+let backgroundStarted = false;
+/** 열린 연결이 살아 있는지 살핀다 (D-145). 연결마다 새로 만든다 */
+let monitor: LinkMonitor | null = null;
+let lastOpenAt = -Infinity;
+
+// 타이머는 모두 여기에 둔다 — 걸려 있는 것이 무엇인지 한눈에 보이고(__rt.debug()), 같은 것을 두 번 걸지 않는다
+const timers = { retry: 0, connect: 0, watch: 0, answer: 0, enter: 0, full: 0, leave: 0, sender: 0 };
+type TimerName = keyof typeof timers;
+function stop(name: TimerName): void {
+  if (!timers[name]) return;
+  // setTimeout 과 setInterval 의 번호는 같은 곳에서 나온다 — 어느 쪽으로 지워도 된다
+  window.clearTimeout(timers[name]);
+  timers[name] = 0;
+}
+function after(name: TimerName, ms: number, fn: () => void): void {
+  stop(name);
+  timers[name] = window.setTimeout(() => {
+    timers[name] = 0;
+    fn();
+  }, ms);
+}
 
 function send(msg: unknown): void {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -138,35 +183,108 @@ function send(msg: unknown): void {
   ws.send(data);
 }
 
-let enterTimer = 0;
-
 function sendEnter(): void {
-  window.clearTimeout(enterTimer);
+  stop('enter');
+  stop('full');
   if (!target) return;
   // 내 캐릭터가 이 장면의 시작 자리에 놓인 뒤에 들어간다 (장면이 아직 그려지지 않았으면 조금 뒤에 다시 본다)
   if (!playerPlaced.ready) {
-    enterTimer = window.setTimeout(sendEnter, 60);
+    after('enter', 60, sendEnter);
     return;
   }
+  const socket = ws;
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
   joined = false;
   last = null;
   lastAvatar = useGame.getState().avatar;
   presenceStats.enters++;
   send({ t: 'enter', seq: ++seq, room: target, avatar: lastAvatar, x: round3(playerPosition.x), z: round3(playerPosition.z), yaw: round3(playerMotion.yaw), resume: resumeToken });
+  // 답이 오지 않으면(서버가 권한을 확인하다 멈춤) 이 연결을 버리고 다시 잇는다
+  after('answer', REALTIME_RULES.enterTimeoutMs, () => lost(socket, null));
+}
+
+/** 연결에 걸어 둔 것(타이머·핸들러)을 모두 떼고 닫는다. 그 뒤에 늦게 오는 이벤트는 아무것도 하지 않는다 */
+function release(socket: WebSocket): void {
+  stop('connect');
+  stop('watch');
+  stop('answer');
+  stop('enter');
+  stop('full');
+  monitor = null;
+  socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+  try {
+    // 응답 없는 서버는 닫기에도 답하지 않는다 — 닫힘을 기다리지 않고 바로 놓는다
+    socket.close();
+  } catch {
+    // 이미 닫힌 것
+  }
+}
+
+/**
+ * 연결을 잃었다: 서버가 닫았거나(code), 열리지 않았거나, 살펴보니 죽어 있었다(code = null).
+ * 한 연결에 한 번만 처리한다 — 죽었다고 보고 버린 연결의 닫힘 알림이 뒤늦게 와도 다시 잇기를 두 번 걸지 않는다.
+ */
+function lost(socket: WebSocket, code: number | null): void {
+  if (ws !== socket) return;
+  ws = null;
+  release(socket);
+  joined = false;
+  clearRemotes();
+  const reason = code === null ? null : closeReasonOf(code);
+  if (!target || (reason && NO_RECONNECT.includes(reason))) {
+    usePresence.setState((s) => ({ status: 'off', me: null, count: 0, lagging: false, version: s.version + 1 }));
+    return;
+  }
+  // 로그인 상태가 바뀌어 서버가 끝낸 연결은 바로 다시 잇는다 (지금의 쿠키로 — 로그아웃했으면 손님으로)
+  const soon = reason === 'session';
+  if (!soon) attempts++;
+  // 정해진 횟수만큼 잇지 못했으면 "연결하지 못했다"고 알리고, 그 뒤로는 드문드문 다시 해 본다 (D-145)
+  const gaveUp = attempts > REALTIME_RULES.reconnectGiveUpAttempts;
+  usePresence.setState((s) => ({ status: soon ? 'connecting' : gaveUp ? 'failed' : 'retrying', me: null, count: 0, lagging: false, version: s.version + 1, attempts }));
+  after('retry', soon ? 150 : gaveUp ? REALTIME_RULES.reconnectSlowMs : reconnectDelay(attempts, Math.random()), open);
+}
+
+/** 열린 연결을 살핀다: 조용하면 묻고, 답이 늦으면 "느림"으로 표시하고, 끝내 답이 없으면 죽은 것으로 보고 다시 잇는다 */
+function watch(socket: WebSocket): void {
+  if (ws !== socket || !monitor) return;
+  const now = performance.now();
+  const action = monitor.tick(now);
+  if (action === 'dead') {
+    presenceStats.deadLinks++;
+    lost(socket, null);
+    return;
+  }
+  if (action === 'ping') {
+    presenceStats.pings++;
+    send({ t: 'ping' });
+  }
+  const lagging = monitor.slow(now);
+  if (lagging !== usePresence.getState().lagging) usePresence.setState({ lagging });
 }
 
 function open(): void {
-  window.clearTimeout(retryTimer);
+  stop('retry');
   if (ws || !target) return;
   const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
   const socket = new WebSocket(`${scheme}://${window.location.host}${REALTIME_PATH}`);
   ws = socket;
+  lastOpenAt = performance.now();
   presenceStats.connects++;
+  // 응답 없는 서버에는 연결이 열리지도 닫히지도 않은 채 머문다 — 기다리는 시간을 정해 둔다
+  after('connect', REALTIME_RULES.connectTimeoutMs, () => lost(socket, null));
   socket.onopen = () => {
-    if (ws === socket) sendEnter();
+    if (ws !== socket) return;
+    stop('connect');
+    monitor = new LinkMonitor(performance.now());
+    stop('watch');
+    timers.watch = window.setInterval(() => watch(socket), REALTIME_RULES.watchTickMs);
+    sendEnter();
   };
   socket.onmessage = (e) => {
     if (ws !== socket || typeof e.data !== 'string') return;
+    // 무엇이든 왔으면 연결은 살아 있다
+    monitor?.heard(performance.now());
+    if (usePresence.getState().lagging) usePresence.setState({ lagging: false });
     presenceStats.receivedMessages++;
     presenceStats.receivedBytes += e.data.length;
     let msg: ServerMessage;
@@ -186,32 +304,15 @@ function open(): void {
     }
     handle(msg);
   };
-  socket.onclose = (e) => {
-    if (ws !== socket) return;
-    ws = null;
-    joined = false;
-    clearRemotes();
-    if (!target) {
-      usePresence.setState((s) => ({ status: 'off', me: null, count: 0, version: s.version + 1 }));
-      return;
-    }
-    const reason = closeReasonOf(e.code);
-    if (reason && NO_RECONNECT.includes(reason)) {
-      usePresence.setState((s) => ({ status: 'off', me: null, count: 0, version: s.version + 1 }));
-      return;
-    }
-    // 로그인 상태가 바뀌어 서버가 끝낸 연결은 바로 다시 잇는다 (지금의 쿠키로 — 로그아웃했으면 손님으로)
-    const soon = reason === 'session';
-    if (!soon) attempts++;
-    usePresence.setState((s) => ({ status: soon ? 'connecting' : 'retrying', me: null, count: 0, version: s.version + 1, attempts }));
-    retryTimer = window.setTimeout(open, soon ? 150 : Math.min(REALTIME_RULES.reconnectMaxMs, REALTIME_RULES.reconnectBaseMs * 2 ** Math.min(attempts - 1, 5)));
-  };
+  socket.onclose = (e) => lost(socket, e.code);
 }
 
 function handle(msg: ServerMessage): void {
+  if (msg.t === 'pong') return;
   if (msg.t === 'welcome') {
     // 그사이 다른 곳으로 갔으면 앞 요청의 답은 버린다
     if (msg.seq !== seq) return;
+    stop('answer');
     attempts = 0;
     joined = true;
     clockOffset = msg.now - performance.now();
@@ -223,18 +324,27 @@ function handle(msg: ServerMessage): void {
     return;
   }
   if (msg.t === 'denied') {
-    if (msg.seq !== seq) return;
+    // 번호와 Room 이름이 지금 있으려는 곳의 것일 때만 따른다 — 다른 곳으로 가는 사이에 온 것은 버린다 (D-144)
+    if (!deniedApplies(msg, seq, target)) return;
+    const room = target!;
+    stop('answer');
     joined = false;
     clearRemotes();
     usePresence.setState((s) => ({ status: msg.reason, me: null, count: 0, version: s.version + 1 }));
     // 가득 찼으면 조금 뒤에 다시 들어가 본다
     if (msg.reason === 'full') {
       const at = seq;
-      window.setTimeout(() => at === seq && target && sendEnter(), REALTIME_RULES.reconnectMaxMs);
+      after('full', REALTIME_RULES.reconnectMaxMs, () => at === seq && target && sendEnter());
     }
+    // 볼 수 없게 된 곳: 화면의 자료를 가진 쪽이 그 장면을 닫는다
+    if (msg.reason === 'gone') for (const fn of [...goneListeners]) fn(room);
     return;
   }
   if (!joined) return;
+  if (msg.t === 'refresh') {
+    if (target && msg.room === roomBaseOf(target)) for (const fn of [...refreshListeners]) fn(target);
+    return;
+  }
   if (msg.t === 'state') {
     // 가장 덜 늦게 온 메시지에 맞춰 시계를 조금씩 고친다 (늦게 온 것은 서버 시각이 더 과거로 보인다)
     clockOffset = Math.max(clockOffset - 0.2, msg.now - performance.now());
@@ -262,11 +372,22 @@ function handle(msg: ServerMessage): void {
   }
 }
 
-/** 내 모습 보내기: 초당 10번을 넘지 않게, 달라진 것이 있을 때만. 탭이 떠 있는 동안 한 번만 건다 */
-function startSender(): void {
-  if (senderStarted) return;
-  senderStarted = true;
-  window.setInterval(() => {
+/**
+ * 다시 잇기를 기다리는 중이면 지금 해 본다 (네트워크가 돌아왔다, 탭이 다시 보인다, 서버에 다시 닿았다).
+ * 상태 표시는 바꾸지 않는다 — 되면 `online`, 안 되면 하던 대로 기다린다. 잇달아 불려도 2초에 한 번만 한다.
+ */
+export function kickPresence(): void {
+  if (ws || !target || !timers.retry) return;
+  if (performance.now() - lastOpenAt < 2000) return;
+  open();
+}
+
+/** 이 탭이 떠 있는 동안 한 번만 건다: 내 모습 보내기, 그리고 다시 이을 기회를 알려 주는 브라우저 이벤트 */
+function startBackground(): void {
+  if (backgroundStarted) return;
+  backgroundStarted = true;
+  // 내 모습 보내기: 초당 10번을 넘지 않게, 달라진 것이 있을 때만
+  timers.sender = window.setInterval(() => {
     if (!joined) return;
     const avatar = useGame.getState().avatar;
     if (avatar !== lastAvatar) {
@@ -278,10 +399,12 @@ function startSender(): void {
     last = next;
     send({ t: 'move', ...next });
   }, REALTIME_RULES.sendIntervalMs);
-  // 탭이 가려지면 3D 루프가 멈춘다 — 걷는 중이었다면 멈춘 것으로 알린다
   document.addEventListener('visibilitychange', () => {
+    // 탭이 가려지면 3D 루프가 멈춘다 — 걷는 중이었다면 멈춘 것으로 알린다
     if (document.hidden) playerMotion.mode = 0;
+    else kickPresence();
   });
+  window.addEventListener('online', kickPresence);
 }
 
 /**
@@ -290,24 +413,28 @@ function startSender(): void {
  * null 이면 어느 Room 에도 들어가지 않는다 (연결은 둔다).
  */
 export function setRoom(next: RoomTarget | null): void {
-  window.clearTimeout(leaveTimer);
+  stop('leave');
   if ((next ? roomBaseOf(next) : null) === (target ? roomBaseOf(target) : null)) return;
   target = next;
   joined = false;
   clearRemotes();
   if (!next) {
     seq++;
+    stop('answer');
+    stop('enter');
+    stop('full');
+    stop('retry');
     send({ t: 'leave' });
     usePresence.setState((s) => ({ status: 'off', me: null, count: 0, version: s.version + 1 }));
     return;
   }
-  startSender();
-  usePresence.setState((s) => ({ status: 'connecting', me: null, count: 0, version: s.version + 1 }));
+  startBackground();
+  // 잇지 못해 기다리는 중이면(다시 잇는 중·연결 실패) 그 표시를 그대로 둔다 — 장면을 옮겼다고 안내가 사라졌다 나타나지 않게
+  const waiting = !ws && timers.retry !== 0;
+  if (!waiting) usePresence.setState((s) => ({ status: 'connecting', me: null, count: 0, version: s.version + 1 }));
   if (ws?.readyState === WebSocket.OPEN) sendEnter();
-  else open();
+  else if (!waiting) open();
 }
-
-let leaveTimer = 0;
 
 /**
  * 장면(광장·거리·전시관)이 자기 Room 에 들어가 있게 한다 (D-141). 장면 컴포넌트 안에서 부른다 —
@@ -323,18 +450,21 @@ export function usePresenceRoom(room: RoomTarget | null): void {
     setRoom(key ? room : null);
     return () => {
       // 다음 장면이 곧바로 다른 Room 에 들어가면 이 "나가기"는 취소된다 (나갔다 들어오느라 깜빡이지 않게)
-      window.clearTimeout(leaveTimer);
-      leaveTimer = window.setTimeout(() => setRoom(null), 0);
+      after('leave', 0, () => setRoom(null));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 같은 Room 이면 다시 들어가지 않는다
   }, [key]);
 }
 
-/** 지금 Room 에 다시 들어간다 (다른 탭에 밀려난 뒤 "여기서 다시 보기" — 그러면 그 탭이 물러난다) */
+/**
+ * 지금 Room 에 다시 들어간다: 다른 탭에 밀려난 뒤 "여기서 다시 보기"(그러면 그 탭이 물러난다),
+ * 연결하지 못했다는 안내의 "다시 연결". 이미 잇는 중이면 그대로 둔다.
+ */
 export function reconnectPresence(): void {
   if (!target) return;
+  if (ws && ws.readyState !== WebSocket.OPEN) return;
   usePresence.setState({ status: 'connecting' });
-  if (ws?.readyState === WebSocket.OPEN) sendEnter();
+  if (ws) sendEnter();
   else open();
 }
 
@@ -343,20 +473,30 @@ export function reconnectPresence(): void {
  * 로그아웃은 서버도 그 세션의 연결을 끝내지만(D-137), 이 탭은 기다리지 않고 바로 새 신원으로 들어간다.
  */
 export function resetPresenceConnection(): void {
-  window.clearTimeout(retryTimer);
+  stop('retry');
   const socket = ws;
   ws = null;
   joined = false;
-  socket?.close(1000, 'identity changed');
+  if (socket) release(socket);
   clearRemotes();
   attempts = 0;
   if (target) {
-    usePresence.setState((s) => ({ status: 'connecting', me: null, count: 0, version: s.version + 1 }));
+    usePresence.setState((s) => ({ status: 'connecting', me: null, count: 0, lagging: false, version: s.version + 1, attempts: 0 }));
     open();
   }
 }
 
-// 개발 모드: 콘솔·자동 검증에서 접속 상태를 본다 (__rt.remotes, __rt.stats, __rt.status())
+/** 지금 걸려 있는 것 (개발 모드의 확인용): 소켓의 상태와 타이머. 연결이 하나이고 타이머가 쌓이지 않는지 본다 */
+const debug = () => ({
+  socket: ws ? (['connecting', 'open', 'closing', 'closed'] as const)[ws.readyState] : null,
+  joined,
+  seq,
+  attempts,
+  timers: Object.fromEntries(Object.entries(timers).map(([k, v]) => [k, v !== 0])) as Record<TimerName, boolean>,
+  listeners: { gone: goneListeners.size, refresh: refreshListeners.size },
+});
+
+// 개발 모드: 콘솔·자동 검증에서 접속 상태를 본다 (__rt.remotes, __rt.stats, __rt.status(), __rt.debug())
 if (import.meta.env.DEV && typeof window !== 'undefined') {
-  (window as unknown as { __rt?: unknown }).__rt = { remotes: remotePlayers, points: remotePoints, stats: presenceStats, status: () => usePresence.getState(), serverNow, target: () => target, sim: SIM };
+  (window as unknown as { __rt?: unknown }).__rt = { remotes: remotePlayers, points: remotePoints, stats: presenceStats, status: () => usePresence.getState(), serverNow, target: () => target, sim: SIM, debug };
 }

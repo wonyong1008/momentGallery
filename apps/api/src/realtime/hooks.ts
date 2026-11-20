@@ -8,4 +8,9 @@ export const realtimeHooks = {
   userSessionsEnded: (_userId: string, _keepSessionId?: string | null): void => {},
   /** 전시관이 지워졌거나 공개 범위·가구가 바뀌었다. 볼 수 없게 된 사람을 내보내고 공간을 새로 읽는다 */
   galleryChanged: (_galleryId: string): void => {},
+  /**
+   * 전시관의 작품이 숨겨지거나(주인의 비공개, 관리자의 숨김·삭제 처리) 지워졌다 (D-144).
+   * 그 전시관에 들어와 있는 사람의 브라우저가 전시관을 다시 받게 한다 — 이미 벽에 걸려 있던 작품이 화면에서 내려간다
+   */
+  galleryContentChanged: (_galleryId: string): void => {},
 };

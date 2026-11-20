@@ -1,5 +1,6 @@
 // 관리자 API (/api/admin/*). 모든 요청이 requireAdmin 을 지난다 — 로그인 전 401, 관리자가 아니면 403 (D-105).
 // 관리자를 만들거나 역할을 바꾸는 API, 조치 이력을 고치거나 지우는 API 는 두지 않는다.
+import { realtimeHooks } from '../realtime/hooks';
 import { realtime } from '../realtime/socket';
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
@@ -96,7 +97,12 @@ export function adminRoutes() {
   app.post(
     '/artworks/:id/moderation',
     zValidator('json', z.object({ action: z.enum(MODERATION_ACTIONS), reason, resolveReports: z.boolean().default(false) }), onInvalid),
-    async (c) => c.json(await moderateArtwork(currentUser(c), idParam(c), c.req.valid('json'))),
+    async (c) => {
+      const { galleryId, ...result } = await moderateArtwork(currentUser(c), idParam(c), c.req.valid('json'));
+      // 그 전시관에 들어와 있는 방문자의 화면에서도 바로 내린다 (또는 다시 건다) — 브라우저가 자기 권한으로 전시관을 다시 받는다 (D-144)
+      realtimeHooks.galleryContentChanged(galleryId);
+      return c.json(result);
+    },
   );
 
   app.get('/reports', zValidator('query', z.object({ ...paging, status: z.enum([...REPORT_STATUSES, 'open']).optional() }), onInvalid), async (c) => c.json(await listReports(c.req.valid('query'))));

@@ -3,7 +3,7 @@
 // 들어간 전시관)만 받아 이 목록에 더한다. 모든 공개 전시관을 한꺼번에 받지 않는다 (D-102).
 // (API 서버 없이 프론트엔드만 띄워도 광장과 운영자 전시관은 볼 수 있다.)
 import { normalizeDecor, seedArtworkId, seedFrames, seedImagePath, type SeedGallery } from '@gallery-town/shared';
-import { api } from '../api/client';
+import { ApiError, api } from '../api/client';
 import { useGame } from '../store';
 import seed from './seed/galleries.json';
 import type { CategoryId, ExteriorStyle, Gallery, InteriorTheme } from './types';
@@ -131,6 +131,55 @@ export function upsertGallery(gallery: Gallery): void {
 export function removeGallery(id: string): void {
   GALLERIES = GALLERIES.filter((g) => g.id !== id);
   changed();
+}
+
+const SEED_IDS: ReadonlySet<string> = new Set(SEED_GALLERIES.map((g) => g.id));
+
+/**
+ * 서버가 "더는 볼 수 없다"고 한 전시관을 이 브라우저에서 치운다 (D-144): 주인이 비공개로 바꿨거나 지웠다.
+ * 목록에서 빼고, 그 전시관의 확대 보기(영상 플레이어 포함)·방명록·안내를 닫고, "볼 수 없는 전시관"으로 표시해
+ * 3D 장면이 내려가게 한다. 다시 받으려는 요청은 서버가 막는다(전시관 404, 이미지 404, Room 입장 거절) — 여기서는 화면만 정리한다.
+ * 이미 받아 화면에 그렸던 것까지 되돌릴 수는 없다.
+ * 번들에 들어 있는 큐레이터 전시관은 치우지 않는다 (누구에게나 공개된 예시이고 앱에 들어 있다). 치웠으면 true.
+ */
+export function revokeGallery(id: string): boolean {
+  if (SEED_IDS.has(id)) return false;
+  GALLERIES = GALLERIES.filter((g) => g.id !== id);
+  for (const category of Object.keys(PLAZA) as CategoryId[]) if (PLAZA[category] === id) delete PLAZA[category];
+  useGame.getState().galleryLost(id);
+  return true;
+}
+
+const rechecking = new Map<string, { again: boolean }>();
+
+/**
+ * 들어와 있는 전시관을 서버에서 다시 받는다 (D-144): 작품이 숨겨지거나 지워졌다는 알림을 받았을 때.
+ * 응답은 보는 사람의 권한에 맞춘 것이라, 숨겨진 작품은 목록에서 빠져 벽에서 내려가고 그 작품의 확대 보기는 닫힌다.
+ * 볼 수 없는 전시관(404)이 됐으면 치운다. 서버에 닿지 않으면 그대로 둔다. 알림이 몰려와도 요청은 하나씩만 한다.
+ */
+export async function recheckGallery(id: string): Promise<void> {
+  const running = rechecking.get(id);
+  if (running) {
+    running.again = true;
+    return;
+  }
+  const state = { again: false };
+  rechecking.set(id, state);
+  try {
+    do {
+      state.again = false;
+      try {
+        const g = await api.gallery(id);
+        upsertGallery(g);
+        useGame.getState().syncLightbox(g);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) revokeGallery(id);
+        return;
+      }
+    } while (state.again);
+  } finally {
+    rechecking.delete(id);
+  }
 }
 
 /** 다른 전시관 추천 (예시 데이터일 때만 — 서버에 닿으면 GET /galleries/:id/related): 같은 주제 우선, 나머지는 목록 순서대로 채운다. */

@@ -366,7 +366,7 @@ export async function moderateArtwork(admin: UserRow, artworkId: string, input: 
       reason: input.reason,
       createdAt: now,
     });
-    return { id: artworkId, status: after.status, moderationReason, resolvedReportIds };
+    return { id: artworkId, galleryId: row.galleryId, status: after.status, moderationReason, resolvedReportIds };
   });
 }
 

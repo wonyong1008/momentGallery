@@ -8,6 +8,7 @@ import { artworkReports, artworks, galleries, galleryLayouts } from '../db/schem
 import { artworkOrder, canView, requireOwnedArtwork, storageKeysOf, toArtworkDtos } from '../galleryData';
 import { badRequest, conflict, isUniqueViolation, notFound } from '../lib/errors';
 import { rateLimit } from '../lib/rateLimit';
+import { realtimeHooks } from '../realtime/hooks';
 import { resolveSlots } from '../lib/slots';
 import type { Storage } from '../lib/storage';
 import { currentUser, requireVerified, type AppEnv } from '../session';
@@ -71,6 +72,8 @@ export function artworkRoutes(deps: { storage: Storage }) {
       await touchGallery(tx, gallery.id);
       return toArtworkDtos(rows, slots, { withStatus: true }).artworks.find((a) => a.id === self.id)!;
     });
+    // 숨기거나 다시 보이게 했으면 그 전시관에 들어와 있는 사람의 화면도 바로 맞춘다 (D-144)
+    if (input.hidden !== undefined && input.hidden !== artwork.ownerHidden) realtimeHooks.galleryContentChanged(gallery.id);
     return c.json(dto);
   });
 
@@ -121,6 +124,8 @@ export function artworkRoutes(deps: { storage: Storage }) {
       }
       await touchGallery(tx, gallery.id);
     });
+    // 지운 작품이 방문자의 벽에 남아 있지 않게 한다 (D-144)
+    realtimeHooks.galleryContentChanged(gallery.id);
     // 올린 사진만 파일이 있다 (영상 작품은 영상 ID 뿐이고, 큐레이터 사진은 웹의 정적 파일이다)
     for (const key of storageKeysOf([artwork])) {
       await deps.storage.delete(key).catch((err: unknown) => console.error('[storage] 삭제 실패:', key, err));

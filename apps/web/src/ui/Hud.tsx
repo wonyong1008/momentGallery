@@ -91,11 +91,13 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 
 /**
  * 실시간 연결에 대해 알릴 일이 있을 때만 뜨는 안내 (D-134, D-143): 같은 계정으로 다른 탭에서 들어와 이 탭이 밀려났을 때(다시 잇는 버튼),
- * 그 장소의 모든 방이 찼을 때, 서버와의 연결이 끊겨 다시 잇는 중일 때. 평소에는 아무것도 띄우지 않는다.
+ * 그 장소의 모든 방이 찼을 때, 서버와의 연결이 끊겨 다시 잇는 중일 때, 끝내 잇지 못했을 때(다시 연결 버튼), 서버의 답이 늦을 때 (D-145).
+ * 평소에는 아무것도 띄우지 않는다.
  */
 function PresenceChip() {
   const status = usePresence((s) => s.status);
   const attempts = usePresence((s) => s.attempts);
+  const lagging = usePresence((s) => s.lagging);
   if (status === 'replaced') {
     return (
       <p className="presence-chip glass" role="status">
@@ -118,6 +120,25 @@ function PresenceChip() {
     return (
       <p className="presence-chip glass" role="status">
         실시간 연결이 끊겨 다시 잇는 중입니다. 그동안 다른 사람의 모습은 보이지 않습니다.
+      </p>
+    );
+  }
+  // 정해진 횟수만큼 다시 이어도 되지 않았다 (D-145). 드문드문 계속 해 보지만, 기다리지 않고 직접 다시 해 볼 수 있게 한다
+  if (status === 'failed') {
+    return (
+      <p className="presence-chip glass" role="status">
+        실시간 연결을 하지 못했습니다. 전시는 그대로 둘러볼 수 있고, 다른 사람의 모습은 보이지 않습니다.{' '}
+        <button type="button" className="link" onClick={reconnectPresence}>
+          다시 연결
+        </button>
+      </p>
+    );
+  }
+  // 연결은 있는데 서버의 답이 늦다: 잠깐이면 곧 사라지고, 계속되면 위의 "다시 잇는 중"으로 넘어간다
+  if (status === 'online' && lagging) {
+    return (
+      <p className="presence-chip glass" role="status">
+        연결이 느립니다. 다른 사람의 움직임이 늦게 보일 수 있습니다.
       </p>
     );
   }

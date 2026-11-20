@@ -5,6 +5,8 @@
 //   · 회원이면 그 세션이 아직 살아 있는가 (로그아웃·만료·무효화됐으면 연결을 끝낸다)
 //   · 광장: 누구나 · 거리: 저장된 거리 배정이고 지금 또는 바로 전 기간의 것 · 전시관: HTTP API 와 같은 `canView`
 // 맺어 둔 연결도 그대로 믿지 않는다: 로그아웃·비밀번호 변경은 바로(hooks), 그 밖의 만료·무효화와 전시관의 공개 범위는 1분마다 다시 확인한다.
+// 전시관의 공개 범위가 바뀌면 바로(hooks) 그 Room 의 사람을 다시 확인해 볼 수 없게 된 사람을 내보내고(`denied gone`),
+// 그 순간 들어오던 사람의 입장 확인도 다시 한다 (D-144). 거리 Room 은 다시 확인하지 않는다 — 있던 사람은 보던 배정에 그대로 남는다 (D-146).
 // 브라우저가 보낸 사용자 ID·이름·권한은 어디에서도 읽지 않는다.
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
@@ -94,6 +96,8 @@ export interface Realtime {
   hub: RealtimeHub;
   /** 맺어 둔 연결의 세션과 전시관 접근 권한을 다시 확인한다 (타이머가 1분마다 부른다) */
   revalidate(): Promise<void>;
+  /** 연결이 살아 있는지 묻고, 지난번 물음에 답하지 않은 연결을 끊는다 (타이머가 20초마다 부른다) */
+  heartbeat(): void;
   close(): Promise<void>;
 }
 
@@ -105,9 +109,20 @@ export const realtime = {
   count: (base: string): number => current?.hub.count(base) ?? 0,
 };
 
-export function attachRealtime(server: Server): Realtime {
+export interface RealtimeOptions {
+  /** 지금 시각 (거리 배정의 기간을 정한다). 테스트가 6시간 경계를 기다리지 않고 넘기는 데 쓴다 */
+  now?: () => Date;
+}
+
+export function attachRealtime(server: Server, options: RealtimeOptions = {}): Realtime {
+  const clock = options.now ?? (() => new Date());
   const sockets = new Map<string, WebSocket>();
   const alive = new Map<string, boolean>();
+  /**
+   * 전시관의 접근 권한이 바뀔 때마다 오른다 (D-144). 입장 확인(DB 조회)을 하는 사이에 이 값이 바뀌었으면 확인을 다시 한다 —
+   * "공개일 때 확인을 시작해 비공개가 된 뒤에 들어오는" 틈을 막는다. 훅은 DB 가 바뀐 뒤에 불리므로 다시 한 확인은 새 값을 본다
+   */
+  let accessEpoch = 0;
   const hub = new RealtimeHub(
     {
       send(connId, data) {
@@ -160,7 +175,19 @@ export function attachRealtime(server: Server): Realtime {
                 hub.closeMembers((m) => m.sessionId === identity.sessionId);
                 return;
               }
-              const access = await authorize(request.room, userId);
+              let access: Access;
+              let tries = 0;
+              for (;;) {
+                const epoch = accessEpoch;
+                access = await authorize(request.room, userId, clock());
+                if (epoch === accessEpoch || !access.ok || request.room.kind !== 'gallery') break;
+                // 확인하는 사이에 어느 전시관의 접근 권한이 바뀌었다: 다시 확인한다. 계속 바뀌기만 하면 들이지 않는다
+                if (++tries >= 3) {
+                  access = { ok: false, reason: 'gone' };
+                  break;
+                }
+              }
+              // 여기서부터 enter 까지는 한 번에 이어진다 (그사이에 권한이 바뀔 틈이 없다)
               if (access.ok) hub.enter(connId, request.seq, access.base, access.space);
               else hub.deny(connId, request.seq, access.reason);
             })
@@ -207,12 +234,18 @@ export function attachRealtime(server: Server): Realtime {
   const logError = (what: string) => (err: unknown) => console.error(`[realtime] ${what}:`, err);
   realtimeHooks.sessionEnded = (sessionId) => void hub.closeMembers((m) => m.sessionId === sessionId);
   realtimeHooks.userSessionsEnded = (userId, keep) => void hub.closeMembers((m) => m.userId === userId && m.sessionId !== keep);
-  realtimeHooks.galleryChanged = (galleryId) => void galleryChanged(galleryId).catch(logError('전시관 접근 다시 확인 실패'));
+  realtimeHooks.galleryChanged = (galleryId) => {
+    accessEpoch++;
+    void galleryChanged(galleryId).catch(logError('전시관 접근 다시 확인 실패'));
+  };
+  realtimeHooks.galleryContentChanged = (galleryId) => void hub.notifyChanged(roomBaseOf({ kind: 'gallery', galleryId }));
 
   // 바뀐 위치 내보내기 (인스턴스별로 묶어서)
   const ticker = setInterval(() => hub.tick(), REALTIME_RULES.tickMs);
-  // 살아 있는지 확인: 지난번 물음에 답이 없으면 끊는다
-  const heartbeat = setInterval(() => {
+  // 살아 있는지 확인 (프로토콜의 ping 프레임 — 브라우저는 알아서 pong 으로 답한다): 지난번 물음에 답이 없으면 끊는다.
+  // 반쯤 끊긴 연결이 Room 에 남아 있지 않게 한다 — 그 사람이 마지막이었다면 Room 도 함께 없어진다.
+  // 브라우저가 서버를 살피는 것은 이것과 별개다 (메시지 `ping` → `pong`, D-145)
+  const beat = () => {
     for (const [connId, ws] of sockets) {
       if (!alive.get(connId)) {
         hub.dropIdle(connId);
@@ -222,7 +255,8 @@ export function attachRealtime(server: Server): Realtime {
       alive.set(connId, false);
       ws.ping();
     }
-  }, REALTIME_RULES.heartbeatMs);
+  };
+  const heartbeat = setInterval(beat, REALTIME_RULES.heartbeatMs);
   const checker = setInterval(() => void revalidate().catch(logError('연결 다시 확인 실패')), REALTIME_RULES.revalidateMs);
   ticker.unref();
   heartbeat.unref();
@@ -231,6 +265,7 @@ export function attachRealtime(server: Server): Realtime {
   const self: Realtime = {
     hub,
     revalidate,
+    heartbeat: beat,
     async close() {
       clearInterval(ticker);
       clearInterval(heartbeat);
@@ -239,6 +274,7 @@ export function attachRealtime(server: Server): Realtime {
       realtimeHooks.sessionEnded = () => {};
       realtimeHooks.userSessionsEnded = () => {};
       realtimeHooks.galleryChanged = () => {};
+      realtimeHooks.galleryContentChanged = () => {};
       // 서버가 내려간다는 것을 알 수 있게 정상 종료 코드(1001)로 닫는다 — 브라우저는 다시 잇는다
       for (const ws of sockets.values()) ws.close(1001, 'server shutting down');
       await new Promise<void>((resolve) => wss.close(() => resolve()));

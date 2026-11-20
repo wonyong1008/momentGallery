@@ -12,6 +12,26 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev:api"],
       "port": 8787
+    },
+    {
+      "name": "api-qa",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=8797",
+        "DATABASE_URL=postgres://gallery_town:gallery_town_dev@127.0.0.1:5432/gallery_town_qa",
+        "WEB_ORIGIN=http://localhost:5183,http://127.0.0.1:5183",
+        "UPLOAD_DIR=apps/api/storage/uploads-qa",
+        "npm",
+        "run",
+        "dev:api"
+      ],
+      "port": 8797
+    },
+    {
+      "name": "web-qa",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["API_URL=http://127.0.0.1:8797", "npm", "run", "dev", "-w", "@gallery-town/web", "--", "--port", "5183", "--strictPort"],
+      "port": 5183
     }
   ]
 }

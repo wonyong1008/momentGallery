@@ -46,6 +46,21 @@ export const REALTIME_RULES = {
   /** 끊겼을 때 다시 잇는 간격: 처음, 최대 (두 배씩 늘린다) */
   reconnectBaseMs: 1000,
   reconnectMaxMs: 15_000,
+  /** 이만큼 이어서 잇지 못하면 "연결하지 못했다"고 알리고, 그 뒤로는 reconnectSlowMs 마다 한 번씩만 다시 해 본다 (D-145) */
+  reconnectGiveUpAttempts: 6,
+  reconnectSlowMs: 60_000,
+  /** 브라우저가 연결을 살피는 간격 */
+  watchTickMs: 1000,
+  /** 서버에게서 이만큼 아무것도 오지 않으면 브라우저가 묻는다 (`ping` → `pong`). 묻고도 조용하면 같은 간격으로 다시 묻는다 */
+  pingIntervalMs: 4000,
+  /** 이만큼 조용하면 "연결이 느리다"고 본다 (연결은 그대로 둔다) */
+  slowAfterMs: 8000,
+  /** 이만큼 조용하면 연결이 죽은 것으로 보고 브라우저가 스스로 끊고 다시 잇는다 */
+  deadAfterMs: 16_000,
+  /** 연결을 시작하고 이만큼 열리지 않으면 그만두고 다시 잇는다 */
+  connectTimeoutMs: 8000,
+  /** 입장을 요청하고 이만큼 답(welcome·denied)이 없으면 연결을 버리고 다시 잇는다 */
+  enterTimeoutMs: 10_000,
   /** 나타나고 사라지는 데 걸리는 시간 (초) */
   fadeSeconds: 0.45,
 } as const;
@@ -121,7 +136,12 @@ export type ClientMessage =
   /** 지금 Room 에서 나온다 (연결은 둔다) */
   | { t: 'leave' }
   | { t: 'move'; x: number; z: number; yaw: number; m: MoveMode }
-  | { t: 'avatar'; avatar: AvatarCustomization };
+  | { t: 'avatar'; avatar: AvatarCustomization }
+  /**
+   * 서버가 살아 있는지 묻는다 (D-145). 브라우저의 WebSocket 은 프로토콜의 ping 프레임을 보낼 수도, 서버가 보낸 것을 볼 수도 없어서
+   * (서버의 ping 에는 브라우저가 알아서 pong 으로 답할 뿐이다) 메시지로 묻는다. 서버는 `pong` 으로 답한다
+   */
+  | { t: 'ping' };
 
 /** 위치 묶음의 한 줄: [공개 ID, x, z, yaw, 움직임] */
 export type StateRow = [id: string, x: number, z: number, yaw: number, m: MoveMode];
@@ -129,12 +149,19 @@ export type StateRow = [id: string, x: number, z: number, yaw: number, m: MoveMo
 export type ServerMessage =
   /** 들어왔다. room 은 Room 의 이름, instance 는 몇 번째 인스턴스인지(1부터). you 의 자리는 서버가 정한 입장 자리다 */
   | { t: 'welcome'; seq: number; room: string; instance: number; you: PresencePlayer; players: PresencePlayer[]; now: number }
-  /** 들어가지 못했거나(seq = 그 요청), 들어와 있던 Room 에서 나오게 됐다(seq = 들어올 때의 번호) */
-  | { t: 'denied'; seq: number; reason: DeniedReason }
+  /**
+   * 들어가지 못했거나(seq = 그 요청), 들어와 있던 Room 에서 나오게 됐다(seq = 들어올 때의 번호). room 은 그 Room 의 이름 —
+   * 브라우저는 번호와 이름이 지금 있으려는 곳과 같을 때만 따른다 (그사이 다른 곳으로 갔으면 버린다, `deniedApplies`)
+   */
+  | { t: 'denied'; seq: number; reason: DeniedReason; room: string }
   | { t: 'join'; player: PresencePlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; now: number; p: StateRow[] }
   | { t: 'avatar'; id: string; avatar: AvatarCustomization }
+  /** `ping` 의 답. now 는 서버 시각 */
+  | { t: 'pong'; now: number }
+  /** 들어와 있는 전시관의 내용이 바뀌었다 (작품이 숨겨지거나 지워짐). 브라우저는 그 전시관을 자기 권한으로 다시 받는다 (D-144) */
+  | { t: 'refresh'; room: string }
   | { t: 'bye'; reason: ByeReason };
 
 /** WebSocket 닫기 코드 (4000번대는 앱이 정한다) */
@@ -143,6 +170,72 @@ export const CLOSE_CODES: Record<ByeReason, number> = { invalid: 4003, rate: 400
 export const closeReasonOf = (code: number): ByeReason | null => (Object.entries(CLOSE_CODES).find(([, c]) => c === code)?.[0] as ByeReason | undefined) ?? null;
 /** 이 이유로 끊겼으면 스스로 다시 잇지 않는다 (다시 이어도 같은 결과다) */
 export const NO_RECONNECT: readonly ByeReason[] = ['invalid', 'rate'];
+
+/**
+ * 받은 `denied` 가 지금 있으려는 곳의 것인지 (D-144). 입장 번호와 Room 이름이 모두 같아야 한다 —
+ * 전시관에서 나와 다른 곳으로 가는 사이에 그 전시관이 비공개가 되어도, 뒤늦게 온 알림이 지금의 장면을 닫지 않는다.
+ */
+export function deniedApplies(msg: { seq: number; room: string }, seq: number, target: RoomTarget | null): boolean {
+  return target !== null && msg.seq === seq && msg.room === roomBaseOf(target);
+}
+
+/**
+ * n 번째로 다시 이을 때 기다리는 시간 (ms). 1초에서 두 배씩 15초까지, 여기에 ±15% 를 흩뜨린다 —
+ * 서버가 돌아왔을 때 모든 브라우저가 같은 순간에 몰려오지 않게. rand 는 0~1.
+ */
+export function reconnectDelay(attempt: number, rand: number): number {
+  const base = Math.min(REALTIME_RULES.reconnectMaxMs, REALTIME_RULES.reconnectBaseMs * 2 ** Math.min(Math.max(attempt, 1) - 1, 10));
+  return Math.round(base * (0.85 + 0.3 * Math.min(Math.max(rand, 0), 1)));
+}
+
+/** 연결을 살핀 결과: 그대로 둔다 · 서버에 묻는다(`ping`) · 죽었다(끊고 다시 잇는다) */
+export type LinkAction = 'none' | 'ping' | 'dead';
+
+/**
+ * 브라우저 쪽에서 연결이 살아 있는지 살핀다 (D-145). 닫힘 알림이 오지 않는 끊김(서버가 멈춤, 네트워크가 바뀜)은 조용함으로만 알 수 있다.
+ * - 서버에게서 무엇이든 오면 살아 있는 것이다 (`heard`). 다른 사람의 위치가 오고 있으면 따로 묻지 않는다.
+ * - pingIntervalMs 동안 조용하면 묻고(`ping`), slowAfterMs 가 되면 "느리다"(연결은 그대로), deadAfterMs 가 되면 "죽었다".
+ *   잠깐의 지연은 그 안에 답이 오면 아무 일도 없었던 것이 된다.
+ * - 살피는 타이머가 오래 멈췄다 돌아오면(가려진 탭, 잠든 기기) 그동안의 조용함을 서버 탓으로 치지 않는다 — 바로 묻고 그때부터 잰다.
+ * 시각은 밖에서 준다 (ms). 타이머도 소켓도 모른다.
+ */
+export class LinkMonitor {
+  private heardAt: number;
+  private pingAt = -Infinity;
+  private tickAt: number;
+
+  constructor(now: number) {
+    this.heardAt = now;
+    this.tickAt = now;
+  }
+
+  /** 서버에게서 메시지가 왔다 */
+  heard(now: number): void {
+    this.heardAt = now;
+  }
+
+  /** 답이 늦고 있는가 (끊지는 않는다) */
+  slow(now: number): boolean {
+    return now - this.heardAt >= REALTIME_RULES.slowAfterMs;
+  }
+
+  /** watchTickMs 마다 부른다 */
+  tick(now: number): LinkAction {
+    const gap = now - this.tickAt;
+    this.tickAt = now;
+    if (gap > REALTIME_RULES.watchTickMs * 4) {
+      this.heardAt = Math.max(this.heardAt, now - REALTIME_RULES.pingIntervalMs);
+      this.pingAt = -Infinity;
+    }
+    const silence = now - this.heardAt;
+    if (silence >= REALTIME_RULES.deadAfterMs) return 'dead';
+    if (silence >= REALTIME_RULES.pingIntervalMs && now - this.pingAt >= REALTIME_RULES.pingIntervalMs) {
+      this.pingAt = now;
+      return 'ping';
+    }
+    return 'none';
+  }
+}
 
 // ── 검증 ────────────────────────────────────────────────
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -189,6 +282,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     return { t: 'enter', seq: o.seq, room, avatar: normalizeAvatar(o.avatar), x: o.x, z: o.z, yaw: o.yaw, resume: o.resume };
   }
   if (o.t === 'leave') return { t: 'leave' };
+  if (o.t === 'ping') return { t: 'ping' };
   if (o.t === 'avatar') {
     if (!isValidAvatar(o.avatar)) return null;
     return { t: 'avatar', avatar: normalizeAvatar(o.avatar) };

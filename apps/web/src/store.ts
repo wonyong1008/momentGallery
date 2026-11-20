@@ -125,6 +125,16 @@ interface GameState {
   lightbox: { gallery: Gallery; artwork: Artwork } | null;
   openLightbox: (gallery: Gallery, artwork: Artwork) => void;
   closeLightbox: () => void;
+  /** 전시관 자료가 새로 왔다: 열려 있는 확대 보기를 그 자료에 맞춘다 — 보던 작품이 없어졌으면(숨김·삭제) 닫는다 (D-144) */
+  syncLightbox: (gallery: Gallery) => void;
+  /**
+   * 서버가 더는 볼 수 없다고 한 전시관들 (D-144). 이 주소에 있는 동안 "볼 수 없는 전시관" 화면을 띄운다.
+   * 다른 곳으로 가면 비운다 — 다시 찾아오면 서버에 새로 묻는다 (주인이 다시 공개했을 수 있다)
+   */
+  lostGalleries: ReadonlySet<string>;
+  /** 그 전시관을 볼 수 없게 됐다: 확대 보기·방명록·안내·꾸미기를 닫고 표시한다. data/galleries.ts 의 revokeGallery 가 부른다 */
+  galleryLost: (id: string) => void;
+  clearLostGalleries: () => void;
   panel: PanelId | null;
   setPanel: (p: PanelId | null) => void;
   /** 공개 프로필 패널에 보여 줄 사용자의 공개 ID (D-103) */
@@ -240,6 +250,23 @@ export const useGame = create<GameState>((set) => ({
   lightbox: null,
   openLightbox: (gallery, artwork) => set({ lightbox: { gallery, artwork }, panel: null }),
   closeLightbox: () => set({ lightbox: null }),
+  syncLightbox: (gallery) =>
+    set((s) => {
+      if (!s.lightbox || s.lightbox.gallery.id !== gallery.id) return s;
+      // 보던 작품의 객체는 그대로 둔다 (영상 플레이어가 다시 만들어지지 않게). 앞뒤로 넘길 목록만 새것으로 바꾼다
+      return gallery.artworks.some((a) => a.id === s.lightbox!.artwork.id) ? { lightbox: { gallery, artwork: s.lightbox.artwork } } : { lightbox: null };
+    }),
+  lostGalleries: new Set<string>(),
+  galleryLost: (id) =>
+    set((s) => ({
+      lostGalleries: new Set(s.lostGalleries).add(id),
+      lightbox: s.lightbox?.gallery.id === id ? null : s.lightbox,
+      panel: s.panel === 'guestbook' ? null : s.panel,
+      prompt: null,
+      decor: s.decor?.galleryId === id ? null : s.decor,
+      dataVersion: s.dataVersion + 1,
+    })),
+  clearLostGalleries: () => set((s) => (s.lostGalleries.size === 0 ? s : { lostGalleries: new Set<string>() })),
   panel: null,
   setPanel: (panel) => set({ panel }),
   profileHandle: null,

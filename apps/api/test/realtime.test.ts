@@ -20,6 +20,8 @@ import {
   previousPeriod,
   streetAssignmentId,
   streetSpace,
+  type ArtworkDto,
+  type GalleryDto,
   type RoomTarget,
   type SceneSpace,
   type ServerMessage,
@@ -29,7 +31,7 @@ import { db } from '../src/db/client';
 import { analyticsEvents, sessions, streetAssignments, users } from '../src/db/schema';
 import { RealtimeHub, type Identity } from '../src/realtime/hub';
 import { attachRealtime, realtime, type Realtime } from '../src/realtime/socket';
-import { Client, createGallery, makeTestApp, PASSWORD, resetDb, signUp, WEB_ORIGIN } from './helpers';
+import { Client, createGallery, makeImage, makeTestApp, PASSWORD, resetDb, signUp, WEB_ORIGIN } from './helpers';
 
 const { app } = makeTestApp();
 beforeEach(resetDb);
@@ -186,7 +188,7 @@ describe('Room 허브', () => {
     // 거절: 들어가지 못했다고 알리고 연결은 둔다
     h.hub.receive('a', enterMsg(3, { kind: 'gallery', galleryId: 'secret' }));
     h.hub.deny('a', 3, 'gone');
-    expect(h.last('a', 'denied')).toEqual({ t: 'denied', seq: 3, reason: 'gone' });
+    expect(h.last('a', 'denied')).toEqual({ t: 'denied', seq: 3, reason: 'gone', room: 'gallery:secret' });
     expect(h.closed.has('a')).toBe(false);
     expect(h.hub.stats().players).toBe(0);
   });
@@ -308,7 +310,7 @@ describe('Room 허브', () => {
     h.clear();
     h.enter('tab2', 'plaza', h.member('u1', '가람'));
     // 앞의 탭: Room 에서 나왔다고 알리고(들어올 때의 번호), 연결은 끊지 않는다
-    expect(h.of('tab1', 'denied')).toEqual([{ t: 'denied', seq: firstSeq, reason: 'replaced' }]);
+    expect(h.of('tab1', 'denied')).toEqual([{ t: 'denied', seq: firstSeq, reason: 'replaced', room: 'plaza' }]);
     expect(h.closed.has('tab1')).toBe(false);
     expect(h.closed.has('other-room')).toBe(false);
     // 지켜보는 사람에게는 앞의 캐릭터가 나가고 새 캐릭터가 들어온다 — 둘이 함께 보이는 순간이 없다
@@ -378,7 +380,7 @@ describe('Room 허브', () => {
     expect(full.hub.stats().rooms).toHaveLength(REALTIME_RULES.maxInstances);
     full.hub.connect('late', { kind: 'guest' }, '10.9.9.9');
     const seq = full.go('late', 'gallery:g1');
-    expect(full.last('late', 'denied')).toEqual({ t: 'denied', seq, reason: 'full' });
+    expect(full.last('late', 'denied')).toEqual({ t: 'denied', seq, reason: 'full', room: 'gallery:g1' });
     expect(full.closed.has('late')).toBe(false);
 
     // 한 접속 주소의 연결 수
@@ -452,7 +454,7 @@ describe('Room 허브', () => {
     h.enter('member', 'gallery:g1', h.member('other-id'), { x: -3, z: 0 });
     h.enter('elsewhere', 'gallery:g2');
     await h.hub.revalidate('gallery:g1', (userId) => userId === 'owner-id');
-    expect(h.last('guest', 'denied')).toEqual({ t: 'denied', seq: guestSeq, reason: 'gone' });
+    expect(h.last('guest', 'denied')).toEqual({ t: 'denied', seq: guestSeq, reason: 'gone', room: 'gallery:g1' });
     expect(h.last('member', 'denied').reason).toBe('gone');
     expect(h.of('owner', 'denied')).toEqual([]);
     expect(h.of('elsewhere', 'denied')).toEqual([]);
@@ -462,6 +464,83 @@ describe('Room 허브', () => {
     h.go('guest', 'plaza');
     expect(h.last('guest', 'welcome').room).toBe('plaza');
   });
+
+  it('권한 취소는 그 Room 에 아직 있는 사람에게만 간다: 이미 다른 곳으로 가겠다고 한 사람·다른 Room 의 사람에게는 가지 않는다 (D-144)', async () => {
+    const h = makeHub();
+    h.enter('stay', 'gallery:g1', { kind: 'guest' }, { x: 2, z: 0 });
+    h.enter('leaving', 'gallery:g1', { kind: 'guest' }, { x: -2, z: 0 });
+    h.enter('plaza-person', 'plaza');
+    // leaving 은 거리로 가겠다고 했다 (서버가 권한을 확인하는 중 — 아직 답하지 않았다)
+    const request = h.hub.receive('leaving', enterMsg(77, { kind: 'street', assignmentId: 'photo:20261120T12' }, { resume: RESUME(77) }))!;
+    h.clear();
+    await h.hub.revalidate('gallery:g1', () => false);
+    expect(h.of('stay', 'denied')).toEqual([{ t: 'denied', seq: expect.any(Number), reason: 'gone', room: 'gallery:g1' }]);
+    expect(h.of('leaving', 'denied')).toEqual([]);
+    expect(h.of('plaza-person', 'denied')).toEqual([]);
+    // 가려던 곳에는 그대로 들어간다
+    h.hub.enter('leaving', request.seq, 'street:photo:20261120T12', streetSpace());
+    expect(h.last('leaving', 'welcome')).toMatchObject({ seq: 77, room: 'street:photo:20261120T12' });
+    // 거절의 답에도 Room 이름이 붙는다 — 브라우저는 번호와 이름이 모두 맞을 때만 따른다
+    h.hub.receive('stay', enterMsg(78, { kind: 'gallery', galleryId: 'g1' }, { resume: RESUME(78) }));
+    h.hub.deny('stay', 78, 'gone');
+    expect(h.last('stay', 'denied')).toEqual({ t: 'denied', seq: 78, reason: 'gone', room: 'gallery:g1' });
+    // 이미 나간 사람을 다시 확인해도 아무것도 보내지 않는다
+    h.clear();
+    await h.hub.revalidate('gallery:g1', () => false);
+    expect(h.sent.size).toBe(0);
+    expect(h.hub.count('gallery:g1')).toBe(0);
+  });
+
+  it('브라우저의 물음(ping)에 답한다 — Room 에 들어가기 전에도, 다른 사람에게는 가지 않는다 (D-145)', () => {
+    const h = makeHub();
+    h.hub.connect('a', { kind: 'guest' }, '10.0.0.1');
+    h.enter('b', 'plaza');
+    h.clear();
+    h.advance(1234);
+    expect(h.hub.receive('a', JSON.stringify({ t: 'ping' }))).toBeNull();
+    expect(h.of('a', 'pong')).toEqual([{ t: 'pong', now: 1_001_234 }]);
+    expect(h.sent.has('b')).toBe(false);
+    expect(h.closed.size).toBe(0);
+    // 물음도 메시지 한도에 든다 (물음으로 서버를 괴롭힐 수 없다)
+    for (let i = 0; i < REALTIME_RULES.messageBurst + 5; i++) h.hub.receive('a', JSON.stringify({ t: 'ping' }));
+    expect(h.of('a', 'pong').length).toBeLessThanOrEqual(REALTIME_RULES.messageBurst);
+  });
+
+  it('전시관의 내용이 바뀌면 그 전시관에 있는 사람에게만 다시 받으라고 알린다 (D-144)', () => {
+    const h = makeHub();
+    h.enter('owner', 'gallery:g1', h.member('owner-id'));
+    h.enter('visitor', 'gallery:g1', { kind: 'guest' }, { x: 3, z: 0 });
+    h.enter('other', 'gallery:g2');
+    h.enter('plaza-person', 'plaza');
+    h.clear();
+    expect(h.hub.notifyChanged('gallery:g1')).toBe(2);
+    expect(h.of('visitor', 'refresh')).toEqual([{ t: 'refresh', room: 'gallery:g1' }]);
+    expect(h.of('owner', 'refresh')).toHaveLength(1);
+    expect(h.sent.has('other')).toBe(false);
+    expect(h.sent.has('plaza-person')).toBe(false);
+    expect(h.hub.notifyChanged('gallery:nobody')).toBe(0);
+  });
+
+  it('오래된 거리 Room 은 사람이 있는 동안만 남고, 마지막 사람이 나가면(끊기면) 바로 없어진다 (D-146)', () => {
+    const h = makeHub();
+    const old = 'street:photo:20261120T00';
+    h.enter('long1', old);
+    h.enter('long2', old, { kind: 'guest' }, { x: 2, z: 30 });
+    // 기간이 세 번 바뀔 만큼 시간이 흘러도 허브는 Room 을 스스로 없애지 않는다 — 있던 사람은 계속 서로를 본다
+    h.advance(19 * 3600_000);
+    h.clear();
+    h.hub.receive('long1', move(0.3, 13.2));
+    h.hub.tick();
+    expect(h.last('long2', 'state').p).toHaveLength(1);
+    expect(h.hub.stats().rooms.map((r) => r.room)).toEqual([old]);
+    // 한 사람은 다른 곳으로, 한 사람은 연결이 끊겼다
+    h.go('long1', 'plaza');
+    expect(h.hub.count(old)).toBe(1);
+    h.hub.dropIdle('long2');
+    expect(h.closed.get('long2')).toEqual({ code: CLOSE_CODES.idle, reason: 'idle' });
+    expect(h.hub.stats().rooms.map((r) => r.room)).toEqual(['plaza']);
+    expect(h.hub.stats().connections).toBe(1);
+  });
 });
 
 // ── WebSocket: 실제 연결 ─────────────────────────────────
@@ -469,15 +548,18 @@ describe('WebSocket 연결', () => {
   let server: Server;
   let rt: Realtime;
   let base: string;
+  let clockSkewMs = 0;
   const open: WebSocket[] = [];
 
   beforeAll(async () => {
     server = createServer(getRequestListener(app.fetch));
-    rt = attachRealtime(server);
+    // 시계를 밀 수 있게 한다 (거리 배정의 6시간 경계를 기다리지 않고 넘긴다, D-146)
+    rt = attachRealtime(server, { now: () => new Date(Date.now() + clockSkewMs) });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `ws://127.0.0.1:${(server.address() as AddressInfo).port}${REALTIME_PATH}`;
   });
   afterEach(async () => {
+    clockSkewMs = 0;
     for (const ws of open.splice(0)) ws.terminate();
     for (let i = 0; i < 50 && rt.hub.stats().connections > 0; i++) await new Promise((r) => setTimeout(r, 10));
   });
@@ -487,12 +569,12 @@ describe('WebSocket 연결', () => {
   });
 
   /** 연결을 시도한다. 열리면 메시지를 모으는 소켓을, 거절되면 HTTP 상태를 돌려준다 */
-  function connect(opts: { client?: Client; origin?: string | null; cookie?: string; query?: string } = {}) {
+  function connect(opts: { client?: Client; origin?: string | null; cookie?: string; query?: string; autoPong?: boolean } = {}) {
     const headers: Record<string, string> = {};
     if (opts.origin !== null) headers.origin = opts.origin ?? WEB_ORIGIN;
     const cookie = opts.cookie ?? (opts.client ? [...opts.client.cookies].map(([k, v]) => `${k}=${v}`).join('; ') : '');
     if (cookie) headers.cookie = cookie;
-    const ws = new WebSocket(`${base}${opts.query ?? ''}`, { headers });
+    const ws = new WebSocket(`${base}${opts.query ?? ''}`, { headers, autoPong: opts.autoPong ?? true });
     open.push(ws);
     const messages: ServerMessage[] = [];
     const waiters: (() => void)[] = [];
@@ -805,7 +887,7 @@ describe('WebSocket 연결', () => {
     await watcher.next('join');
     const second = await opened({ client: member.client });
     const w2 = await second.welcome(PLAZA_ROOM);
-    expect(await first.next('denied')).toEqual({ t: 'denied', seq: w1.seq, reason: 'replaced' });
+    expect(await first.next('denied')).toEqual({ t: 'denied', seq: w1.seq, reason: 'replaced', room: 'plaza' });
     expect(first.ws.readyState).toBe(WebSocket.OPEN);
     expect(await watcher.next('leave')).toEqual({ t: 'leave', id: w1.you.id });
     expect((await watcher.next('join')).player.id).toBe(w2.you.id);
@@ -871,5 +953,245 @@ describe('WebSocket 연결', () => {
     const stats = (await (await admin.client.get('/api/admin/realtime')).json()) as { enabled: boolean; players: number; rooms: unknown[]; memory: { rssMB: number } };
     expect(stats).toMatchObject({ enabled: true, players: 1, guests: 1, rooms: [{ room: 'plaza', instance: 1, kind: 'plaza', players: 1, members: 0, guests: 1 }] });
     expect(stats.memory.rssMB).toBeGreaterThan(0);
+  });
+
+  // ── 0.15.1: 권한 취소, 내용 변경 알림, 응답 없는 연결, 거리 배정 경계 ──
+  const quiet = (ms = 150) => new Promise((r) => setTimeout(r, ms));
+
+  it('주인이 전시관을 비공개로 바꾸면: 방문자는 Room 이름이 붙은 취소 알림을 받고, 전시관·이미지·작품 API 와 Room 재입장이 모두 막힌다 (D-144)', async () => {
+    const owner = await signUp(app, { nickname: '주인' });
+    const visitor = await signUp(app, { nickname: '방문자' });
+    const gallery = await createGallery(owner.client);
+    const artwork = (await (await owner.client.upload(gallery.id, await makeImage())).json()) as ArtworkDto;
+    const target: RoomTarget = { kind: 'gallery', galleryId: gallery.id };
+    const roomName = `gallery:${gallery.id}`;
+    const anonymous = new Client(app);
+    /** 방문자가 다시 받아 보려 할 만한 것들 */
+    const probes = async (client: Client) => ({
+      gallery: (await client.get(`/api/galleries/${gallery.id}`)).status,
+      image: (await client.get(artwork.imageUrl)).status,
+      social: (await client.get(`/api/artworks/${artwork.id}/social`)).status,
+      comments: (await client.get(`/api/artworks/${artwork.id}/comments`)).status,
+      guestbook: (await client.get(`/api/galleries/${gallery.id}/guestbook`)).status,
+      related: (await client.get(`/api/galleries/${gallery.id}/related`)).status,
+      event: (await client.post('/api/events', { type: 'gallery_enter', galleryId: gallery.id }, { headers: { origin: WEB_ORIGIN } })).status,
+    });
+    const allOk = { gallery: 200, image: 200, social: 200, comments: 200, guestbook: 200, related: 200, event: 200 };
+    const allGone = { gallery: 404, image: 404, social: 404, comments: 404, guestbook: 404, related: 404, event: 404 };
+    expect(await probes(visitor.client)).toEqual(allOk);
+
+    const mine = await opened({ client: owner.client });
+    const member = await opened({ client: visitor.client });
+    const guest = await opened();
+    const passerby = await opened();
+    await mine.welcome(target, { x: 0, z: 0 });
+    const wm = await member.welcome(target, { x: 3, z: 0 });
+    const wg = await guest.welcome(target, { x: -3, z: 0 });
+    // 지나간 사람: 전시관에 들어왔다가 이미 광장으로 갔다
+    const wp = await passerby.welcome(target, { x: 0, z: 4 });
+    await passerby.welcome(PLAZA_ROOM);
+    expect((await mine.next('leave')).id).toBe(wp.you.id);
+    expect(rt.hub.count(roomName)).toBe(3);
+
+    expect((await owner.client.patch(`/api/galleries/${gallery.id}`, { visibility: 'private' })).status).toBe(200);
+    // 그 Room 에 있던 방문자: 들어올 때의 번호와 Room 이름이 붙은 알림 (연결은 그대로)
+    expect(await member.next('denied')).toEqual({ t: 'denied', seq: wm.seq, reason: 'gone', room: roomName });
+    expect(await guest.next('denied')).toEqual({ t: 'denied', seq: wg.seq, reason: 'gone', room: roomName });
+    expect(member.ws.readyState).toBe(WebSocket.OPEN);
+    // 주인은 남고, 방문자들이 나간 것을 본다
+    const left = [(await mine.next('leave')).id, (await mine.next('leave')).id].sort();
+    expect(left).toEqual([wm.you.id, wg.you.id].sort());
+    await quiet();
+    expect(mine.messages.filter((m) => m.t === 'denied')).toEqual([]);
+    // 이미 다른 Room 으로 간 사람에게는 아무것도 가지 않는다
+    expect(passerby.messages.filter((m) => m.t === 'denied')).toEqual([]);
+    expect(rt.hub.count(roomName)).toBe(1);
+    expect(rt.hub.count('plaza')).toBe(1);
+
+    // 다시 받으려는 요청은 서버가 막는다: 회원도 손님도, 새로 고침(전시관 조회)도 직접 주소(이미지)도
+    expect(await probes(visitor.client)).toEqual(allGone);
+    expect(await probes(anonymous)).toEqual(allGone);
+    // 브라우저가 가진 사본을 확인하러 와도(If-None-Match) 내주지 않는다
+    expect((await visitor.client.get(artwork.imageUrl, { headers: { 'if-none-match': '"anything"' } })).status).toBe(404);
+    // Room 에도 다시 들어갈 수 없다 (같은 연결로도, 새 연결로도)
+    expect(await member.enter(target)).toMatchObject({ t: 'denied', reason: 'gone', room: roomName });
+    expect(await (await opened({ client: visitor.client })).enter(target)).toMatchObject({ t: 'denied', reason: 'gone' });
+    // 주인에게는 그대로다
+    expect((await probes(owner.client)).gallery).toBe(200);
+    expect((await owner.client.get(artwork.imageUrl)).status).toBe(200);
+
+    // 지우면 주인도 나가지고, 그 Room 은 없어진다
+    await owner.client.delete(`/api/galleries/${gallery.id}`);
+    expect(await mine.next('denied')).toMatchObject({ reason: 'gone', room: roomName });
+    expect(rt.hub.stats().rooms.map((r) => r.room)).toEqual(['plaza']);
+  });
+
+  it('공개 범위가 바뀌는 순간에 들어오던 사람도 비공개 전시관의 Room 에 남지 않는다 (D-144)', async () => {
+    const owner = await signUp(app, { nickname: '주인' });
+    const gallery = await createGallery(owner.client);
+    const target: RoomTarget = { kind: 'gallery', galleryId: gallery.id };
+    const roomName = `gallery:${gallery.id}`;
+    const mine = await opened({ client: owner.client });
+    await mine.welcome(target, { x: 0, z: 0 });
+    for (let i = 0; i < 6; i++) {
+      await owner.client.patch(`/api/galleries/${gallery.id}`, { visibility: 'public' });
+      const visitor = await opened();
+      // 비공개로 바꾸는 요청과 입장 요청을 한꺼번에 낸다 (어느 쪽이 먼저 DB 에 닿을지는 정해져 있지 않다)
+      const [, answer] = await Promise.all([owner.client.patch(`/api/galleries/${gallery.id}`, { visibility: 'private' }), visitor.enter(target, { x: 3, z: i - 3 })]);
+      // 들어왔다면 곧바로 취소 알림이 와야 하고, 어느 경우든 끝에는 주인만 남는다
+      if (answer.t === 'welcome') expect(await visitor.next('denied')).toMatchObject({ reason: 'gone', room: roomName, seq: answer.seq });
+      for (let n = 0; n < 40 && rt.hub.count(roomName) !== 1; n++) await quiet(10);
+      expect(rt.hub.count(roomName), `${i}번째`).toBe(1);
+      visitor.ws.close();
+    }
+    await quiet();
+    expect(rt.hub.stats().rooms).toMatchObject([{ room: roomName, players: 1, members: 1, guests: 0 }]);
+  });
+
+  it('작품을 숨기거나(주인·관리자) 지우면 그 전시관에 있는 사람에게만 "다시 받기"를 알리고, 다시 받은 전시관에는 그 작품이 없다 (D-144)', async () => {
+    const owner = await signUp(app, { nickname: '주인' });
+    const admin = await signUp(app, { nickname: '관리자' });
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, admin.user.id));
+    const gallery = await createGallery(owner.client);
+    const first = (await (await owner.client.upload(gallery.id, await makeImage(), { title: '하나' })).json()) as ArtworkDto;
+    const second = (await (await owner.client.upload(gallery.id, await makeImage(), { title: '둘' })).json()) as ArtworkDto;
+    const third = (await (await owner.client.upload(gallery.id, await makeImage(), { title: '셋' })).json()) as ArtworkDto;
+    const target: RoomTarget = { kind: 'gallery', galleryId: gallery.id };
+    const roomName = `gallery:${gallery.id}`;
+    const anonymous = new Client(app);
+    const titles = async () => ((await (await anonymous.get(`/api/galleries/${gallery.id}`)).json()) as GalleryDto).artworks.map((a) => a.title);
+
+    const visitor = await opened();
+    const elsewhere = await opened();
+    await visitor.welcome(target);
+    await elsewhere.welcome(PLAZA_ROOM);
+    expect(await titles()).toEqual(['하나', '둘', '셋']);
+
+    // ① 주인이 비공개로
+    expect((await owner.client.patch(`/api/artworks/${first.id}`, { hidden: true })).status).toBe(200);
+    expect(await visitor.next('refresh')).toEqual({ t: 'refresh', room: roomName });
+    expect(await titles()).toEqual(['둘', '셋']);
+    expect((await anonymous.get(first.imageUrl)).status).toBe(404);
+    // 제목만 고친 것은 알리지 않는다
+    await owner.client.patch(`/api/artworks/${second.id}`, { title: '둘!' });
+    // ② 관리자가 숨김
+    expect((await admin.client.post(`/api/admin/artworks/${second.id}/moderation`, { action: 'hide', reason: '확인이 필요합니다' })).status).toBe(200);
+    expect(await visitor.next('refresh')).toEqual({ t: 'refresh', room: roomName });
+    expect(await titles()).toEqual(['셋']);
+    expect((await anonymous.get(second.imageUrl)).status).toBe(404);
+    // ③ 주인이 지움
+    expect((await owner.client.delete(`/api/artworks/${third.id}`)).status).toBe(204);
+    expect(await visitor.next('refresh')).toEqual({ t: 'refresh', room: roomName });
+    expect(await titles()).toEqual([]);
+    await quiet();
+    // 알림은 세 번뿐이고(제목 수정은 없음), 다른 곳에 있는 사람에게는 가지 않았다
+    expect(visitor.messages.filter((m) => m.t === 'refresh')).toEqual([]);
+    expect(elsewhere.messages.filter((m) => m.t === 'refresh')).toEqual([]);
+    // 응답에 조치의 내부 값(전시관 ID)을 더하지 않았다
+    const again = (await (await admin.client.post(`/api/admin/artworks/${second.id}/moderation`, { action: 'restore', reason: '확인했습니다' })).json()) as Record<string, unknown>;
+    expect(Object.keys(again).sort()).toEqual(['id', 'moderationReason', 'resolvedReportIds', 'status']);
+  });
+
+  it('브라우저의 물음(ping)에 pong 으로 답하고, 서버의 물음에 답이 없는 연결은 끊어 그 Room 을 비운다 (D-145)', async () => {
+    const live = await opened();
+    // Room 에 들어가기 전에도 답한다
+    live.ws.send(JSON.stringify({ t: 'ping' }));
+    const pong = await live.next('pong');
+    expect(Math.abs(pong.now - Date.now())).toBeLessThan(5000);
+    await live.welcome(PLAZA_ROOM);
+
+    // 반쯤 끊긴 연결 흉내: 서버의 ping 에 답하지 않는 클라이언트가 혼자 전시관 Room 에 있다
+    const owner = await signUp(app);
+    const gallery = await createGallery(owner.client);
+    const dead = await opened({ autoPong: false });
+    await dead.welcome({ kind: 'gallery', galleryId: gallery.id });
+    expect(rt.hub.stats().rooms.map((r) => r.room).sort()).toEqual([`gallery:${gallery.id}`, 'plaza']);
+
+    rt.heartbeat(); // 묻는다
+    await quiet(200); // 살아 있는 쪽의 답이 도착한다
+    rt.heartbeat(); // 지난 물음에 답이 없는 연결을 끊는다
+    // 이유(4005)를 알리고 끊는다 — 응답 없는 쪽에는 그 알림이 닿지 않을 수 있다(그러면 1006)
+    expect([CLOSE_CODES.idle, 1006]).toContain((await dead.closed).code);
+    await quiet(50);
+    // 사람이 없어진 Room 은 남지 않고, 답한 연결은 그대로다
+    expect(rt.hub.stats()).toMatchObject({ connections: 1, players: 1, rooms: [{ room: 'plaza', players: 1 }] });
+    expect(live.ws.readyState).toBe(WebSocket.OPEN);
+    rt.heartbeat();
+    await quiet(200);
+    rt.heartbeat();
+    expect(live.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('거리 배정의 6시간 경계: 있던 사람은 기간이 여러 번 바뀌어도 보던 배정의 Room 에 남아 움직이고, 새로 온 사람은 새 배정으로, 빈 옛 Room 은 없어진다 (D-146)', async () => {
+    const PERIOD = 6 * 3600_000;
+    const real = new Date();
+    const owner = await signUp(app);
+    const gallery = await createGallery(owner.client);
+    // 기간 0: 지금. 두 사람이 사진 거리에 있다
+    const p0 = await street(new Client(app), 'photo');
+    const street0: RoomTarget = { kind: 'street', assignmentId: p0.id };
+    const a = await opened();
+    const b = await opened();
+    await a.welcome(street0, { x: -2, z: 20 });
+    const wb = await b.welcome(street0, { x: 2, z: 20 });
+    expect(wb.players).toHaveLength(1);
+    await a.next('join');
+    /** 그 시각의 배정을 서버가 저장해 둔 것처럼 넣는다 (누군가 그 기간에 거리를 열었다) */
+    const stored = async (at: Date) => {
+      const period = discoveryPeriod(at);
+      const id = streetAssignmentId('photo', period.key);
+      await db.insert(streetAssignments).values({ id, category: 'photo', periodStart: period.start, periodEnd: period.end, plan: { lots: [], reserve: [] } }).onConflictDoNothing();
+      return { kind: 'street' as const, assignmentId: id };
+    };
+    /** a 가 움직이면 b 에게 전해진다 — 둘이 아직 같은 Room 에 있다 */
+    const stillTogether = async (z: number) => {
+      b.messages.length = 0;
+      a.ws.send(move(-2, z));
+      const state = await b.next('state');
+      expect(state.p[0]![2]).toBeCloseTo(z, 1);
+      expect(rt.hub.count(`street:${p0.id}`)).toBe(2);
+    };
+
+    // 기간 1 (6시간 뒤): 주기적인 재확인이 돌아도 둘은 그대로다. 취소 알림도 없다
+    clockSkewMs = PERIOD;
+    const street1 = await stored(new Date(real.getTime() + PERIOD));
+    expect(street1.assignmentId).not.toBe(p0.id);
+    await rt.revalidate();
+    await stillTogether(20.4);
+    // 새로 온 사람은 새 배정의 Room 으로 — 옛 배정의 사람과 서로 보이지 않는다
+    const c = await opened();
+    expect(await c.welcome(street1)).toMatchObject({ room: `street:${street1.assignmentId}`, players: [] });
+    // 경계 직전에 배정을 받아 둔 탭은 한 기간 동안은 옛 배정에 들어올 수 있다 (보던 건물 그대로)
+    const late = await opened();
+    expect((await late.welcome(street0, { x: 0, z: 30 })).players).toHaveLength(2);
+    late.ws.close();
+    await a.next('leave');
+
+    // 기간 2·3 (12·18시간 뒤): 오래 머문 두 사람은 여전히 같은 Room 에서 서로를 본다
+    for (const n of [2, 3]) {
+      clockSkewMs = PERIOD * n;
+      await stored(new Date(real.getTime() + PERIOD * n));
+      await rt.revalidate();
+      await stillTogether(20.4 + n * 0.4);
+    }
+    expect(a.messages.concat(b.messages).filter((m) => m.t === 'denied')).toEqual([]);
+    // 이제 옛 배정으로 새로 들어올 수는 없다 (옛 Room 에 사람이 남아 있어도)
+    const newcomer = await opened();
+    expect(await newcomer.enter(street0)).toEqual({ t: 'denied', seq: 1, reason: 'gone', room: `street:${p0.id}` });
+    expect(newcomer.ws.readyState).toBe(WebSocket.OPEN);
+
+    // 오래 머문 사람이 전시관에 들어갔다가 거리로 돌아온다: 옛 배정은 받지 않고, 지금 배정으로는 들어간다 (오류 없이 연결 그대로)
+    const street3 = await stored(new Date(real.getTime() + PERIOD * 3));
+    expect((await a.enter({ kind: 'gallery', galleryId: gallery.id })).t).toBe('welcome');
+    expect((await b.next('leave')).id).toBeTruthy();
+    expect(await a.enter(street0)).toMatchObject({ t: 'denied', reason: 'gone', room: `street:${p0.id}` });
+    expect(await a.enter(street3)).toMatchObject({ t: 'welcome', room: `street:${street3.assignmentId}` });
+    expect(a.ws.readyState).toBe(WebSocket.OPEN);
+    // 옛 Room 에는 b 만 남았다
+    expect(rt.hub.count(`street:${p0.id}`)).toBe(1);
+    // b 도 떠나면 옛 Room 은 서버 메모리에서 없어진다
+    b.ws.close();
+    for (let i = 0; i < 50 && rt.hub.count(`street:${p0.id}`) > 0; i++) await quiet(10);
+    expect(rt.hub.stats().rooms.map((r) => r.room).sort()).toEqual([`street:${street1.assignmentId}`, `street:${street3.assignmentId}`].sort());
   });
 });

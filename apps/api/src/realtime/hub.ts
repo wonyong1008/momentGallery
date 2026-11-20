@@ -15,6 +15,7 @@ import {
   packState,
   parseClientMessage,
   pickSpawn,
+  roomBaseOf,
   wrapYaw,
   type AvatarCustomization,
   type ByeReason,
@@ -54,7 +55,7 @@ interface Conn {
   /** 가장 최근에 받은 입장 요청의 번호. 이보다 앞선 요청의 답은 버린다 */
   seq: number;
   /** 입장 요청을 받아 권한을 확인하는 중 */
-  entering: { avatar: AvatarCustomization; x: number; z: number; yaw: number; resume: string } | null;
+  entering: { avatar: AvatarCustomization; x: number; z: number; yaw: number; resume: string; base: string } | null;
   resume: string | null;
   avatar: AvatarCustomization | null;
   x: number;
@@ -176,8 +177,11 @@ export class RealtimeHub {
 
   /** Room 에서 내보낸다 (연결은 둔다): 같은 사람이 다시 들어왔거나, 더는 볼 수 없는 곳이 됐다 */
   private evict(conn: Conn, reason: DeniedReason): void {
+    const room = conn.room;
+    if (!room) return;
     this.leaveRoom(conn);
-    this.send(conn.id, { t: 'denied', seq: conn.seq, reason });
+    // 번호와 Room 이름을 함께 보낸다 — 그사이 다른 곳으로 간 브라우저는 이 알림을 버린다 (D-144)
+    this.send(conn.id, { t: 'denied', seq: conn.seq, reason, room: room.base });
   }
 
   // ── 메시지 ──
@@ -201,8 +205,13 @@ export class RealtimeHub {
     if (msg.t === 'enter') {
       this.leaveRoom(conn);
       conn.seq = msg.seq;
-      conn.entering = { avatar: msg.avatar, x: msg.x, z: msg.z, yaw: msg.yaw, resume: msg.resume };
+      conn.entering = { avatar: msg.avatar, x: msg.x, z: msg.z, yaw: msg.yaw, resume: msg.resume, base: roomBaseOf(msg.room) };
       return { seq: msg.seq, room: msg.room };
+    }
+    if (msg.t === 'ping') {
+      // 브라우저가 서버가 살아 있는지 묻는다 (D-145). Room 에 있지 않아도 답한다
+      this.send(conn.id, { t: 'pong', now: this.now() });
+      return null;
     }
     if (msg.t === 'leave') {
       conn.entering = null;
@@ -244,8 +253,9 @@ export class RealtimeHub {
   deny(connId: string, seq: number, reason: DeniedReason): void {
     const conn = this.conns.get(connId);
     if (!conn || conn.seq !== seq || !conn.entering) return;
+    const base = conn.entering.base;
     conn.entering = null;
-    this.send(connId, { t: 'denied', seq, reason });
+    this.send(connId, { t: 'denied', seq, reason, room: base });
   }
 
   /**
@@ -274,7 +284,7 @@ export class RealtimeHub {
 
     const room = this.roomWithSpace(base, space);
     if (!room) {
-      this.send(connId, { t: 'denied', seq, reason: 'full' });
+      this.send(connId, { t: 'denied', seq, reason: 'full', room: base });
       return;
     }
     const at = this.now();
@@ -347,6 +357,19 @@ export class RealtimeHub {
         if (!ok && conn.room === room) this.evict(conn, 'gone');
       }
     }
+  }
+
+  /**
+   * 그 Room(모든 인스턴스)에 있는 사람에게 내용이 바뀌었다고 알린다 (전시관의 작품이 숨겨지거나 지워졌을 때, D-144).
+   * 무엇이 바뀌었는지는 보내지 않는다 — 받은 브라우저가 자기 권한으로 전시관을 다시 받는다. 알린 사람 수를 돌려준다
+   */
+  notifyChanged(base: string): number {
+    let n = 0;
+    for (const room of this.instancesOf(base)) {
+      this.broadcast(room, { t: 'refresh', room: base });
+      n += room.players.size;
+    }
+    return n;
   }
 
   /** 조건에 맞는 회원의 연결을 끝낸다 (로그아웃, 세션 만료·무효화). 끊은 수를 돌려준다 */
