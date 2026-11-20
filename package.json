@@ -13,7 +13,6 @@
     "preview": "npm run preview -w @gallery-town/web",
     "test": "npm run test -w @gallery-town/web",
     "typecheck": "npm run typecheck -w @gallery-town/web",
-    "seed:art": "npm run seed:art -w @gallery-town/web",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:generate": "npm run db:generate -w @gallery-town/api",

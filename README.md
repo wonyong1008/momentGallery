@@ -57,7 +57,6 @@ API 서버 없이 `npm run dev` 만 실행해도 광장과 운영자 전시관�
 | `npm run typecheck:all` | 웹 + API 타입 검사 |
 | `npm run test:all` | 웹 + API 테스트 (API 테스트는 DB 컨테이너가 켜져 있어야 함. 테스트용 DB `gallery_town_test` 를 스스로 만든다) |
 | `npm run build` | 웹 프로덕션 빌드 (`apps/web/dist`) |
-| `npm run seed:art` | 운영자 전시관 예시 작품(SVG) 다시 생성 |
 
 로컬 주소: 웹 5173 · API 8787 · PostgreSQL 5432 · Mailpit 웹 8025 (SMTP 1025). 컨테이너 포트는 모두 127.0.0.1 에만 열립니다.
 

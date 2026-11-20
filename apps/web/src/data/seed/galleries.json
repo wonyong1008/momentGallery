@@ -3,468 +3,1280 @@
     "id": "world-landscapes",
     "title": "세계의 아름다운 풍경",
     "category": "photo",
-    "description": "산과 호수, 초원 위로 해가 뜨고 지는 순간을 모은 풍경 전시입니다.",
+    "description": "루마니아의 저녁 초원, 인도의 논과 산줄기, 인레 호수와 오카나간 호수의 아침. 해가 뜨고 지는 시간의 풍경을 모았습니다.",
     "exterior": "classic",
     "exteriorColor": "#f6e3c5",
     "interiorTheme": "white",
-    "art": {
-      "kind": "landscape",
-      "palette": "day"
-    },
     "artworks": [
       {
-        "title": "새벽의 능선",
-        "description": "해가 떠오르기 직전, 겹겹이 쌓인 산의 실루엣."
+        "title": "브레브의 저녁 초원",
+        "description": "루마니아 브레브, 크레아스타 코코슐루이 봉우리를 뒤로 한 해 질 녘의 초원. 사진: DimiTalen · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "고요한 호수",
-        "description": "바람 한 점 없는 아침의 호숫가."
+        "title": "아굼베 언덕의 해 질 녘",
+        "description": "인도 서고츠 산맥의 아굼베 고개. 안개 너머로 해가 지고 산줄기가 겹겹이 이어진다. 사진: Pradyumnakp · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "초원의 한낮",
-        "description": "끝없이 이어지는 초록빛 언덕."
+        "title": "인레 호수의 해돋이",
+        "description": "인레 호수 위로 떠오르는 해. 사진: mydaydream89 · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "붉은 저녁",
-        "description": "산 너머로 해가 지는 시간."
+        "title": "오카나간 호수의 늦겨울 아침",
+        "description": "늦겨울, 오카나간 호수 위로 떠오르는 해. 사진: Extemporalist · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "안개 낀 계곡",
-        "description": "안개가 골짜기를 채운 이른 아침."
+        "title": "샌드힐스 초원",
+        "description": "미국 네브래스카 주 세네카 근처의 샌드힐스 초원. 사진: Z3lvs · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "푸른 봉우리",
-        "description": "맑은 날 멀리서 바라본 높은 산."
+        "title": "논 위의 해돋이",
+        "description": "인도 텔랑가나 시골의 푸른 논과 야자나무 위로 해가 뜬다. 사진: Mohammad Anees Qamar · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "안개 낀 딜리잔의 숲",
+        "description": "아르메니아 딜리잔, 안개에 덮인 숲 골짜기를 내려다보는 나무들. 사진: Mar Mkrtchyan · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "들꽃 사이의 오솔길",
+        "description": "미국 캘리포니아 머리에타의 언덕, 풀밭과 들꽃 사이로 난 좁은 길. 사진: Z3lvs · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "wood",
+      "wallColor": "#faf8f3",
+      "floorStyle": "oak",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.504
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -4.15,
+          "aspect": 1.328
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.15,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 0.75
+        }
+      ]
+    }
   },
   {
     "id": "city-nights",
     "title": "도시의 야경",
     "category": "photo",
-    "description": "불 켜진 창문과 달빛이 만드는 도시의 밤 풍경.",
+    "description": "황푸 강의 불빛, 초승달 아래의 성전, 눈 내린 암스테르담의 밤거리. 불 켜진 창문과 달빛이 만드는 도시의 밤 풍경.",
     "exterior": "modern",
     "exteriorColor": "#c5dff0",
     "interiorTheme": "dark",
-    "art": {
-      "kind": "cityNight"
-    },
     "artworks": [
       {
-        "title": "자정의 스카이라인",
-        "description": "밤이 깊어도 꺼지지 않는 불빛들."
+        "title": "푸둥의 밤",
+        "description": "황푸 강에서 바라본 푸둥의 밤 스카이라인. 사진: DvTor8303 · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "보름달과 빌딩",
-        "description": "빌딩 숲 위로 떠오른 커다란 달."
+        "title": "눈 내린 저녁의 운하 거리",
+        "description": "네덜란드 암스테르담 카텐뷔르허흐라흐트. 눈이 막 그친 겨울밤, 오래된 집들 앞에 임시 가로등이 켜져 있다. 사진: Fons Heijnsbroek · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "퇴근길",
-        "description": "하나둘 불이 켜지는 저녁의 창문."
+        "title": "초승달과 솔트레이크 성전",
+        "description": "해 질 녘 초승달 아래의 솔트레이크 성전 동쪽 면. 사진: Wilson44691 · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "강변의 밤",
-        "description": "물 위에 비친 도시의 불빛."
+        "title": "요크빌의 거리 시계",
+        "description": "미국 뉴욕 맨해튼 84번가와 86번가 사이 보도의 시계. 뒤쪽 밤하늘에 달이 보인다. 사진: Clehner · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "옥상에서",
-        "description": "높은 곳에서 내려다본 밤의 거리."
+        "title": "그리피스 천문대와 도시의 불빛",
+        "description": "미국 로스앤젤레스 그리피스 공원. 천문대 산책로 아래로 도시의 불빛이 펼쳐진다. 사진: Z3lvs · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "새벽 세 시",
-        "description": "가장 조용한 시간의 도시."
+        "title": "킹스턴 다리의 가로등",
+        "description": "영국 런던 햄프턴 윅에서 본 킹스턴 다리의 밤 가로등. 사진: Ian Pegg · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "카데 거리의 성탄 불빛",
+        "description": "프랑스 파리 9구, 카데 거리 시장의 성탄 장식. 사진: Brejnev · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "에르빌의 밤",
+        "description": "에르빌의 밤 스카이라인. 사진: Dee Billz · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "floorStyle": "concrete",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.667
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -4.15,
+          "aspect": 1.331
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 0.765
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 0.563
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.15,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.776
+        }
+      ]
+    }
   },
   {
     "id": "soft-illustrations",
     "title": "감성 일러스트",
     "category": "illustration",
-    "description": "부드러운 색과 둥근 형태로 그린 마음의 풍경.",
+    "description": "프렌더개스트의 해변과 공원, 버치필드의 햇빛, 새뮤얼 파머의 황금빛 저녁. 부드러운 수채로 그린 마음의 풍경. (클리블랜드 미술관 공개 소장품)",
     "exterior": "cottage",
     "exteriorColor": "#f7c9c9",
     "interiorTheme": "sage",
-    "art": {
-      "kind": "abstract"
-    },
     "artworks": [
       {
-        "title": "오후의 기분",
-        "description": "따뜻한 색이 겹쳐지는 나른한 오후."
+        "title": "생말로의 해변",
+        "description": "모리스 프렌더개스트, 1907년경. 흑연 위에 수채와 과슈. 클리블랜드 미술관 소장",
+        "image": "1.webp"
       },
       {
-        "title": "천천히",
-        "description": "서두르지 않아도 괜찮다는 마음."
+        "title": "센트럴 파크의 오월제",
+        "description": "모리스 프렌더개스트, 1901년. 흑연 위에 수채. 클리블랜드 미술관 소장",
+        "image": "2.webp"
       },
       {
-        "title": "분홍 구름",
-        "description": "해 질 녘 하늘을 닮은 색."
+        "title": "바닷가에서",
+        "description": "모리스 프렌더개스트, 1910~13년경. 흑연 위에 수채와 파스텔. 클리블랜드 미술관 소장",
+        "image": "3.webp"
       },
       {
-        "title": "둥근 생각",
-        "description": "모서리가 없는 생각들."
+        "title": "황금빛 시간",
+        "description": "새뮤얼 파머, 1865년. 수채와 과슈, 흑연, 긁어내기. 클리블랜드 미술관 소장",
+        "image": "4.webp"
       },
       {
-        "title": "잔잔한 물결",
-        "description": "겹겹이 번지는 선."
+        "title": "베네치아의 다리",
+        "description": "모리스 프렌더개스트, 1899년. 수채. 클리블랜드 미술관 소장",
+        "image": "5.webp"
       },
       {
-        "title": "여름의 끝",
-        "description": "조금 서늘해진 저녁 공기."
+        "title": "언덕",
+        "description": "찰스 버치필드, 1917년 5월 24일. 수채와 불투명 수채. 클리블랜드 미술관 소장",
+        "image": "6.webp"
+      },
+      {
+        "title": "나무 사이로 비치는 해",
+        "description": "찰스 버치필드, 1917년 6월 30일. 수채와 불투명 수채. 클리블랜드 미술관 소장",
+        "image": "7.webp"
+      },
+      {
+        "title": "정원의 계단",
+        "description": "윌리엄 헨리 밀레이, 1860년. 수채와 과슈, 긁어내어 빛을 낸 기법. 클리블랜드 미술관 소장",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "floorStyle": "oak",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -4.05,
+          "aspect": 1.426
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.41
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.4,
+          "aspect": 1.494
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.05,
+          "aspect": 1.385
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.3,
+          "aspect": 1.327
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.35,
+          "aspect": 1.232
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.6,
+          "aspect": 0.811
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.6,
+          "aspect": 0.792
+        }
+      ]
+    }
   },
   {
     "id": "garden-drawings",
     "title": "꽃과 정원 드로잉",
     "category": "illustration",
-    "description": "작은 정원에서 만난 꽃들을 단순한 선과 색으로 그렸습니다.",
+    "description": "르두테의 장미와 백합, 홀스테인의 튤립, 가미사카 셋카의 꽃배. 꽃을 한 송이씩 그린 수채와 판화를 모았습니다. (클리블랜드 미술관 공개 소장품)",
     "exterior": "cottage",
     "exteriorColor": "#cfe6c4",
     "interiorTheme": "wood",
-    "art": {
-      "kind": "flower"
-    },
     "artworks": [
       {
-        "title": "봄의 첫 꽃",
-        "description": "가장 먼저 피어난 한 송이."
+        "title": "꽃배 (『모모요구사』에서)",
+        "description": "가미사카 셋카, 1909년. 연작 『모모요구사(백 세계의 꽃)』를 위한 밑그림. 종이에 먹과 채색. 클리블랜드 미술관 소장",
+        "image": "1.webp"
       },
       {
-        "title": "노란 정원",
-        "description": "햇빛을 닮은 꽃들."
+        "title": "목장 장미",
+        "description": "피에르조제프 르두테, 1817~24년. 로사 카롤리나 코림보사. 수채. 클리블랜드 미술관 소장",
+        "image": "2.webp"
       },
       {
-        "title": "세 송이",
-        "description": "나란히 선 꽃 세 송이."
+        "title": "터번 백합",
+        "description": "르두테의 그림을 드 구이가 새긴 『백합과 식물』 7번 판, 1802~16년. 손으로 채색한 점각 판화. 클리블랜드 미술관 소장",
+        "image": "3.webp"
       },
       {
-        "title": "바람 부는 날",
-        "description": "살짝 기울어진 줄기들."
+        "title": "튤립 습작 (헤마르메르더 판 야스퍼르)",
+        "description": "피테르 홀스테인 2세, 1645년경. 수채. 클리블랜드 미술관 소장",
+        "image": "4.webp"
       },
       {
-        "title": "보랏빛 화단",
-        "description": "저녁 무렵의 화단."
+        "title": "분홍 카네이션 ‘폴란드 모자’",
+        "description": "발타자르 판 데르 아스트, 1620~30년경. 꽃다발 그림에 넣으려고 그린 식물 습작. 수채. 클리블랜드 미술관 소장",
+        "image": "5.webp"
       },
       {
-        "title": "들꽃 모음",
-        "description": "이름 모를 들꽃들."
+        "title": "아마릴리스",
+        "description": "찰스 데무스, 1923년경. 흑연 위에 수채. 클리블랜드 미술관 소장",
+        "image": "6.webp"
+      },
+      {
+        "title": "다발 수선화",
+        "description": "팡크라스 베사, 1836년. 나르키수스 타제타. 연필과 수채. 클리블랜드 미술관 소장",
+        "image": "7.webp"
+      },
+      {
+        "title": "중국 꽃",
+        "description": "메리 알사 님스, 1800년대. 수채. 클리블랜드 미술관 소장",
+        "image": "8.webp"
+      },
+      {
+        "title": "별꽃",
+        "description": "메리 알사 님스, 1800년대. 수채. 클리블랜드 미술관 소장",
+        "image": "9.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "wallColor": "#cfe0c3",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.426
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.8,
+          "aspect": 0.69
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.8,
+          "aspect": 0.687
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -4.9,
+          "aspect": 0.684
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -2.45,
+          "aspect": 0.668
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0,
+          "aspect": 0.679
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 2.45,
+          "aspect": 0.657
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.9,
+          "aspect": 0.728
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 0.74
+        }
+      ]
+    }
   },
   {
     "id": "seaside-trip",
     "title": "바다로 떠난 여행",
     "category": "travel",
-    "description": "수평선과 돛단배, 섬이 있는 바닷가 여행의 기록.",
+    "description": "로도스 앞바다의 돛배, 배에서 본 사모아의 섬, 미코노스와 에우보이아의 항구. 수평선과 돛단배, 섬이 있는 바닷가 여행의 기록.",
     "exterior": "modern",
     "exteriorColor": "#c5dff0",
     "interiorTheme": "white",
-    "art": {
-      "kind": "seaside"
-    },
     "artworks": [
       {
-        "title": "첫날의 바다",
-        "description": "도착하자마자 달려간 해변."
+        "title": "로도스 앞바다의 슬루프",
+        "description": "그리스 로도스 섬 앞바다를 지나는 돛배. 사진: Julian Lupyan · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "돛단배",
-        "description": "수평선 위의 작은 배 한 척."
+        "title": "나무아 섬",
+        "description": "사모아의 나무아 섬, 배에서 바라본 모습. 사진: Tmarki · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "섬이 보이는 곳",
-        "description": "멀리 떠 있는 작은 섬."
+        "title": "아드리아 해의 돛배",
+        "description": "아드리아 해 위의 돛배 한 척. 사진: Altitonantis · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "해 질 녘 해변",
-        "description": "노을이 바다를 물들이는 시간."
+        "title": "안티팍소스를 떠나며",
+        "description": "안티팍소스 섬 브리카 근처를 떠나는 배에서. 사진: Jess Stubenbord · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "파도 소리",
-        "description": "밀려왔다 밀려가는 파도."
+        "title": "항구의 예배당과 붉은 배",
+        "description": "그리스 에우보이아 섬, 네아 아르타키의 항구. 사진: Jebulon · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "마지막 날",
-        "description": "떠나기 아쉬운 아침 바다."
+        "title": "미코노스 항구",
+        "description": "미코노스의 항구. 사진: Dinkum · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "소포트의 고깃배",
+        "description": "폴란드 소포트의 고깃배. 사진: Аимаина хикари · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "피전 포인트 등대",
+        "description": "미국 페스카데로의 피전 포인트 등대, 2025년 7월. 사진: Grandmaster Huon · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "wallColor": "#c9dcea",
+      "floorStyle": "oak",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 2.395
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -4.15,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 2.057
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.15,
+          "aspect": 1.679
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.338
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.333
+        }
+      ]
+    }
   },
   {
     "id": "mountain-trek",
     "title": "산과 사막 트레킹",
     "category": "travel",
-    "description": "노을 지는 사막과 붉은 산을 걸었던 여행.",
+    "description": "나미비아와 브라질의 모래 언덕, 유타와 네바다의 붉은 바위, 누브라 사막의 노을. 노을 지는 사막과 붉은 산을 걷는 여행.",
     "exterior": "classic",
     "exteriorColor": "#f3d7b6",
     "interiorTheme": "brick",
-    "art": {
-      "kind": "landscape",
-      "palette": "dusk"
-    },
     "artworks": [
       {
-        "title": "붉은 협곡",
-        "description": "노을에 물든 바위산."
+        "title": "세스리엠의 노을",
+        "description": "나미비아 나미브 나우클루프트 국립공원, 세스리엠의 해 질 녘. 사진: Benoît Vicart · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "사막의 해",
-        "description": "모래 언덕 위로 지는 커다란 해."
+        "title": "해 지기 전의 모래 언덕",
+        "description": "브라질 렌소이스 마라냥지스의 모래 언덕. 사진: Gerda Arendt · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "첫 번째 고개",
-        "description": "숨이 차오르던 오르막의 끝."
+        "title": "높은 모래 언덕 오르기",
+        "description": "미국 그레이트 샌드 듄스 국립공원, 2009년. 사진: DimiTalen · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "보랏빛 저녁",
-        "description": "하늘이 보라색으로 변하던 순간."
+        "title": "레드 록 캐니언",
+        "description": "미국 네바다 주 남부, 레드 록 캐니언 국립 보존 지역. 사진: Wilson44691 · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "야영지에서",
-        "description": "텐트 앞에서 바라본 능선."
+        "title": "붉은 바위와 사암 뷰트",
+        "description": "미국 유타 주 그랜드 카운티 세븐마일 캐니언. 사암 뷰트 아래 붉은 바위 위의 사막 관목. 사진: Z3lvs · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "돌아오는 길",
-        "description": "멀어지는 산을 뒤돌아보며."
+        "title": "협곡으로 가는 모래길",
+        "description": "미국 캘리포니아 안자보레고 사막 주립공원, 보레고 팜 캐니언으로 들어가는 모래 길. 사진: Z3lvs · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "누브라 사막의 해 질 녘",
+        "description": "해가 지는 누브라 사막, 2021년 7월. 사진: Satalah · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "홀브룩의 사막 노을",
+        "description": "미국 애리조나 주 홀브룩 근처의 사막 노을, 2023년 8월. 사진: Eden Aviv · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "wood",
+      "floorStyle": "walnut",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.05,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.505
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.4,
+          "aspect": 1.494
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -2.6,
+          "aspect": 0.749
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 2.6,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.333
+        }
+      ]
+    }
   },
   {
     "id": "little-animals",
     "title": "작은 동물 사진전",
     "category": "pets",
-    "description": "고양이, 강아지, 토끼, 곰 친구들의 얼굴을 모았습니다.",
+    "description": "토끼와 햄스터, 고슴도치, 잠든 강아지. 작은 동물 친구들의 얼굴을 모았습니다.",
     "exterior": "cottage",
     "exteriorColor": "#ffe0a3",
     "interiorTheme": "wood",
-    "art": {
-      "kind": "animal",
-      "species": [
-        "cat",
-        "dog",
-        "rabbit",
-        "bear"
-      ]
-    },
     "artworks": [
       {
-        "title": "치즈",
-        "description": "햇볕을 좋아하는 고양이."
+        "title": "콘티넨털 자이언트 토끼",
+        "description": "우다 애니멀 파크에서 기르는 큰 토끼. 사진: ケケケノケ · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "콩이",
-        "description": "산책이 제일 좋은 강아지."
+        "title": "오이를 먹는 햄스터",
+        "description": "오이를 먹고 있는 반려 햄스터. 사진: Bernard Ladenthin · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "솜이",
-        "description": "귀가 쫑긋한 토끼."
+        "title": "바구니 속의 토끼",
+        "description": "동물원에서 만난 회색 토끼. 사진: Catlover1133 · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "곰돌이",
-        "description": "낮잠이 취미인 곰."
+        "title": "귀가 처진 토끼",
+        "description": "경기도 화성의 테마파크에서 만난 롭이어 토끼. 사진: Drcbrothephotographer · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "나비",
-        "description": "창가를 지키는 고양이."
+        "title": "블라트노의 고슴도치",
+        "description": "블라트노의 풀숲에서 만난 고슴도치. 사진: Janezdrilc · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "보리",
-        "description": "꼬리가 멈추지 않는 강아지."
+        "title": "골든햄스터",
+        "description": "수컷 골든햄스터. 사진: Tortinoo · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "풀밭의 토끼",
+        "description": "미국 플로리다 주 베로비치의 토끼. 사진: TheUltimateGrass · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "소파에서 잠든 강아지",
+        "description": "생후 10주 된 저먼 쇼트헤어드 포인터 강아지. 사진: TruckMatt · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "wallColor": "#f4e3ae",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -3.8,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 3.8,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -2.3,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 2.3,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "back",
+          "size": "small",
+          "x": -3.7,
+          "y": 3.2,
+          "aspect": 1.219
+        },
+        {
+          "wallId": "back",
+          "size": "small",
+          "x": -3.7,
+          "y": 1.4,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.7,
+          "aspect": 1.333
+        }
+      ]
+    }
   },
   {
     "id": "cat-days",
     "title": "고양이의 하루",
     "category": "pets",
-    "description": "아침부터 밤까지, 고양이의 표정으로 보는 하루.",
+    "description": "문틈으로 내다보고, 간식을 보고 일어서고, 담장 위에서 졸다가 키보드 위에서 잠드는. 여러 고양이의 하루를 모았습니다.",
     "exterior": "modern",
     "exteriorColor": "#e2d2f2",
     "interiorTheme": "sage",
-    "art": {
-      "kind": "animal",
-      "species": [
-        "cat"
-      ]
-    },
     "artworks": [
       {
-        "title": "아침 7시",
-        "description": "밥 달라고 깨우는 얼굴."
+        "title": "문틈으로 내다보는 토키오",
+        "description": "문 뒤에서 내다보다 휴대폰 카메라에 들킨 고양이 토키오. 사진: NortheasternEditor · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "오전의 햇살",
-        "description": "창가에서 꾸벅꾸벅."
+        "title": "일어선 시큐리티",
+        "description": "카메라 위로 든 칠면조 한 조각을 보고 일어선 고양이 시큐리티. 사진: Panini! · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "점심 무렵",
-        "description": "장난감을 발견한 순간."
+        "title": "문 옆의 줄무늬 고양이",
+        "description": "스웨덴 브라스타드, 문 옆에 앉은 빨간 목줄의 줄무늬 새끼 고양이. 사진: W.carter · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "오후 4시",
-        "description": "가장 깊은 낮잠 시간."
+        "title": "바구니 속의 고양이",
+        "description": "미국 앨라배마, 바구니 안에서 카메라를 바라보는 흰색과 회색의 고양이. 사진: Poryden · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "저녁",
-        "description": "집사가 돌아왔을 때."
+        "title": "담장 위의 낮잠",
+        "description": "미국 시애틀, 나무 담장 위에서 낮잠 자는 삼색 고양이. 사진: TechnoKittyCat · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "한밤중",
-        "description": "우다다 직전의 눈빛."
+        "title": "순한 눈빛",
+        "description": "순한 눈으로 올려다보는 새끼 고양이. 사진: Saral Shots · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "키보드 위에서 잠든 시큐리티",
+        "description": "주인의 키보드 위에서 잠든 고양이 시큐리티. 사진: Panini! · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "웅크리고 자는 제이스",
+        "description": "몸을 둥글게 말고 잠든 고양이 제이스. 사진: Matthew Paul Argall · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "floorStyle": "oak",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -4.3,
+          "aspect": 0.833
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.3,
+          "aspect": 0.807
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.6,
+          "aspect": 1
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -4.3,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.3,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.778
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.6,
+          "aspect": 1.333
+        }
+      ]
+    }
   },
   {
     "id": "memory-objects",
     "title": "추억의 물건들",
     "category": "family",
-    "description": "오래된 카메라와 카세트테이프, 찻잔과 편지. 기억이 담긴 물건들.",
+    "description": "필름 카메라와 카세트테이프, 찻잔과 레코드플레이어. 기억이 담긴 물건들을 작은 액자에 담았습니다.",
     "exterior": "classic",
     "exteriorColor": "#f3d7b6",
     "interiorTheme": "brick",
-    "art": {
-      "kind": "object"
-    },
     "artworks": [
       {
-        "title": "아버지의 카메라",
-        "description": "가족 사진을 찍어 주던 필름 카메라."
+        "title": "야시카 매트 124G",
+        "description": "야시카 매트 124G 필름 카메라. 사진: Wilfredor · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "카세트테이프",
-        "description": "늘어질 때까지 듣던 노래."
+        "title": "알렉스 AC35",
+        "description": "책장 앞에 놓인 알렉스 AC35 카메라. 사진: Nylki · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "할머니의 찻잔",
-        "description": "손님이 오면 꺼내시던 찻잔."
+        "title": "마미야 M645",
+        "description": "일본의 6×4.5 중형 필름 카메라. 80mm 렌즈를 달고 스포츠 파인더를 세운 모습. 사진: FlanellKamerasFilm · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "부치지 못한 편지",
-        "description": "서랍 속에 남아 있던 편지 한 통."
+        "title": "카세트테이프의 속",
+        "description": "자기 테이프가 감긴 카세트테이프의 안쪽. 사진: DiscoA340 · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "여행용 카메라",
-        "description": "처음 떠난 여행을 함께한 카메라."
+        "title": "코스모스 찻잔",
+        "description": "웁살라에케뷔가 만든 ‘코스모스’ 식기의 찻잔과 받침. 베리트 테르넬 디자인. 사진: Dgse87 · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "믹스테이프",
-        "description": "친구가 녹음해 준 테이프."
+        "title": "더블 카세트 녹음기",
+        "description": "테이프 두 개를 넣는 카세트 녹음기. 사진: Eddau · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "HMV 레코드플레이어",
+        "description": "나무 상자에 담긴 오래된 HMV 레코드플레이어. 사진: Amitbalani · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "호랑가시나무 찻잔",
+        "description": "성탄 무늬의 오래된 찻잔과 받침에 담은 코코아. 미국 미네소타. 사진: Funknendai · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "wallColor": "#e4ddd0",
+      "floorStyle": "walnut",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": -1.15,
+          "y": 3.2,
+          "aspect": 0.826
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 1.05,
+          "y": 3.2,
+          "aspect": 1.261
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -2.2,
+          "aspect": 1.464
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": -1.15,
+          "y": 1.4,
+          "aspect": 0.895
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 1.15,
+          "y": 1.4,
+          "aspect": 1.501
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 1.65,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.219
+        },
+        {
+          "wallId": "front",
+          "size": "small",
+          "x": -4.2,
+          "y": 2.1,
+          "aspect": 0.75
+        }
+      ]
+    }
   },
   {
     "id": "our-home-album",
     "title": "우리 집 앨범",
     "category": "family",
-    "description": "계절마다 달라지는 우리 집과 가족의 모습.",
+    "description": "봄 정원의 초가집, 꽃이 핀 앞마당, 단풍 든 집과 눈 쌓인 지붕. 계절마다 달라지는 집의 모습을 모았습니다.",
     "exterior": "cottage",
     "exteriorColor": "#f6e3c5",
     "interiorTheme": "classic",
-    "art": {
-      "kind": "house"
-    },
     "artworks": [
       {
-        "title": "이사 온 날",
-        "description": "새 집 앞에서 찍은 첫 사진."
+        "title": "가을의 시골집",
+        "description": "캐나다 퀘벡 시, 빛바랜 붉은 지붕의 시골집과 단풍. 2022년 가을. 사진: Wilfredor · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "봄 마당",
-        "description": "나무에 새잎이 돋던 날."
+        "title": "웝버리의 가든 코티지",
+        "description": "영국 워릭셔 웝버리, 2026년 4월. 사진: Hassocks5489 · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "여름 방학",
-        "description": "마당에서 놀던 오후."
+        "title": "브러더턴 홀의 꽃",
+        "description": "미국 펜실베이니아 주 프랭클린 카운티, 1820년경 연방 양식으로 지은 브러더턴 홀의 앞모습. 사진: Smallbones · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "가을 저녁",
-        "description": "저녁 먹으라고 부르던 시간."
+        "title": "포이의 가든 코티지",
+        "description": "영국 콘월 포이, 2024년 2월. 사진: Mutney · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "눈 오는 날",
-        "description": "모두 함께 나와 서 있던 겨울."
+        "title": "에즈라 맬러리 하우스",
+        "description": "미국 코네티컷 주 댄버리, 1785년에 지은 집. 2022년 10월. 사진: CityLimitsJunction · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "다시 봄",
-        "description": "한 해가 지나고 조금 더 자란 우리."
+        "title": "눈 속의 붉은 집",
+        "description": "캐나다 퀘벡 시 근처, 눈 속의 붉은 집. 사진: Wilfredor · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "쿠브시노보의 겨울",
+        "description": "쿠브시노보의 겨울. 사진: Just · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "눈 덮인 지붕창",
+        "description": "캐나다 퀘벡 시, 눈이 내린 뒤 돌집의 붉은 함석지붕과 지붕창. 2022년 11월. 사진: Wilfredor · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -4.45,
+          "aspect": 1.538
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": 0.1,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.6,
+          "aspect": 1.61
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -4.4,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 0.05,
+          "aspect": 1.471
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.45,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.4,
+          "aspect": 1.5
+        }
+      ]
+    }
   },
   {
     "id": "space-and-stars",
     "title": "우주와 별",
     "category": "free",
-    "description": "행성과 고리, 별이 가득한 밤하늘을 상상으로 그렸습니다.",
+    "description": "안드로메다은하와 플레이아데스, 꼬리를 끄는 혜성, 개기일식과 붉은 달. 망원경과 카메라로 담은 하늘.",
     "exterior": "modern",
     "exteriorColor": "#d6ece4",
     "interiorTheme": "dark",
-    "art": {
-      "kind": "space"
-    },
     "artworks": [
       {
-        "title": "고리 행성",
-        "description": "커다란 고리를 두른 행성."
+        "title": "안드로메다은하",
+        "description": "에스토니아 트르바에서 찍은 안드로메다은하. 사진: Taavi Niittee · 위키미디어 공용",
+        "image": "1.webp"
       },
       {
-        "title": "별의 바다",
-        "description": "셀 수 없이 많은 별."
+        "title": "네오와이즈 혜성",
+        "description": "에스토니아에서 본 혜성 C/2020 F3 (네오와이즈). 사진: Taavi Niittee · 위키미디어 공용",
+        "image": "2.webp"
       },
       {
-        "title": "쌍둥이 달",
-        "description": "두 개의 달이 뜨는 하늘."
+        "title": "플레이아데스 성단 (M45)",
+        "description": "황소자리의 산개성단. 트르바 천문 클럽의 아마추어 천문가가 망원경으로 찍었다. 사진: Taavi Niittee · 위키미디어 공용",
+        "image": "3.webp"
       },
       {
-        "title": "성운",
-        "description": "색이 번지는 먼 우주의 구름."
+        "title": "카두비우치 위의 혜성",
+        "description": "2024년 10월 14일, 카두비우치 하늘의 혜성. 사진: Reahel · 위키미디어 공용",
+        "image": "4.webp"
       },
       {
-        "title": "푸른 행성",
-        "description": "어딘가 익숙한 푸른 별."
+        "title": "레몬 혜성",
+        "description": "가장 밝았던 2025년 10월 30일의 혜성 C/2025 A6 (레몬). 아마추어 천문가가 망원경으로 찍었다. 사진: Chuck Ayoub · 위키미디어 공용",
+        "image": "5.webp"
       },
       {
-        "title": "먼 곳에서",
-        "description": "아주 멀리서 바라본 태양계."
+        "title": "개기일식",
+        "description": "2024년 4월 8일, 미국 텍사스 주 댈러스에서 본 개기일식. 사진: Gravy59 · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "붉은 달",
+        "description": "2026년 3월 3일 개기월식, 개기식이 끝나기 10분쯤 전. 19장을 겹쳐 만든 사진. 사진: Tim Starling · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "월식의 달",
+        "description": "2026년 3월 3일 월식 때의 달. 사진: Tim Starling · 위키미디어 공용",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "floorStyle": "carpet",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.525
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -5.5,
+          "aspect": 1.538
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -1.4,
+          "aspect": 1.538
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 2.2,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 5.5,
+          "aspect": 0.972
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -3.8,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.064
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 3.8,
+          "aspect": 1.054
+        }
+      ]
+    }
   },
   {
     "id": "shape-playground",
     "title": "도형 놀이터",
     "category": "free",
-    "description": "원과 삼각형, 사각형으로 만든 알록달록한 패턴 실험.",
+    "description": "조각을 이어 붙인 퀼트, 나바호의 담요, 카샨과 이즈니크의 타일. 원과 삼각형, 사각형, 별로 짠 여러 시대의 무늬. (클리블랜드 미술관 공개 소장품)",
     "exterior": "classic",
     "exteriorColor": "#e2d2f2",
     "interiorTheme": "concrete",
-    "art": {
-      "kind": "pattern"
-    },
     "artworks": [
       {
-        "title": "격자 1번",
-        "description": "원과 사각형의 규칙."
+        "title": "별 모양 벽 타일",
+        "description": "이란 카샨, 일칸 왕조 시대, 1300년대. 러스터 채색 프릿웨어. 클리블랜드 미술관 소장",
+        "image": "1.webp"
       },
       {
-        "title": "격자 2번",
-        "description": "삼각형이 섞인 변주."
+        "title": "크레이지 퀼트",
+        "description": "루이자 조이너, 1887~1900년경. 비단과 리본, 레이스, 벨벳을 이어 붙이고 수놓았다. 클리블랜드 미술관 소장",
+        "image": "2.webp"
       },
       {
-        "title": "반원 놀이",
-        "description": "반원을 돌려 만든 무늬."
+        "title": "이즈니크 벽 타일",
+        "description": "튀르키예 이즈니크, 오스만 시대, 1600년대. 유약 아래 채색한 프릿웨어. 클리블랜드 미술관 소장",
+        "image": "3.webp"
       },
       {
-        "title": "색 타일",
-        "description": "따뜻한 색의 타일들."
+        "title": "머리쓰개 천 (아자르)",
+        "description": "튀니지, 1800년대 또는 1900년대 초로 추정. 비단과 금속실. 클리블랜드 미술관 소장",
+        "image": "4.webp"
       },
       {
-        "title": "차가운 타일",
-        "description": "푸른 계열의 타일들."
+        "title": "두르는 담요",
+        "description": "북아메리카 남서부, 나바호(디네)의 여성 직조가, 1800년대 후반. 손으로 자은 양모, 태피스트리 직조. 클리블랜드 미술관 소장",
+        "image": "5.webp"
       },
       {
-        "title": "마지막 패턴",
-        "description": "모든 도형이 모인 자리."
+        "title": "알람브라 직물 조각",
+        "description": "스페인 그라나다, 1300년대. 띠 무늬를 짠 비단 걸개의 한 조각. 클리블랜드 미술관 소장",
+        "image": "6.webp"
+      },
+      {
+        "title": "퀼트 덮개",
+        "description": "미국, 1857년경. 면 조각을 이어 붙였다. 클리블랜드 미술관 소장",
+        "image": "7.webp"
+      },
+      {
+        "title": "망토 또는 걸개",
+        "description": "페루 북부 해안, 치무 양식. 방사성 탄소 연대 1480~1635년. 면. 클리블랜드 미술관 소장",
+        "image": "8.webp"
       }
-    ]
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "floorStyle": "tile",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.45,
+          "aspect": 0.969
+        },
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": 0.05,
+          "aspect": 1.02
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.5,
+          "aspect": 1.017
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -3.8,
+          "aspect": 0.519
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -0.2,
+          "aspect": 1.382
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 3.6,
+          "aspect": 0.678
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -2.95,
+          "aspect": 1.006
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.75,
+          "aspect": 1.674
+        }
+      ]
+    }
   },
   {
     "id": "ukiyoe-masters",

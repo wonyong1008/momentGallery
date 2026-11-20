@@ -44,8 +44,9 @@ describe('시드', () => {
   });
 
   it('액자를 배치한 큐레이터 전시관은 version 2 배치와 사진 경로로 들어가고, 다시 시드해도 그대로다', async () => {
+    // 큐레이터 전시관 30곳이 모두 사진·그림과 액자 배치를 갖는다 (직접 그린 SVG 없음)
     const placed = (seedJson as unknown as SeedGallery[]).filter((g) => g.layout);
-    expect(placed.length).toBeGreaterThanOrEqual(18);
+    expect(placed.length).toBe(expectedGalleries);
     const read = async (id: string) => (await (await new Client(app).get(`/api/galleries/${id}`)).json()) as GalleryDto;
     for (const source of placed) {
       const dto = await read(source.id);
@@ -83,10 +84,10 @@ describe('시드', () => {
       interiorTheme: source.interiorTheme,
       isPublic: true,
       isOperator: true,
-      coverImageUrl: `/seed/${source.id}/1.svg`,
+      coverImageUrl: `/seed/${source.id}/1.webp`,
     });
     expect(first.artworks.map((a) => ({ id: a.id, imageUrl: a.imageUrl, slot: a.slot, title: a.title }))).toEqual(
-      source.artworks.map((a, i) => ({ id: `${source.id}-a${i + 1}`, imageUrl: `/seed/${source.id}/${i + 1}.svg`, slot: i, title: a.title })),
+      source.artworks.map((a, i) => ({ id: `${source.id}-a${i + 1}`, imageUrl: `/seed/${source.id}/${i + 1}.webp`, slot: i, title: a.title })),
     );
 
     const single = await new Client(app).get(`/api/galleries/${source.id}`);
@@ -135,7 +136,7 @@ describe('시드', () => {
   it('시드에서 바뀐 내용은 반영하고, 빠진 작품은 지운다', async () => {
     const id = seedJson[0]!.id;
     await db.update(galleries).set({ title: '옛 제목' }).where(eq(galleries.id, id));
-    await db.insert(artworks).values({ id: `${id}-a99`, galleryId: id, title: '사라질 작품', imagePath: `/seed/${id}/99.svg`, sortOrder: 99 });
+    await db.insert(artworks).values({ id: `${id}-a99`, galleryId: id, title: '사라질 작품', imagePath: `/seed/${id}/99.webp`, sortOrder: 99 });
     await runSeed();
     const [row] = await db.select().from(galleries).where(eq(galleries.id, id));
     expect(row!.title).toBe(seedJson[0]!.title);

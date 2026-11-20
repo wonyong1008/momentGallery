@@ -9,7 +9,7 @@
    │  http://localhost:5173
    ▼
 웹 개발 서버 (Vite)            apps/web
-   │  정적 파일: 앱, 운영자 작품 SVG, CC0 텍스처
+   │  정적 파일: 앱, 큐레이터 작품 WebP, CC0 텍스처
    │  /api/*  → 프록시
    ▼
 API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
@@ -118,7 +118,7 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 
 ### 4.3 시드
 
-운영자(큐레이터) 전시관 30곳은 `apps/web/src/data/seed/galleries.json` 하나에서 나옵니다. 기존 12곳은 직접 그린 SVG 작품과 예전 자리 10곳(layout version 1), 새 18곳은 CC0 사진·그림과 `layout`(액자 배치·벽 색·바닥·액자, version 2)을 가집니다. `runSeed()` 는 배치를 회원의 꾸미기와 같은 규칙으로 검증하고(`seedLayoutData`), 어긋나면 멈춥니다. 사진의 출처는 `photo-sources.json` 에 있고 `npm run seed:photos`(`apps/api/scripts/build-seed-photos.mjs`)가 제공처에 라이선스를 다시 확인한 뒤 받아 크기별 WebP 로 `apps/web/public/seed/<전시관>/` 에 만듭니다 (D-080~D-082).
+운영자(큐레이터) 전시관 30곳은 `apps/web/src/data/seed/galleries.json` 하나에서 나옵니다. 30곳 모두 CC0 사진·그림과 `layout`(액자 배치·벽 색·바닥·액자, version 2)을 가집니다 (처음 12곳의 직접 그린 SVG 는 CC0 작품으로 바꾸고 생성 스크립트와 함께 없앴습니다). `runSeed()` 는 배치를 회원의 꾸미기와 같은 규칙으로 검증하고(`seedLayoutData`), 어긋나면 멈춥니다. 사진의 출처는 `photo-sources.json` 에 있고 `npm run seed:photos`(`apps/api/scripts/build-seed-photos.mjs`)가 제공처에 라이선스를 다시 확인한 뒤 받아 크기별 WebP 로 `apps/web/public/seed/<전시관>/` 에 만듭니다 (D-080~D-082).
 
 `npm run db:seed` 는 주제 6개, 운영자 계정(로그인 수단이 없어 로그인 불가), 운영자 전시관 30곳과 작품 231점을 upsert 합니다. 운영자 전시관의 배치(`layout_data`)는 시드가 덮어씁니다. 원본은 `apps/web/src/data/seed/galleries.json` 하나이며 웹의 번들 시드와 같은 파일입니다. 여러 번 실행해도 중복되지 않고 사용자 데이터는 건드리지 않습니다.
 

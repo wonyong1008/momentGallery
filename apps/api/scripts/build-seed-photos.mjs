@@ -49,8 +49,14 @@ async function verify(entry) {
     const meta = info?.extmetadata ?? {};
     if (meta.License?.value !== 'cc0') throw new Error(`${entry.title}: 파일 페이지의 라이선스가 CC0 가 아닙니다 (${meta.LicenseShortName?.value ?? '알 수 없음'})`);
     if (meta.Restrictions?.value) throw new Error(`${entry.title}: 제한 표시가 있습니다 (${meta.Restrictions.value})`);
-    // Commons 가 줄여 주는 폭 1920px 판을 받는다 (표준 크기라 서버에 부담을 주지 않는다). 원본이 더 작으면 원본
-    return info.thumburl ?? info.url;
+    // Commons 가 줄여 주는 폭 1920px 판을 받는다 (표준 크기라 서버에 부담을 주지 않는다).
+    // 원본의 폭이 1920px 이하면 API 가 원본 주소를 돌려주는데, 원본 파일은 자동 요청에 요청 제한(429)이 걸린다.
+    // 그때는 표준 크기인 폭 1280px 축소판을 받는다 (위키미디어가 자동 도구에 권하는 방식이다)
+    if (info.width > 1920 && info.thumburl) return info.thumburl;
+    const small = new URL('https://commons.wikimedia.org/w/api.php');
+    small.search = new URLSearchParams({ action: 'query', format: 'json', titles: entry.title, prop: 'imageinfo', iiprop: 'url', iiurlwidth: '1280' }).toString();
+    const smallInfo = Object.values((await getJson(small)).query.pages)[0].imageinfo?.[0];
+    return info.width > 1280 && smallInfo?.thumburl ? smallInfo.thumburl : info.url;
   }
   if (entry.provider === 'Cleveland Museum of Art') {
     // 미술관의 Open Access API: 작품마다 share_license_status 가 CC0 인지 알려 준다

@@ -8,8 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "seed:art": "node scripts/generate-seed-art.mjs"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@gallery-town/shared": "*",

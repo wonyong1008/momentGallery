@@ -1,6 +1,6 @@
 # 에셋 출처와 라이선스
 
-최종 확인: 2026-11-20 (0.7.0 — 큐레이터 전시의 사진·그림 159점 추가)
+최종 확인: 2026-11-20 (큐레이터 전시 처음 12곳의 직접 그린 SVG 를 CC0 사진·그림 97점으로 교체 — 30곳 256점)
 
 ## 원칙
 
@@ -25,19 +25,20 @@
 
 품질 '낮음'에서는 이 파일들을 받지 않고 코드로 그린 무늬를 씁니다. (`concrete_wall_003` 도 받아 보았으나 얼룩이 심해 쓰지 않고 삭제했습니다.)
 
-## 큐레이터 전시의 작품 이미지 (CC0, 0.7.0)
+## 큐레이터 전시의 작품 이미지 (CC0)
 
-새 큐레이터 전시관 18곳의 작품 159점입니다. **이미지 하나하나를 원 제공처에서 확인**했고(D-080), 받은 날은 모두 2026-11-20 입니다.
+큐레이터 전시관 30곳의 작품 256점입니다 — 0.7.0 에 새로 만든 18곳의 159점과, 그 뒤 직접 그린 SVG 를 바꾼 처음 12곳의 97점(위키미디어 공용 72점, 클리블랜드 미술관 25점). **이미지 하나하나를 원 제공처에서 확인**했고(D-080), 받은 날은 모두 2026-11-20 입니다.
 
 | 제공처 | 수 | 라이선스 확인 근거 |
 | --- | --- | --- |
-| [위키미디어 공용](https://commons.wikimedia.org) | 130점 | 파일마다 공용 API(`prop=imageinfo&iiprop=extmetadata`)로 그 파일 페이지의 값을 읽어 ① `License` 가 `cc0` ② `Credit` 이 "Own work"(올린 사람이 직접 만든 것) ③ `Restrictions`(상표·초상 등 제한 표시)가 비어 있음을 확인. 검색은 구조화 데이터의 라이선스 = CC0(`haswbstatement:P275=Q6938433`)로 좁혔지만 검색 결과의 표시는 믿지 않고 파일 페이지를 다시 읽음 |
-| [클리블랜드 미술관 Open Access](https://www.clevelandart.org/open-access) | 29점 | 미술관의 공개 API(`openaccess-api.clevelandart.org/api/artworks/<id>`)가 돌려주는 작품 기록의 `share_license_status` 가 `CC0` 임을 확인. 미술관이 권리자로서 직접 CC0 로 공개한 이미지 |
+| [위키미디어 공용](https://commons.wikimedia.org) | 202점 | 파일마다 공용 API(`prop=imageinfo&iiprop=extmetadata`)로 그 파일 페이지의 값을 읽어 ① `License` 가 `cc0` ② `Credit` 이 "Own work"(올린 사람이 직접 만든 것) ③ `Restrictions`(상표·초상 등 제한 표시)가 비어 있음을 확인. 검색은 구조화 데이터의 라이선스 = CC0(`haswbstatement:P275=Q6938433`)로 좁혔지만 검색 결과의 표시는 믿지 않고 파일 페이지를 다시 읽음 |
+| [클리블랜드 미술관 Open Access](https://www.clevelandart.org/open-access) | 54점 | 미술관의 공개 API(`openaccess-api.clevelandart.org/api/artworks/<id>`)가 돌려주는 작품 기록의 `share_license_status` 가 `CC0` 임을 확인. 미술관이 권리자로서 직접 CC0 로 공개한 이미지 |
 
 - **확인은 두 번 합니다.** 고를 때 한 번, 그리고 이미지를 받는 스크립트(`npm run seed:photos`, `apps/api/scripts/build-seed-photos.mjs`)가 받기 직전에 같은 API 로 다시 확인해 CC0 가 아니면 멈춥니다. 출처 목록은 `apps/web/src/data/seed/photo-sources.json` (제공처, 파일·작품 페이지 주소, 만든 이, 확인한 날).
-- **저장소에 넣은 것**은 줄여서 다시 인코딩한 WebP 세 가지 크기(긴 변 1600·1024·360px, 메타데이터 제거)이고 위치는 `apps/web/public/seed/<전시관 ID>/`. 받은 원본은 넣지 않습니다 (`apps/web/.seed-cache/`, Git 제외).
+- **저장소에 넣은 것**은 줄여서 다시 인코딩한 WebP 세 가지 크기(긴 변 1600·1024·360px, 메타데이터 제거. 원본 폭이 1920px 이하인 공용 파일은 1280px 축소판에서 만들어 더 작을 수 있음 — 「코스모스 찻잔」 1280px)이고 위치는 `apps/web/public/seed/<전시관 ID>/`. 받은 원본은 넣지 않습니다 (`apps/web/.seed-cache/`, Git 제외).
 - **쓰지 않은 것**: 시카고 미술관 API (봇 확인 뒤에 있어 우회하지 않음), Unsplash·Pexels·Pixabay (자체 라이선스), NASA 등 "퍼블릭 도메인"으로만 표시된 이미지 (CC0 아님), 공용의 CC0 파일 가운데 올린 사람의 자작이 아닌 것(다른 사이트에서 가져온 것), 설명이 엉뚱한 계정이 올린 것, 제프 쿤스의 조형물처럼 사진은 CC0 여도 찍힌 대상에 저작권이 있는 것, 상표가 크게 드러난 사진, 사람 얼굴이 중심인 사진.
 - **주의해서 고른 주제**: 클래식카는 엠블럼을 크게 찍은 사진과 번호판이 중심인 사진을 뺐습니다 (남은 사진에도 작은 엠블럼·번호판은 보입니다). 서울 야경은 자작 CC0 로 확인된 것이 한 사람(Syced)의 사진뿐이라 그것만 썼습니다 — 스카이라인 사진은 올린 사람의 자작이 아니어서 제외했습니다. 서울 사진의 설명에는 원본에 적힌 것("Seoul by night") 이상의 장소 이름을 붙이지 않았습니다.
+- **처음 12곳을 바꿀 때 주제를 사진에 맞춘 것**: 「작은 동물 사진전」의 곰은 자작 CC0 사진이 조형물(곰 조각상)뿐이어서 빼고 토끼·햄스터·고슴도치·강아지로, 「추억의 물건들」의 편지는 찾지 못해 레코드플레이어로, 「우리 집 앨범」은 사람 얼굴이 중심인 가족 사진을 쓰지 않고 계절별 집의 모습으로 채웠습니다. 전시관 설명을 그 내용에 맞게 고쳤습니다. 그림 3곳(감성 일러스트, 꽃과 정원 드로잉, 도형 놀이터)은 클리블랜드 미술관의 수채·판화·직물·타일입니다.
 - CC0 는 표기 의무가 없어 화면에는 라이선스를 적지 않습니다. 작품 설명에는 만든 이와 제공처만 적습니다 (D-084).
 
 ### 이미지별 원본
@@ -291,11 +292,167 @@
 | `9.webp` | 불러드 산과 빙하호 | [Bullard Mountain, Mendenhall Valley, Alaska.jpg](https://commons.wikimedia.org/wiki/File:Bullard_Mountain,_Mendenhall_Valley,_Alaska.jpg) | Thomson200 | 위키미디어 공용 |
 | `10.webp` | 체피노 계곡의 빛줄기 | [Chepino Valley Landscape.jpg](https://commons.wikimedia.org/wiki/File:Chepino_Valley_Landscape.jpg) | Nannoyani | 위키미디어 공용 |
 
+#### 세계의 아름다운 풍경 (`world-landscapes`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 브레브의 저녁 초원 | [Meadows at sunset, with Creasta Cocoșului in the background, Breb, Ocna Șugatag, 2017.jpg](https://commons.wikimedia.org/wiki/File:Meadows_at_sunset,_with_Creasta_Coco%C8%99ului_in_the_background,_Breb,_Ocna_%C8%98ugatag,_2017.jpg) | DimiTalen | 위키미디어 공용 |
+| `2.webp` | 아굼베 언덕의 해 질 녘 | [Sunset Silence Over Agumbe Hills.jpg](https://commons.wikimedia.org/wiki/File:Sunset_Silence_Over_Agumbe_Hills.jpg) | Pradyumnakp | 위키미디어 공용 |
+| `3.webp` | 인레 호수의 해돋이 | [Sunrise at Inle Lake.JPG](https://commons.wikimedia.org/wiki/File:Sunrise_at_Inle_Lake.JPG) | mydaydream89 | 위키미디어 공용 |
+| `4.webp` | 오카나간 호수의 늦겨울 아침 | [Late Winter Sunrise on Lake Okanagan.JPG](https://commons.wikimedia.org/wiki/File:Late_Winter_Sunrise_on_Lake_Okanagan.JPG) | Extemporalist | 위키미디어 공용 |
+| `5.webp` | 샌드힐스 초원 | [Sand Hills Grassland Near Seneca, Nebraska 01.jpg](https://commons.wikimedia.org/wiki/File:Sand_Hills_Grassland_Near_Seneca,_Nebraska_01.jpg) | Z3lvs | 위키미디어 공용 |
+| `6.webp` | 논 위의 해돋이 | [Sunrise over paddy fields with palm trees in rural Telangana, India.jpg](https://commons.wikimedia.org/wiki/File:Sunrise_over_paddy_fields_with_palm_trees_in_rural_Telangana,_India.jpg) | Mohammad Anees Qamar | 위키미디어 공용 |
+| `7.webp` | 안개 낀 딜리잔의 숲 | [Misty forest in Dilijan.jpg](https://commons.wikimedia.org/wiki/File:Misty_forest_in_Dilijan.jpg) | Mar Mkrtchyan | 위키미디어 공용 |
+| `8.webp` | 들꽃 사이의 오솔길 | [Narrow trail through grassland and wildflowers, Murrieta, California.jpg](https://commons.wikimedia.org/wiki/File:Narrow_trail_through_grassland_and_wildflowers,_Murrieta,_California.jpg) | Z3lvs | 위키미디어 공용 |
+
+#### 도시의 야경 (`city-nights`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 푸둥의 밤 | [Pudong skyline at night from Huangpu River 20260417 (1).jpg](https://commons.wikimedia.org/wiki/File:Pudong_skyline_at_night_from_Huangpu_River_20260417_(1).jpg) | DvTor8303 | 위키미디어 공용 |
+| `2.webp` | 눈 내린 저녁의 운하 거리 | [Amsterdam by night in snow evening - at the street Kattenburgergracht.jpg](https://commons.wikimedia.org/wiki/File:Amsterdam_by_night_in_snow_evening_-_at_the_street_Kattenburgergracht.jpg) | Fons Heijnsbroek | 위키미디어 공용 |
+| `3.webp` | 초승달과 솔트레이크 성전 | [Salt Lake Temple Eastern Dusk Moon.jpg](https://commons.wikimedia.org/wiki/File:Salt_Lake_Temple_Eastern_Dusk_Moon.jpg) | Wilson44691 | 위키미디어 공용 |
+| `4.webp` | 요크빌의 거리 시계 | [Yorkville Clock at Night.jpg](https://commons.wikimedia.org/wiki/File:Yorkville_Clock_at_Night.jpg) | Clehner~enwiki | 위키미디어 공용 |
+| `5.webp` | 그리피스 천문대와 도시의 불빛 | [Griffith Observatory and city lights at night.jpg](https://commons.wikimedia.org/wiki/File:Griffith_Observatory_and_city_lights_at_night.jpg) | Z3lvs | 위키미디어 공용 |
+| `6.webp` | 킹스턴 다리의 가로등 | [Street Lights Kingston Bridge.jpg](https://commons.wikimedia.org/wiki/File:Street_Lights_Kingston_Bridge.jpg) | Ian Pegg | 위키미디어 공용 |
+| `7.webp` | 카데 거리의 성탄 불빛 | [Rue Cadet, Paris 9e, marché, illuminations de Noël la nuit- Market, Cadet Street, District 9th, Christmas lights at night.jpg](https://commons.wikimedia.org/wiki/File:Rue_Cadet,_Paris_9e,_march%C3%A9,_illuminations_de_No%C3%ABl_la_nuit-_Market,_Cadet_Street,_District_9th,_Christmas_lights_at_night.jpg) | Brejnev | 위키미디어 공용 |
+| `8.webp` | 에르빌의 밤 | [Erbil skyline at night-2025.png](https://commons.wikimedia.org/wiki/File:Erbil_skyline_at_night-2025.png) | Dee Billz | 위키미디어 공용 |
+
+#### 감성 일러스트 (`soft-illustrations`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 생말로의 해변 | [Beach, St. Malo](https://clevelandart.org/art/1949.543) (c. 1907) | Maurice Prendergast (American, born Newfoundland [now Canada], 1858–1924) | 클리블랜드 미술관 |
+| `2.webp` | 센트럴 파크의 오월제 | [May Day, Central Park](https://clevelandart.org/art/1926.17) (1901) | Maurice Prendergast (American, born Newfoundland [now Canada], 1858–1924) | 클리블랜드 미술관 |
+| `3.webp` | 바닷가에서 | [By the Shore](https://clevelandart.org/art/1946.292) (c. 1910–13) | Maurice Prendergast (American, born Newfoundland [now Canada], 1858–1924) | 클리블랜드 미술관 |
+| `4.webp` | 황금빛 시간 | [The Golden Hour](https://clevelandart.org/art/2009.3) (1865) | Samuel Palmer (British, 1805–1881) | 클리블랜드 미술관 |
+| `5.webp` | 베네치아의 다리 | [A Bridge in Venice](https://clevelandart.org/art/1960.164) (1899) | Maurice Prendergast (American, born Newfoundland [now Canada], 1858–1924) | 클리블랜드 미술관 |
+| `6.webp` | 언덕 | [Hillside](https://clevelandart.org/art/1951.432) (May 24, 1917) | Charles Burchfield (American, 1893–1967) | 클리블랜드 미술관 |
+| `7.webp` | 나무 사이로 비치는 해 | [The Sun Through the Trees](https://clevelandart.org/art/1930.849) (June 30, 1917) | Charles Burchfield (American, 1893–1967) | 클리블랜드 미술관 |
+| `8.webp` | 정원의 계단 | [Steps in a Garden](https://clevelandart.org/art/2013.240) (1860) | William Henry Millais (British, 1828–1899) | 클리블랜드 미술관 |
+
+#### 꽃과 정원 드로잉 (`garden-drawings`) — 9점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 꽃배 (『모모요구사』에서) | [Flowers of a Hundred Worlds (Momoyogusa): Flower boat (Hanabune)](https://clevelandart.org/art/1989.85.13) (1909) | Kamisaka Sekka (Japanese, 1866–1942) | 클리블랜드 미술관 |
+| `2.webp` | 목장 장미 | [Pasture Rose (Rosa Carolina Corymbosa)](https://clevelandart.org/art/1959.15) (1817–24) | Pierre-Joseph Redouté (French, 1759–1840) | 클리블랜드 미술관 |
+| `3.webp` | 터번 백합 | [Lillium Pomponium (Turban Lily), plate 7 from Les Liliacées](https://clevelandart.org/art/2020.164) (1802–16) | De Gouy (French, 1670–1830); Pierre-Joseph Redouté (French, 1759–1840) | 클리블랜드 미술관 |
+| `4.webp` | 튤립 습작 (헤마르메르더 판 야스퍼르) | [Study of a Tulip (Gemarmerde van Jasper)](https://clevelandart.org/art/2019.5) (c. 1645) | Pieter Holsteyn II (Dutch, c.1612–1673) | 클리블랜드 미술관 |
+| `5.webp` | 분홍 카네이션 ‘폴란드 모자’ | [De Poolse Muts](https://clevelandart.org/art/2019.1) (c. 1620–30) | Balthasar van der Ast (Dutch, 1593/94–1657) | 클리블랜드 미술관 |
+| `6.webp` | 아마릴리스 | [Amaryllis](https://clevelandart.org/art/1923.2490) (c. 1923) | Charles Demuth (American, 1883–1935) | 클리블랜드 미술관 |
+| `7.webp` | 다발 수선화 | [Polyanthus or Cluster Narcissus (Botanical: Narcissus tazetta)](https://clevelandart.org/art/1949.411) (1836) | Pancrace Bessa (French, 1772–1846) | 클리블랜드 미술관 |
+| `8.webp` | 중국 꽃 | [Chinese Flower](https://clevelandart.org/art/1934.137) (1800s) | Mary Altha Nims (American, 1817–1907) | 클리블랜드 미술관 |
+| `9.webp` | 별꽃 | [Star Flower](https://clevelandart.org/art/1934.138) (1800s) | Mary Altha Nims (American, 1817–1907) | 클리블랜드 미술관 |
+
+#### 바다로 떠난 여행 (`seaside-trip`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 로도스 앞바다의 슬루프 | [Sloop off the Coast of Rhodes, Greece, 2024.jpg](https://commons.wikimedia.org/wiki/File:Sloop_off_the_Coast_of_Rhodes,_Greece,_2024.jpg) | Julian Lupyan | 위키미디어 공용 |
+| `2.webp` | 나무아 섬 | [Namua island Samoa.jpg](https://commons.wikimedia.org/wiki/File:Namua_island_Samoa.jpg) | Tmarki | 위키미디어 공용 |
+| `3.webp` | 아드리아 해의 돛배 | [A sailboat on Adriatic sea.jpg](https://commons.wikimedia.org/wiki/File:A_sailboat_on_Adriatic_sea.jpg) | Altitonantis | 위키미디어 공용 |
+| `4.webp` | 안티팍소스를 떠나며 | [Leaving antipaxos near Vrika 20210603.jpg](https://commons.wikimedia.org/wiki/File:Leaving_antipaxos_near_Vrika_20210603.jpg) | Jess Stubenbord | 위키미디어 공용 |
+| `5.webp` | 항구의 예배당과 붉은 배 | [Harbour chapel, red boat, Nea Artaki, Evia Greece.jpg](https://commons.wikimedia.org/wiki/File:Harbour_chapel,_red_boat,_Nea_Artaki,_Evia_Greece.jpg) | Jebulon | 위키미디어 공용 |
+| `6.webp` | 미코노스 항구 | [Harbour of Mykonos.JPG](https://commons.wikimedia.org/wiki/File:Harbour_of_Mykonos.JPG) | Dinkum | 위키미디어 공용 |
+| `7.webp` | 소포트의 고깃배 | [Sopot fishing boats 4.jpg](https://commons.wikimedia.org/wiki/File:Sopot_fishing_boats_4.jpg) | Аимаина хикари | 위키미디어 공용 |
+| `8.webp` | 피전 포인트 등대 | [Pigeon Point Lighthouse, Pescadero, Vereinigte Staaten Jul 12, 2025 10-01-02 AM.jpeg](https://commons.wikimedia.org/wiki/File:Pigeon_Point_Lighthouse,_Pescadero,_Vereinigte_Staaten_Jul_12,_2025_10-01-02_AM.jpeg) | Grandmaster Huon | 위키미디어 공용 |
+
+#### 산과 사막 트레킹 (`mountain-trek`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 세스리엠의 노을 | [Sesriem sunset.jpg](https://commons.wikimedia.org/wiki/File:Sesriem_sunset.jpg) | Benoît Vicart | 위키미디어 공용 |
+| `2.webp` | 해 지기 전의 모래 언덕 | [Sand dunes before sunset, Lençóis Maranhenses.jpg](https://commons.wikimedia.org/wiki/File:Sand_dunes_before_sunset,_Len%C3%A7%C3%B3is_Maranhenses.jpg) | Gerda Arendt | 위키미디어 공용 |
+| `3.webp` | 높은 모래 언덕 오르기 | [Climbing a high dune, Great Sand Dunes National Park, 2009.jpg](https://commons.wikimedia.org/wiki/File:Climbing_a_high_dune,_Great_Sand_Dunes_National_Park,_2009.jpg) | DimiTalen | 위키미디어 공용 |
+| `4.webp` | 레드 록 캐니언 | [Red Rock Canyon National Conservation Area view 031513.JPG](https://commons.wikimedia.org/wiki/File:Red_Rock_Canyon_National_Conservation_Area_view_031513.JPG) | Wilson44691 | 위키미디어 공용 |
+| `5.webp` | 붉은 바위와 사암 뷰트 | [Desert shrubs on red slickrock below a sandstone butte in Sevenmile Canyon, Grand County, Utah.jpg](https://commons.wikimedia.org/wiki/File:Desert_shrubs_on_red_slickrock_below_a_sandstone_butte_in_Sevenmile_Canyon,_Grand_County,_Utah.jpg) | Z3lvs | 위키미디어 공용 |
+| `6.webp` | 협곡으로 가는 모래길 | [Sandy trail into Borrego Palm Canyon between desert shrubs.jpg](https://commons.wikimedia.org/wiki/File:Sandy_trail_into_Borrego_Palm_Canyon_between_desert_shrubs.jpg) | Z3lvs | 위키미디어 공용 |
+| `7.webp` | 누브라 사막의 해 질 녘 | [Nubra desert July 2021.jpg](https://commons.wikimedia.org/wiki/File:Nubra_desert_July_2021.jpg) | Satalah | 위키미디어 공용 |
+| `8.webp` | 홀브룩의 사막 노을 | [Sunset just outside Holbrook, Arizona.jpg](https://commons.wikimedia.org/wiki/File:Sunset_just_outside_Holbrook,_Arizona.jpg) | Eden Aviv | 위키미디어 공용 |
+
+#### 작은 동물 사진전 (`little-animals`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 콘티넨털 자이언트 토끼 | [Rabbits Grand Chinchilla.jpg](https://commons.wikimedia.org/wiki/File:Rabbits_Grand_Chinchilla.jpg) | ケケケノケ | 위키미디어 공용 |
+| `2.webp` | 오이를 먹는 햄스터 | [Pet Hamster eating cucumber.JPG](https://commons.wikimedia.org/wiki/File:Pet_Hamster_eating_cucumber.JPG) | Bernard Ladenthin | 위키미디어 공용 |
+| `3.webp` | 바구니 속의 토끼 | [Bunny in a basket.jpg](https://commons.wikimedia.org/wiki/File:Bunny_in_a_basket.jpg) | Catlover1133 | 위키미디어 공용 |
+| `4.webp` | 귀가 처진 토끼 | [Lopeared rabbit in Artis themepark, South Korea.jpg](https://commons.wikimedia.org/wiki/File:Lopeared_rabbit_in_Artis_themepark,_South_Korea.jpg) | Drcbrothephotographer | 위키미디어 공용 |
+| `5.webp` | 블라트노의 고슴도치 | [Blatno Hedgehog 02.jpg](https://commons.wikimedia.org/wiki/File:Blatno_Hedgehog_02.jpg) | Janezdrilc | 위키미디어 공용 |
+| `6.webp` | 골든햄스터 | [Goldenhamster123.jpg](https://commons.wikimedia.org/wiki/File:Goldenhamster123.jpg) | Tortinoo | 위키미디어 공용 |
+| `7.webp` | 풀밭의 토끼 | [Bunny wondering on the grass.jpg](https://commons.wikimedia.org/wiki/File:Bunny_wondering_on_the_grass.jpg) | TheUltimateGrass | 위키미디어 공용 |
+| `8.webp` | 소파에서 잠든 강아지 | [10 Week Old German Shorthaired Pointer Puppy Sleeping On Sofa.jpg](https://commons.wikimedia.org/wiki/File:10_Week_Old_German_Shorthaired_Pointer_Puppy_Sleeping_On_Sofa.jpg) | TruckMatt | 위키미디어 공용 |
+
+#### 고양이의 하루 (`cat-days`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 문틈으로 내다보는 토키오 | [Domestic tabby shorthair kitten.jpg](https://commons.wikimedia.org/wiki/File:Domestic_tabby_shorthair_kitten.jpg) | NortheasternEditor | 위키미디어 공용 |
+| `2.webp` | 일어선 시큐리티 | [Patterned Tabby Cat Standing.jpg](https://commons.wikimedia.org/wiki/File:Patterned_Tabby_Cat_Standing.jpg) | Panini! | 위키미디어 공용 |
+| `3.webp` | 문 옆의 줄무늬 고양이 | [Tabby kitten in Brastad.jpg](https://commons.wikimedia.org/wiki/File:Tabby_kitten_in_Brastad.jpg) | W.carter | 위키미디어 공용 |
+| `4.webp` | 바구니 속의 고양이 | [White and gray silverpoint domestic cat lying down in basket.jpg](https://commons.wikimedia.org/wiki/File:White_and_gray_silverpoint_domestic_cat_lying_down_in_basket.jpg) | Poryden | 위키미디어 공용 |
+| `5.webp` | 담장 위의 낮잠 | [Calico Cat Napping on Wooden Fence.jpg](https://commons.wikimedia.org/wiki/File:Calico_Cat_Napping_on_Wooden_Fence.jpg) | TechnoKittyCat | 위키미디어 공용 |
+| `6.webp` | 순한 눈빛 | [Kitten Looking.jpg](https://commons.wikimedia.org/wiki/File:Kitten_Looking.jpg) | Saral Shots | 위키미디어 공용 |
+| `7.webp` | 키보드 위에서 잠든 시큐리티 | [Cat Sleeping on Keyboard.jpg](https://commons.wikimedia.org/wiki/File:Cat_Sleeping_on_Keyboard.jpg) | Panini! | 위키미디어 공용 |
+| `8.webp` | 웅크리고 자는 제이스 | [Sleeping cat curled up.JPG](https://commons.wikimedia.org/wiki/File:Sleeping_cat_curled_up.JPG) | Matthew Paul Argall | 위키미디어 공용 |
+
+#### 추억의 물건들 (`memory-objects`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 야시카 매트 124G | [Yashica Mat 124G Film Camera.jpg](https://commons.wikimedia.org/wiki/File:Yashica_Mat_124G_Film_Camera.jpg) | Wilfredor | 위키미디어 공용 |
+| `2.webp` | 알렉스 AC35 | [Alex AC35 camera, 2023-02-17.jpeg](https://commons.wikimedia.org/wiki/File:Alex_AC35_camera,_2023-02-17.jpeg) | Nylki | 위키미디어 공용 |
+| `3.webp` | 마미야 M645 | [Mamiya m645 middle format camera with sport viewfinder.jpg](https://commons.wikimedia.org/wiki/File:Mamiya_m645_middle_format_camera_with_sport_viewfinder.jpg) | FlanellKamerasFilm | 위키미디어 공용 |
+| `4.webp` | 카세트테이프의 속 | [Cassette Shell with Tape.jpg](https://commons.wikimedia.org/wiki/File:Cassette_Shell_with_Tape.jpg) | DiscoA340 | 위키미디어 공용 |
+| `5.webp` | 코스모스 찻잔 | [Kosmos tekopp.png](https://commons.wikimedia.org/wiki/File:Kosmos_tekopp.png) | Dgse87 | 위키미디어 공용 |
+| `6.webp` | 더블 카세트 녹음기 | [Double Cassette Tape Recorder IMG 0397.JPG](https://commons.wikimedia.org/wiki/File:Double_Cassette_Tape_Recorder_IMG_0397.JPG) | Eddau | 위키미디어 공용 |
+| `7.webp` | HMV 레코드플레이어 | [HMV Record Player.jpg](https://commons.wikimedia.org/wiki/File:HMV_Record_Player.jpg) | Amitbalani | 위키미디어 공용 |
+| `8.webp` | 호랑가시나무 찻잔 | [Hot cocoa in holly teacup.png](https://commons.wikimedia.org/wiki/File:Hot_cocoa_in_holly_teacup.png) | Funknendai | 위키미디어 공용 |
+
+#### 우리 집 앨범 (`our-home-album`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 가을의 시골집 | [Autumnal Retreat in Old Quebec- A Canvas of Fading Reds and Vibrant Oranges.jpg](https://commons.wikimedia.org/wiki/File:Autumnal_Retreat_in_Old_Quebec-_A_Canvas_of_Fading_Reds_and_Vibrant_Oranges.jpg) | Wilfredor | 위키미디어 공용 |
+| `2.webp` | 웝버리의 가든 코티지 | [Garden Cottage, Wappenbury (April 2026).jpg](https://commons.wikimedia.org/wiki/File:Garden_Cottage,_Wappenbury_(April_2026).jpg) | Hassocks5489 | 위키미디어 공용 |
+| `3.webp` | 브러더턴 홀의 꽃 | [Brotherton Farm FrankCo Front flowers.JPG](https://commons.wikimedia.org/wiki/File:Brotherton_Farm_FrankCo_Front_flowers.JPG) | Smallbones | 위키미디어 공용 |
+| `4.webp` | 포이의 가든 코티지 | [Garden Cottage, Cobbs Well, Fowey, Cornwall - February 2024.jpg](https://commons.wikimedia.org/wiki/File:Garden_Cottage,_Cobbs_Well,_Fowey,_Cornwall_-_February_2024.jpg) | Mutney | 위키미디어 공용 |
+| `5.webp` | 에즈라 맬러리 하우스 | [Ezra Mallory House, Danbury, Connecticut.jpg](https://commons.wikimedia.org/wiki/File:Ezra_Mallory_House,_Danbury,_Connecticut.jpg) | CityLimitsJunction | 위키미디어 공용 |
+| `6.webp` | 눈 속의 붉은 집 | [Red house in snow near Quebec City.jpg](https://commons.wikimedia.org/wiki/File:Red_house_in_snow_near_Quebec_City.jpg) | Wilfredor | 위키미디어 공용 |
+| `7.webp` | 쿠브시노보의 겨울 | [Winter in Kuvshinovo 005.JPG](https://commons.wikimedia.org/wiki/File:Winter_in_Kuvshinovo_005.JPG) | Just | 위키미디어 공용 |
+| `8.webp` | 눈 덮인 지붕창 | [Red roof with snow-covered dormers on a stone house, Quebec City.jpg](https://commons.wikimedia.org/wiki/File:Red_roof_with_snow-covered_dormers_on_a_stone_house,_Quebec_City.jpg) | Wilfredor | 위키미디어 공용 |
+
+#### 우주와 별 (`space-and-stars`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 안드로메다은하 | [Andromeda Tõrva.jpg](https://commons.wikimedia.org/wiki/File:Andromeda_T%C3%B5rva.jpg) | Taavi Niittee | 위키미디어 공용 |
+| `2.webp` | 네오와이즈 혜성 | [C2020F3 (NEOWISE) from Estonia 2.jpg](https://commons.wikimedia.org/wiki/File:C2020F3_(NEOWISE)_from_Estonia_2.jpg) | Taavi Niittee | 위키미디어 공용 |
+| `3.webp` | 플레이아데스 성단 (M45) | [Plejades (M45).jpg](https://commons.wikimedia.org/wiki/File:Plejades_(M45).jpg) | Taavi Niittee | 위키미디어 공용 |
+| `4.webp` | 카두비우치 위의 혜성 | [Comet over Kadubivtsi 2024-10-14.jpg](https://commons.wikimedia.org/wiki/File:Comet_over_Kadubivtsi_2024-10-14.jpg) | Reahel | 위키미디어 공용 |
+| `5.webp` | 레몬 혜성 | [Comet Lemmon Oct 30.png](https://commons.wikimedia.org/wiki/File:Comet_Lemmon_Oct_30.png) | Chuck Ayoub | 위키미디어 공용 |
+| `6.webp` | 개기일식 | [Total Solar Eclipse 8 Apr 2024.jpg](https://commons.wikimedia.org/wiki/File:Total_Solar_Eclipse_8_Apr_2024.jpg) | Gravy59 | 위키미디어 공용 |
+| `7.webp` | 붉은 달 | [Lunar eclipse 2026-03-03 22.53 Sydney total stack.jpg](https://commons.wikimedia.org/wiki/File:Lunar_eclipse_2026-03-03_22.53_Sydney_total_stack.jpg) | Tim Starling | 위키미디어 공용 |
+| `8.webp` | 월식의 달 | [Lunar eclipse 2026-03-03 23.47 Sydney.jpg](https://commons.wikimedia.org/wiki/File:Lunar_eclipse_2026-03-03_23.47_Sydney.jpg) | Tim Starling | 위키미디어 공용 |
+
+#### 도형 놀이터 (`shape-playground`) — 8점
+
+| 파일 | 작품 (전시 제목) | 원본 | 만든 이 | 제공처 |
+| --- | --- | --- | --- | --- |
+| `1.webp` | 별 모양 벽 타일 | [Wall Tile](https://clevelandart.org/art/1915.638) (1300s) | Unknown | 클리블랜드 미술관 |
+| `2.webp` | 크레이지 퀼트 | [Crazy Quilt](https://clevelandart.org/art/2000.63) (c. 1887–1900) | Louisa Joiner (American, 1844–1911) | 클리블랜드 미술관 |
+| `3.webp` | 이즈니크 벽 타일 | [Wall Tiles](https://clevelandart.org/art/1915.651) (1600s) | Unknown | 클리블랜드 미술관 |
+| `4.webp` | 머리쓰개 천 (아자르) | [Panel from a Head Covering (‘Ajar)](https://clevelandart.org/art/1953.320) (probably 1800s or early 1900s) | Unknown | 클리블랜드 미술관 |
+| `5.webp` | 두르는 담요 | [Wearing Blanket](https://clevelandart.org/art/1921.948) (late 1800s) | Unknown | 클리블랜드 미술관 |
+| `6.webp` | 알람브라 직물 조각 | [Alhambra hanging fragment with decorated bands](https://clevelandart.org/art/1927.378) (1300s) | Unknown | 클리블랜드 미술관 |
+| `7.webp` | 퀼트 덮개 | [Quilt Cover](https://clevelandart.org/art/1938.398) (c. 1857) | Unknown | 클리블랜드 미술관 |
+| `8.webp` | 망토 또는 걸개 | [Mantle or Hanging](https://clevelandart.org/art/2005.5.1) (1480–1635 (radiocarbon date, 95.4% probability)) | Unknown | 클리블랜드 미술관 |
+
 ## 직접 만든 것 (외부 권리 없음)
 
 | 대상 | 만드는 방법 | 위치 |
 | --- | --- | --- |
-| 운영자 전시관 12곳의 작품 72점 (SVG) | 시드 기반 스크립트가 도형으로 그림 | `apps/web/scripts/generate-seed-art.mjs` → `apps/web/public/seed/` |
 | 3D 모델 전부 (캐릭터와 머리카락·옷·신발, 건물, 게이트, 분수, 나무, 꽃, 화분, 가구, 조명, 산, 구름) | three.js 기본 도형을 코드로 변형·조합 | `apps/web/src/three/` (`avatarGeometry.ts`, `Fountain.tsx`, `Scenery.tsx`, `GalleryBuilding.tsx`), `apps/web/src/scenes/` |
 | 그림 텍스처 (Gallery Town 깃발, 줄무늬 차양, 분수 물막, 전시관 창밖 풍경) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
 | 무늬 텍스처 (돌바닥, 타일, 잔디, 마루, 기와, 회벽, 벽돌, 콘크리트, 카펫) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |

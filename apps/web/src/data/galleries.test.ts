@@ -43,7 +43,7 @@ describe('운영자 시드 전시관', () => {
       for (const a of g.artworks) {
         expect(a.slot).toBeGreaterThanOrEqual(0);
         expect(a.slot).toBeLessThan(FRAME_SLOTS.length);
-        expect(existsSync(join(publicDir, a.imageUrl)), `${a.imageUrl} 없음 (npm run seed:art 또는 seed:photos)`).toBe(true);
+        expect(existsSync(join(publicDir, a.imageUrl)), `${a.imageUrl} 없음 (npm run seed:photos)`).toBe(true);
         // 사진은 크게 보기용·액자 텍스처용·목록용 세 가지 크기가 모두 있어야 한다
         for (const variant of ['thumb', 'texture', 'full'] as const) {
           const url = artworkImageUrl(a.imageUrl, variant);
@@ -55,8 +55,9 @@ describe('운영자 시드 전시관', () => {
   });
 
   it('액자를 배치한 전시관은 회원의 꾸미기와 같은 규칙을 통과한다 (겹침·문·창·벽 끝)', () => {
+    // 큐레이터 전시관 30곳이 모두 사진·그림과 액자 배치를 갖는다 (직접 그린 SVG 는 없다)
     const placed = listGalleries().filter((g) => g.layout.version === 2);
-    expect(placed.length).toBeGreaterThanOrEqual(18);
+    expect(placed.length).toBe(listGalleries().length);
     for (const g of placed) {
       const frames = g.layout.frames!;
       expect(Object.keys(frames), g.id).toEqual(g.artworks.map((a) => a.id));

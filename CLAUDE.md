@@ -7,7 +7,7 @@
 - 실행: `npm run db:up` → `npm run dev:api`(8787) + `npm run dev`(5173). 처음이면 `cp .env.example .env`, `npm run db:migrate`, `npm run db:seed`.
 - 작업 단위를 끝낼 때마다 `npm run typecheck:all && npm run test:all && npm run build` 를 모두 통과시킨다. API 테스트는 DB 컨테이너가 필요하다.
 - 스키마를 고치면 `npm run db:generate` 로 마이그레이션을 만들고 `npm run db:migrate`. 이미 커밋된 마이그레이션 파일은 고치지 않는다.
-- `apps/web/src/data/seed/galleries.json` 을 고치면 `npm run seed:art`(직접 그린 작품 SVG)와 `npm run db:seed`(DB 반영). 큐레이터 전시의 사진을 더하거나 바꾸면 `photo-sources.json` 에 출처를 적고 `npm run seed:photos`(제공처에 CC0 를 다시 확인한 뒤 받아 크기별 WebP 로 만든다. 위키미디어 서버의 요청 제한 때문에 한 장에 10초쯤 걸린다).
+- `apps/web/src/data/seed/galleries.json` 을 고치면 `npm run db:seed`(DB 반영). 큐레이터 전시 30곳은 모두 CC0 사진·그림이다 (직접 그린 SVG 와 `seed:art` 는 없앴다). 사진을 더하거나 바꾸면 `photo-sources.json` 에 출처를 적고 `npm run seed:photos`(제공처에 CC0 를 다시 확인한 뒤 받아 크기별 WebP 로 만든다. 위키미디어 서버의 요청 제한 때문에 한 장에 10초쯤 걸린다).
 
 ## 지켜야 할 것
 
