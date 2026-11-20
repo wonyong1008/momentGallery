@@ -1,20 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
+import { api } from '../api/client';
+import { useAuth } from '../api/auth';
+import { noteInterest } from '../data/interests';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
-import { fitImage, FRAME_SIZE_SPECS, frameRect, normalizeDecor, wallFeaturesOf, wallSpot, type FramePlacement, type FrameSize, type WallId } from '@gallery-town/shared';
+import { fitImage, FRAME_SIZE_SPECS, frameRect, normalizeDecor, normalizeFurniture, ROOM_SIZE, wallFeaturesOf, wallSpot, type FramePlacement, type FrameSize, type WallId } from '@gallery-town/shared';
 import type { Artwork, Gallery } from '../data/types';
 import { aspectOf, rememberAspect } from '../game/artworkAspects';
 import { applyDraft, galleryFrames, spotsFor, type DecorView, type FrameTarget } from '../game/decorate';
 import { exitGallery } from '../game/galleryExit';
 import { input } from '../game/input';
 import { spawnFor } from '../game/nav';
-import { BENCH_SIZE, BENCHES, buildGalleryLayout, EXIT_DOOR, frameSpot, PLANTS, ROOM, VIEW_RADIUS, viewPoint, WALL_NAMES, WINDOW } from '../game/layouts/galleryLayout';
+import { BENCH_SIZE, BENCHES, buildGalleryLayout, EXIT_DOOR, frameSpot, furnitureColliders, PLANTS, ROOM, VIEW_RADIUS, viewPoint, WALL_NAMES, WINDOW } from '../game/layouts/galleryLayout';
 import { hashString } from '../game/rng';
 import { useGame, useQuality } from '../store';
 import { Instanced, type InstanceItem } from '../three/Instanced';
 import { DecorCamera } from '../three/DecorCamera';
+import { FurnitureLayer } from '../three/FurnitureLayer';
 import { galleryVisitorCount } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
@@ -56,7 +60,14 @@ const pickCursor = {
 /** 꾸미기 모드에서 바닥을 누르면 고른 작품을 놓는다 (화면을 끌다가 뗀 것은 누른 것으로 보지 않는다). */
 function dropSelection(e: ThreeEvent<MouseEvent>): void {
   if (e.delta > 6) return;
-  useGame.getState().selectDecorArtwork(null);
+  const game = useGame.getState();
+  // 새 가구를 놓는 중이면 그 자리로 미리 보기를 옮긴다 (터치에서는 누른 곳으로 옮기고 "놓기"로 확정한다)
+  if (game.decor?.placing) {
+    game.moveFurnitureGhost(e.point.x, e.point.z);
+    return;
+  }
+  game.selectDecorArtwork(null);
+  game.selectFurniture(null);
 }
 
 /**
@@ -88,7 +99,25 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
   }, [gallery, draft, shown, drag]);
   // 충돌체와 NPC 의 감상 자리는 저장된 배치를 따른다 (꾸미는 동안 관람객이 자리를 옮길 때마다 튀지 않게).
   // 저장하면 gallery 가 바뀌어 감상 자리가 새 배치로 다시 계산된다.
-  const layout = useMemo(() => buildGalleryLayout(gallery.artworks, galleryFrames(gallery), wallFeaturesOf(gallery.interiorTheme)), [gallery]);
+  const layout = useMemo(() => buildGalleryLayout(gallery.artworks, galleryFrames(gallery), wallFeaturesOf(gallery.interiorTheme), normalizeFurniture(gallery.layout.furniture)), [gallery]);
+  // 가구: 꾸미는 중이면 draft 의 것. 끌고 있는 가구는 빼고 미리 보기로 그린다
+  const placing = decor?.placing ?? null;
+  const furnitureDrag = decor?.furnitureDrag ?? null;
+  const furnitureSelected = decor?.furnitureSelected ?? null;
+  const allFurniture = useMemo(() => (draft ? draft.furniture : normalizeFurniture(gallery.layout.furniture)), [draft, gallery]);
+  const furniture = useMemo(() => (furnitureDrag ? allFurniture.filter((f) => f.id !== furnitureDrag.item.id) : allFurniture), [allFurniture, furnitureDrag]);
+  const ghost = placing ? { item: placing.item, ok: !placing.issue } : furnitureDrag ? { item: furnitureDrag.item, ok: !furnitureDrag.issue } : null;
+  // 둘러보기 카메라가 들어가지 않는 키 큰 가구 (꾸미는 중인 배치 기준)
+  const tallColliders = useMemo(() => furnitureColliders(allFurniture).filter((c) => !c.low), [allFurniture]);
+  // 들어온 것을 알린다 (실제 방문 수, D-101): 주인의 방문과 같은 사람의 30분 안 재방문은 서버가 거른다. 예시 데이터일 때는 알리지 않는다.
+  // 관심 주제는 이 브라우저에만 기억한다 (내 전시관은 빼고).
+  useEffect(() => {
+    const me = useAuth.getState().user;
+    if (me?.id === gallery.ownerId) return;
+    noteInterest(gallery.category);
+    if (useGame.getState().gallerySource === 'server') void api.visited(gallery.id).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gallery.id]);
   // 꾸미는 사이 전시관이 바뀌면(작품을 올리고 내림, 테마 변경) draft 를 새 작품 목록과 벽 구조에 맞춘다.
   useEffect(() => {
     useGame.getState().syncDecor(gallery);
@@ -203,6 +232,15 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
 
       <PottedPlants />
       {theme.window && <ArchWindow theme={theme} />}
+      <FurnitureLayer
+        items={furniture}
+        selectedId={furnitureDrag ? null : furnitureSelected}
+        ghost={ghost}
+        onPick={view && !placing ? (id) => useGame.getState().pickFurniture(id) : undefined}
+        // 끌어서 옮길 수 있는 것은 고른 가구와 놓으려는 가구뿐이다 (다른 곳을 끌면 화면이 움직인다)
+        onPress={view ? (id, e) => id === useGame.getState().decor?.furnitureSelected && beginFurnitureDrag(e, id) : undefined}
+        onGhostPress={view ? (e) => beginFurnitureDrag(e, placing ? 'ghost' : (furnitureDrag?.item.id ?? '')) : undefined}
+      />
 
       {shown.artworks.map((a) => {
         const placement = frames[a.id];
@@ -232,10 +270,12 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
           />
         ))}
 
-      <NpcCrowd stage={layout} count={galleryVisitorCount(gallery.artworks.length)} seed={hashString(gallery.id) % 1000} />
+      {/* 꾸미는 동안에는 관람객을 숨긴다: 저장 전 가구를 지나가거나 위에서 보기의 카드·가구와 겹쳐 보이지 않게 한다 */}
+      {!view && <NpcCrowd stage={layout} count={galleryVisitorCount(gallery.artworks.length)} seed={hashString(gallery.id) % 1000} />}
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} indoorCeiling={H - 0.45} paused={view !== null} hideWhilePaused={view === 'free'} />
-      {view && <DecorCamera view={view} room={ROOM} bounds={layout.bounds} />}
+      {view && <DecorCamera view={view} room={ROOM} bounds={layout.bounds} colliders={tallColliders} />}
       {view && <FrameDragger view={view} />}
+      {view && <FurnitureDragger />}
     </>
   );
 }
@@ -1080,5 +1120,88 @@ function FrameDragger({ view }: { view: DecorView }) {
       release(false);
     };
   }, [camera, gl, view]);
+  return null;
+}
+
+// ── 꾸미기: 가구 끌어서 옮기기 ──────────────────────────────
+const furnitureDragState = input.furnitureDrag;
+/** 끄는 동안 위치를 맞추는 간격 (m) */
+const FURNITURE_GRID = 0.1;
+
+/** 고른 가구(또는 놓으려는 가구 = 'ghost')를 누르기 시작한다. 조금 움직인 뒤부터 옮기기로 본다 */
+function beginFurnitureDrag(e: ThreeEvent<PointerEvent>, id: string): void {
+  if (!id) return;
+  e.stopPropagation();
+  Object.assign(furnitureDragState, { id, pointerId: e.pointerId, startX: e.nativeEvent.clientX, startY: e.nativeEvent.clientY, active: false, grab: null });
+  // 가구를 끄는 동안에는 화면(시점·위에서 보기)이 따라 움직이지 않게 한다.
+  input.dragLock = true;
+}
+
+/**
+ * 가구를 끌어서 옮긴다. 포인터가 가리키는 바닥의 점으로 임시 자리를 계산해 초록·빨강으로 미리 보여 주고,
+ * 놓으면 둘 수 있는 자리일 때만 옮긴다 (새로 놓는 가구는 놓기 버튼을 눌러야 확정된다).
+ */
+function FurnitureDragger() {
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const hit = new THREE.Vector3();
+    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const floorAt = (clientX: number, clientY: number): { x: number; z: number } | null => {
+      const rect = gl.domElement.getBoundingClientRect();
+      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      if (!ray.ray.intersectPlane(floor, hit)) return null;
+      return { x: Math.max(-ROOM_SIZE.halfW, Math.min(ROOM_SIZE.halfW, hit.x)), z: Math.max(-ROOM_SIZE.halfD, Math.min(ROOM_SIZE.halfD, hit.z)) };
+    };
+    const currentItem = () => {
+      const decor = useGame.getState().decor;
+      if (!decor) return null;
+      if (furnitureDragState.id === 'ghost') return decor.placing?.item ?? null;
+      return decor.furnitureDrag?.item ?? decor.draft.furniture.find((f) => f.id === furnitureDragState.id) ?? null;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (furnitureDragState.id === null || e.pointerId !== furnitureDragState.pointerId) return;
+      if (!furnitureDragState.active && Math.hypot(e.clientX - furnitureDragState.startX, e.clientY - furnitureDragState.startY) < 6) return;
+      const item = currentItem();
+      const at = floorAt(e.clientX, e.clientY);
+      if (!item || !at) return;
+      if (!furnitureDragState.active) {
+        furnitureDragState.active = true;
+        document.body.style.cursor = 'grabbing';
+        // 처음 누른 바닥 위치와 가구 가운데의 차이: 잡은 곳이 포인터를 따라가게 한다
+        const held = floorAt(furnitureDragState.startX, furnitureDragState.startY);
+        furnitureDragState.grab = held ? { dx: held.x - item.x, dz: held.z - item.z } : { dx: 0, dz: 0 };
+      }
+      const grab = furnitureDragState.grab ?? { dx: 0, dz: 0 };
+      const x = Math.round((at.x - grab.dx) / FURNITURE_GRID) * FURNITURE_GRID;
+      const z = Math.round((at.z - grab.dz) / FURNITURE_GRID) * FURNITURE_GRID;
+      useGame.getState().dragFurnitureTo(x, z);
+    };
+    const release = (commit: boolean) => {
+      if (furnitureDragState.active && furnitureDragState.id !== 'ghost') useGame.getState().endFurnitureDrag(commit);
+      if (furnitureDragState.active) document.body.style.cursor = '';
+      furnitureDragState.id = null;
+      furnitureDragState.active = false;
+      input.dragLock = false;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (furnitureDragState.id !== null && e.pointerId === furnitureDragState.pointerId) release(e.type === 'pointerup');
+    };
+    const cancel = () => release(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', cancel);
+      release(false);
+    };
+  }, [camera, gl]);
   return null;
 }

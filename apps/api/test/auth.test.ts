@@ -43,7 +43,9 @@ describe('회원가입', () => {
     expect(res.status).toBe(201);
     const { user } = (await res.json()) as { user: UserDto };
     expect(user).toMatchObject({ email: 'new.user@example.com', nickname: '새회원', avatar: DEFAULT_AVATAR });
-    expect(Object.keys(user).sort()).toEqual(['avatar', 'createdAt', 'email', 'emailVerified', 'id', 'nickname']);
+    expect(Object.keys(user).sort()).toEqual(['avatar', 'createdAt', 'email', 'emailVerified', 'handle', 'id', 'nickname']);
+    // 공개 ID 는 가입 뒤 프로필에서 정한다 (D-103)
+    expect(user.handle).toBeNull();
     expect(user.emailVerified).toBe(false);
     expect(client.cookies.has('gt_session')).toBe(true);
     expect((await sessionUser(client))?.id).toBe(user.id);

@@ -1,12 +1,12 @@
 import { zValidator } from '@hono/zod-validator';
 import { and, eq, gt, isNull, lt } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
-import { getConnInfo } from '@hono/node-server/conninfo';
 import { z } from 'zod';
 import { DEFAULT_AVATAR } from '@gallery-town/shared';
 import { db } from '../db/client';
 import { authIdentities, emailVerificationTokens, passwordResetTokens, sessions, users } from '../db/schema';
 import { env } from '../env';
+import { clientIp } from '../lib/clientIp';
 import { burnPasswordCheck, hashPassword, randomToken, sha256Hex, verifyPassword } from '../lib/crypto';
 import { ApiError, conflict, isUniqueViolation } from '../lib/errors';
 import type { Mailer } from '../lib/mailer';
@@ -22,14 +22,6 @@ const PER_IP_EMAIL_PER_MINUTE = 5;
 const VERIFY_RESEND_COOLDOWN_MS = 60 * 1000;
 const VERIFY_RESEND_PER_HOUR = 5;
 
-/** 접속 주소. 프록시 헤더(X-Forwarded-For)는 믿지 않는다 — 운영에서 프록시 뒤에 둘 때 다시 정한다. */
-function clientIp(c: Context): string {
-  try {
-    return getConnInfo(c).remote.address ?? 'unknown';
-  } catch {
-    return 'unknown';
-  }
-}
 
 const limitByIp = (scope: string) => async (c: Context, next: () => Promise<void>) => {
   rateLimit.hit(`${scope}:ip:${clientIp(c)}`, PER_IP_PER_MINUTE);

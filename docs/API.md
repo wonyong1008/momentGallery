@@ -63,9 +63,21 @@
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
 | `GET /me` | — | `UserDto` |
-| `PATCH /me` | `{nickname?, avatar?}` | `UserDto` |
+| `PATCH /me` | `{nickname?, avatar?, handle?}` | `UserDto` (`handle`: 공개 ID, 위 "공개 사용자". 409 `HANDLE_TAKEN`) |
 | `POST /me/password` | `{currentPassword, newPassword}` | 204. 이 브라우저를 뺀 다른 세션이 모두 끊김 |
 | `GET /me/galleries` | — | `{galleries: GalleryDto[]}` (공개·비공개 모두) |
+
+## 공개 사용자 (0.10.0, D-103)
+
+로그인하지 않아도 쓸 수 있습니다. 응답에는 공개 ID·별명·전시관 요약만 들어 있고 이메일·내부 ID·인증 상태는 없습니다. 공개 ID 가 없는 회원과 운영팀 계정은 나오지 않습니다.
+
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `GET /users?q=<검색어>` | `q`: @아이디 앞부분 (맨 앞 @ 는 떼고 소문자로, 소문자·숫자·_ 가 아닌 글자가 있으면 빈 결과) | `{users: PublicUserDto[]}` 최대 10명, 정확히 같은 ID 가 먼저. `PublicUserDto = {handle, nickname, publicGalleryCount}` |
+| `GET /users/:handle` | — | `PublicProfileDto = {handle, nickname, publicGalleryCount, galleries: GallerySummaryDto[]}` 그 사람의 **전체 공개** 전시관 (최근에 공개한 것부터, 작품이 없는 것도 포함). 링크 공개·비공개는 빠짐. 없으면 404 |
+
+- 공개 ID 는 `PATCH /me` 의 `handle` 로 정합니다 (위 "내 정보"). 영문 소문자로 시작하는 3~20자(소문자·숫자·_), 앞의 `@`·공백은 떼고 소문자로 저장합니다. 예약어(`admin`, `gallerytown`, `curator` 등)·형식 오류는 400, 이미 쓰는 ID(대소문자 무관)는 409 `HANDLE_TAKEN`, `null` 이면 지웁니다. 한 시간에 10번까지 바꿀 수 있습니다.
+- 웹 주소 `/u/<공개 ID>` 는 광장 위에 그 사람의 공개 프로필을 띄웁니다.
 
 ## 주제
 
@@ -75,20 +87,52 @@
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `GET /galleries?category=<slug>` | — | `{galleries: GalleryDto[]}` 공개 전시관만. 운영자 전시관이 먼저, 그다음 최신순. 작품 포함 |
-| `GET /galleries/:id` | — | `GalleryDto`. 비공개는 주인만, 그 외에는 404 |
-| `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, isPublic}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT` |
-| `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto` |
+| `GET /galleries?category=<slug>` | — | `{galleries: GalleryDto[]}` 전체 공개 전시관 전부. **호환용 — 화면은 쓰지 않습니다** (아래 "발견"의 목록을 쓰세요) |
+| `GET /galleries/:id` | — | `GalleryDto`. 전체 공개·링크 공개는 누구나, 비공개는 주인만 (그 외 404) |
+| `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, visibility?}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT`. `visibility` 를 빼면 전체 공개 |
+| `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto`. 남의 전체·링크 공개 전시관 403, 비공개 404 |
+| `POST /galleries/:id/visits` | — | 204. 이 전시관에 들어온 것 (실제 방문 수, 아래 "발견") |
+| `GET /galleries/:id/related?limit=3` | — | `{items: GallerySummaryDto[]}` 같은 주제의 다른 전체 공개 전시관 (모자라면 다른 주제). 볼 수 없는 전시관이면 404 |
 | `DELETE /galleries/:id` 🔒 | — | 204. 작품과 저장된 이미지 파일도 삭제 |
-| `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 번호}, frames?: {작품ID: 액자 배치}, frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기"). 걸 수 없는 배치는 400 |
+| `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 번호}, frames?: {작품ID: 액자 배치}, furniture?: 가구 배치[], frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기"). 걸 수 없는 배치·둘 수 없는 가구는 400 |
 
 - 전시관 ID 는 바뀌지 않습니다. 운영자 전시관은 `world-landscapes` 같은 이름, 사용자 전시관은 `g_` + 무작위 12자.
 - `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `wood·white·classic·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
 - 운영자 전시관은 시스템 계정 소유라 API 로 고칠 수 없습니다 (403).
+- **공개 범위** `visibility` (0.10.0, D-098): `public`(전체 공개 — 거리·탐색·검색·추천에 나옴) · `unlisted`(링크 공개 — 주소를 아는 사람은 들어옴, 목록에는 안 나옴) · `private`(비공개 — 주인만). 이전 클라이언트의 `isPublic`(true = public, false = private)도 받고, 둘 다 오면 `visibility` 가 우선입니다. 응답의 `isPublic` 은 `visibility === 'public'` 입니다.
+- `publishedAt`: 처음 전체 공개한 시각. 수정하거나 내렸다 다시 공개해도 바뀌지 않습니다. 한 번도 전체 공개하지 않았으면 `null`.
+
+## 발견 (0.10.0, D-099~D-102)
+
+전시 거리의 건물, 광장의 대표 전시관, 탐색 패널의 목록. 모두 **전체 공개이고 작품이 한 점 이상 걸린** 전시관만 나옵니다. 로그인은 필요 없습니다.
+
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `GET /streets/:category` | — | `StreetAssignmentDto` 지금 기간(UTC 6시간)의 거리 배정. 처음 요청될 때 정해 저장하고, 기간 동안 누가 받아도 같습니다 |
+| `GET /streets/assignments/:id` | `id` = `<주제>:<기간>` (예 `photo:20261120T06`, `:` 는 인코딩) | 같은 배정. 저장되지 않은 지난 기간·잘못된 ID 는 404 |
+| `POST /streets/assignments/:id/views` | — | 204. 거리에 들어가 그 배정의 건물을 본 것 (실제 노출). 같은 사람은 배정마다 한 번, 자기 전시관은 세지 않음 |
+| `GET /plaza` | — | `{galleries: GalleryDto[]}` 주제마다 지금 거리 배정의 첫 부지 (광장의 대표 전시관) |
+| `GET /discovery?topics=photo,pets` | `topics`(선택, 최대 3개): 이 브라우저가 기억한 관심 주제 | `DiscoveryDto` `{periodKey, sections: {topic, recommended, fresh, discover, curator}, counts}`. 목록마다 최대 6곳, 한 전시관은 한 목록에만 |
+| `GET /explore?category=&q=&cursor=&limit=12` | `q` 제목 검색(최대 40자, 대소문자 무시, `%`·`_` 는 글자 그대로), `limit` 1~30 | `GalleryPageDto` `{items: GallerySummaryDto[], nextCursor}` 최신 공개순. 다음 쪽은 `nextCursor` 를 그대로 넘깁니다 (없으면 끝). 잘못된 커서 400 |
+
+```json
+{
+  "id": "photo:20261120T06",
+  "category": "photo",
+  "periodStart": "2026-11-20T06:00:00.000Z",
+  "periodEnd": "2026-11-20T12:00:00.000Z",
+  "lots": [{ "index": 0, "reason": "new", "gallery": { "id": "g_…", "…": "GalleryDto" } }]
+}
+```
+
+- **부지 8곳의 몫** (`STREET_MIX`): 추천(`featured`) 2 · 새로 공개(`new`, 공개 14일 안) 2 · 새롭게 발견(`discover`, 최근 7일 노출이 적은 순) 2 · 큐레이터(`curator`) 2. 못 채운 자리는 다른 회원 전시관 → 큐레이터 전시관으로 채우고, 그래도 남으면 그 부지는 비어 있습니다 (`lots` 에 없음). 같은 전시관은 한 거리에 한 번만.
+- 배정된 전시관이 그 사이 비공개·링크 공개가 되거나 지워지면, 저장해 둔 예비 후보로 같은 순서로 채워 돌려줍니다 (모두에게 같은 결과).
+- `GallerySummaryDto` = `{id, title, description, category, ownerName, isOperator, exterior, exteriorColor, coverImageUrl, artworkCount, publishedAt, createdAt}` (작품·배치 없음).
+- 노출·방문 수는 응답에 내보내지 않습니다. 같은 사람의 되풀이는 서버 메모리에서 거르고(노출 6시간, 방문 30분), 접속 주소는 DB·로그에 남기지 않습니다.
 
 ### 꾸미기 (`PUT /galleries/:id/layout`)
 
-주인이 전시관 안에서 바꾼 액자 배치(크기·벽·위치)와 액자·벽·바닥을 저장합니다. `gallery_layouts.layout_data`(JSONB)에 들어가고 `GalleryDto.layout` 으로 누구에게나 내려갑니다.
+주인이 전시관 안에서 바꾼 액자 배치(크기·벽·위치), 가구·소품, 액자·벽·바닥을 저장합니다. `gallery_layouts.layout_data`(JSONB)에 들어가고 `GalleryDto.layout` 으로 누구에게나 내려갑니다.
 
 | 필드 | 값 | 생략하면 | `null` 이면 |
 | --- | --- | --- | --- |
@@ -97,12 +141,13 @@
 | `frameStyle` | `black·wood·gold·white` | 그대로 | 지워서 테마의 액자로 |
 | `wallColor` | 정해진 14색 중 하나 (`WALL_COLORS`) | 그대로 | 지워서 테마의 벽으로 |
 | `floorStyle` | `oak·walnut·tile·concrete·carpet` | 그대로 | 지워서 테마의 바닥으로 |
+| `furniture` | 가구 배치의 배열 (아래, 최대 15개). **보낸 목록이 전체 목록**이 됩니다 | 지금 가구 유지 | 모두 치움 |
 
 - 보낸 항목만 바뀝니다. 아무 항목도 없으면 400.
 - `slots` 를 보낼 때: 빠진 작품은 빈 자리 중 가장 앞에 배정합니다. 이 전시관에 없는 작품·중복된 자리·범위 밖 자리는 400.
 - 목록에 없는 색·스타일은 400 입니다 (임의의 문자열을 저장하지 않습니다).
 - 주인만 저장할 수 있습니다: 로그인 전 401, 이메일 인증 전 403 `EMAIL_NOT_VERIFIED`, 남의 공개 전시관 403 `FORBIDDEN`, 남의 비공개 전시관 404.
-- 응답의 `layout` 은 `{version: 1 | 2, slots, frames?, frameStyle?, wallColor?, floorStyle?}`. 고르지 않은 항목은 빠져 있고 화면은 내부 테마(`interiorTheme`)의 기본 모습을 씁니다.
+- 응답의 `layout` 은 `{version: 1 | 2, slots, frames?, furniture?, frameStyle?, wallColor?, floorStyle?}`. 가구가 없는 전시관(0.8.0 이전 포함)은 `furniture` 가 없습니다. 고르지 않은 항목은 빠져 있고 화면은 내부 테마(`interiorTheme`)의 기본 모습을 씁니다.
 
 #### 액자 배치 (`frames`, layout version 2)
 
@@ -126,6 +171,31 @@
 - version 2 에서 `slots` 는 작품의 순서(대표 사진)만 정합니다. 액자는 움직이지 않습니다.
 - 내부 테마를 바꾸면(`PATCH /galleries/:id` 의 `interiorTheme`) 벽 구조가 달라질 수 있습니다(`wood`·`sage` 는 안쪽 벽 가운데에 창). 걸 수 없게 된 액자는 서버가 가까운 빈 자리로 옮겨 저장합니다.
 
+#### 가구·소품 (`furniture`, 0.9.0)
+
+```json
+{ "id": "f_9RhGiNYEQl", "type": "sofa", "x": -5.9, "z": -2.4, "rotation": 105, "variant": "#b9d8a8" }
+```
+
+| 필드 | 값 |
+| --- | --- |
+| `id` | 인스턴스 ID. `f_` + 영문·숫자 4~24자, 전시관 안에서 겹치지 않음 (화면이 만든다) |
+| `type` | `sofa`(2인용 소파) · `armchair`(안락의자) · `longBench`(긴 벤치) · `roundTable`(원형 테이블) · `plantLarge`(큰 화분) · `plantSmall`(작은 화분) · `floorLamp`(스탠드 조명) · `sculpture`(조각 진열대) |
+| `x`, `z` | 가구 가운데의 바닥 위치(m, 방 가운데가 원점, 문은 +Z). 5cm 단위로 맞춥니다 |
+| `rotation` | 회전(도). 15° 단위로 맞추고 0~345 로 저장합니다. 0 이면 정면(앉는 쪽)이 문 쪽(+Z)을 봅니다 |
+| `variant` | (선택) 그 종류의 색 목록(`FURNITURE_SPECS[type].variants`) 중 하나. 기본 색이면 저장하지 않습니다 |
+
+- 응답과 DB 에는 `layout.furniture = { version: 1, items: [...] }` 로 들어갑니다. 이 `version` 은 가구 데이터 형식의 버전이고 액자 형식의 `layout.version` 과 따로 갑니다.
+- 종류별 치수·색·앉는 자리는 `packages/shared/src/furniture.ts` 의 `FURNITURE_SPECS`(공통 카탈로그)에 있고, 전시관에는 인스턴스마다 위의 값만 저장합니다.
+- **검증** (`validateFurniture`, 화면과 같은 규칙) → 400, 메시지에 어느 가구가 왜 안 되는지 들어 있습니다:
+  - 벽에서 0.22m 안쪽을 벗어남 (벽 기둥·걸레받이), 방 가운데의 기본 벤치·모서리 화분과 겹침, 출입구에서 입장 자리까지의 통로(가운데 폭 3.2m, z 4.3m 부터 문까지)
+  - 작품 앞의 **감상 공간**(액자와 명패 폭 + 좌우 0.1m × 벽에서 감상 자리 뒤 0.4m 까지: 작게 2.3 · 보통 2.8 · 크게 3.4 · 메인 4.2m). 이전 형식 전시관은 슬롯 번호의 자리 10곳으로 계산합니다
+  - 다른 가구와 겹침(5cm 간격, 회전한 모양 그대로), 16개 이상, 같은 ID, 모르는 종류·색, 방 밖 좌표
+  - **통로**: 문에서 모든 작품의 감상 자리까지 0.8m 폭의 길이 남아야 합니다 (가구가 없어도 닿지 않는 곳은 보지 않음)
+- 가구를 보내지 않는 저장(벽 색만, 액자만)과 작품 올리기는 가구를 그대로 둡니다. 액자나 순서를 바꾸는 저장에서도 가구 전체를 다시 검사합니다 — 가구가 놓인 감상 공간 앞으로 액자를 옮기면 400 입니다.
+- 새 작품을 올릴 때(version 2)와 테마를 바꿔 액자를 옮길 때는 가구가 놓인 감상 공간 앞을 피해 겁니다. 저장된 배치를 **읽을 때는** 가구 때문에 액자를 옮기지 않습니다.
+- DB 에 잘못 들어간 가구 값(모르는 종류·형식)은 읽을 때 걸러 냅니다.
+
 ## 작품
 
 | 메서드 · 경로 | 요청 | 응답 |
@@ -146,7 +216,7 @@
 `GET /files/<저장 키>` → `image/webp`
 
 - DB 에 등록된 키만 내보냅니다. 형식에 맞지 않는 경로(`..` 등)는 404.
-- 공개 전시관의 이미지는 `Cache-Control: public, max-age=31536000, immutable`, 비공개는 주인에게만 `private, no-store` 로 주고 그 외에는 404.
+- 전체 공개 전시관의 이미지는 `Cache-Control: public, max-age=31536000, immutable`, 링크 공개는 누구에게나 `private, max-age=3600`, 비공개는 주인에게만 `private, no-store` 로 주고 그 외에는 404.
 
 ## 서버 상태
 
@@ -165,11 +235,11 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 ## 아직 없는 것
 
-신고·관리자 API, 이메일 주소 변경, 소셜 로그인, 목록 페이지 나누기, 이웃 전시관 추천.
+신고·관리자 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
 
 ## 실시간 (WebSocket) — 계획, 미구현
 
-Room ID 는 경로와 같습니다: `plaza`, `street:{category}`, `gallery:{id}`. 서버는 같은 Room 안에서만 중계합니다.
+Room ID 는 경로와 같습니다: `plaza`, `street:{category}`, `gallery:{id}`. 서버는 같은 Room 안에서만 중계합니다. 거리 Room 은 입장할 때 서버가 정한 거리 배정 ID(`<주제>:<기간>`, D-100)를 함께 알려 주어, 같은 Room 의 사람들이 같은 건물 배치를 봅니다.
 
 | 방향 | 메시지 | 내용 |
 | --- | --- | --- |

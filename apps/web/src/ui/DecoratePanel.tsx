@@ -13,6 +13,8 @@ import { input } from '../game/input';
 import { FRAME_SIZE_NAMES, WALL_DIRECTIONS, WALL_NAMES } from '../game/layouts/galleryLayout';
 import { FLOOR_STYLE_SETTINGS, FRAME_STYLE_SETTINGS, GALLERY_THEMES } from '../scenes/galleryThemes';
 import { useGame, type DecorState } from '../store';
+import { FURNITURE_TABS, FurnitureTab } from './FurniturePanel';
+import { FURNITURE_SPECS, type FurnitureGroup } from '@gallery-town/shared';
 
 /**
  * 이 전시관을 꾸밀 수 있는지: 주인이고 이메일 인증을 마쳤어야 한다.
@@ -65,16 +67,17 @@ export function DecorateButton({ gallery }: { gallery: Gallery }) {
   );
 }
 
-type Tab = 'place' | 'frame' | 'wall' | 'floor';
+type Tab = 'frame' | 'surface' | FurnitureGroup;
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'place', label: '배치' },
   { id: 'frame', label: '액자' },
-  { id: 'wall', label: '벽' },
-  { id: 'floor', label: '바닥' },
+  { id: 'surface', label: '벽·바닥' },
+  { id: 'furniture', label: FURNITURE_TABS.furniture.label },
+  { id: 'light', label: FURNITURE_TABS.light.label },
+  { id: 'decor', label: FURNITURE_TABS.decor.label },
 ];
 const VIEWS: { id: DecorView; label: string; hint: string }[] = [
-  { id: 'top', label: '위에서 보기', hint: '끌어서 화면 이동 · 휠이나 두 손가락으로 확대 · 고른 작품의 카드를 끌면 벽을 따라 옮겨집니다' },
-  { id: 'free', label: '둘러보기', hint: '끌어서 돌려 보기 · 이동 키나 조이스틱으로 움직이기 · 고른 액자를 끌면 벽에서 옮겨집니다' },
+  { id: 'top', label: '위에서 보기', hint: '끌어서 화면 이동 · 휠이나 두 손가락으로 확대 · 고른 작품의 카드나 고른 가구를 끌면 옮겨집니다' },
+  { id: 'free', label: '둘러보기', hint: '끌어서 돌려 보기 · 이동 키나 조이스틱으로 움직이기 · 고른 액자나 가구를 끌면 옮겨집니다' },
 ];
 /** 버튼으로 조금 옮길 때의 간격 (m): 벽을 따라, 위아래 */
 const NUDGE_ALONG = 0.25;
@@ -266,7 +269,16 @@ function FrameEditor({ gallery, decor }: { gallery: Gallery; decor: DecorState }
 export function DecoratePanel({ gallery }: { gallery: Gallery }) {
   const decor = useGame((s) => (s.decor?.galleryId === gallery.id ? s.decor : null));
   const user = useAuth((s) => s.user);
-  const [tab, setTab] = useState<Tab>('place');
+  const [tab, setTab] = useState<Tab>('frame');
+  // 3D 화면에서 작품이나 가구를 고르면 그것을 고치는 탭으로 넘어간다
+  const pickedArtwork = decor?.selected ?? null;
+  const pickedFurniture = decor?.placing?.item.type ?? decor?.draft.furniture.find((f) => f.id === decor.furnitureSelected)?.type ?? null;
+  useEffect(() => {
+    if (pickedArtwork) setTab('frame');
+  }, [pickedArtwork]);
+  useEffect(() => {
+    if (pickedFurniture) setTab(FURNITURE_SPECS[pickedFurniture].group);
+  }, [pickedFurniture]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -354,7 +366,7 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
       </div>
 
       <div className="decor-body">
-        {tab === 'place' && (
+        {tab === 'frame' && (
           <>
             {gallery.artworks.length === 0 ? (
               <p className="panel-note">아직 건 작품이 없습니다. 꾸미기를 마친 뒤 "내 전시관"에서 사진을 올려 주세요.</p>
@@ -391,9 +403,9 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
           </>
         )}
 
-        {tab === 'frame' && (
+        {tab === 'frame' && !selected && (
           <>
-            <p className="panel-note">전시관의 모든 액자에 쓰는 스타일입니다. 작품 하나만 다르게 하려면 "배치"에서 그 작품을 고르세요.</p>
+            <p className="panel-note">전시관의 모든 액자에 쓰는 스타일입니다. 작품 하나만 다르게 하려면 위에서 그 작품을 고르세요.</p>
             <div className="decor-options" role="radiogroup" aria-label="액자 스타일">
               <button type="button" role="radio" aria-checked={!draft.frameStyle} className={!draft.frameStyle ? 'decor-option selected' : 'decor-option'} onClick={() => change('frameStyle', null)}>
                 <i className="frame-chip" style={{ borderColor: theme.frame.color, background: theme.frame.mat }} />
@@ -409,8 +421,9 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
           </>
         )}
 
-        {tab === 'wall' && (
+        {tab === 'surface' && (
           <>
+            <p className="decor-sub">벽 색</p>
             <button type="button" role="radio" aria-checked={!draft.wallColor} className={!draft.wallColor ? 'decor-option selected' : 'decor-option'} onClick={() => change('wallColor', null)}>
               <i className="color-chip" style={{ background: theme.wall.color }} />
               테마 기본 ({theme.name})
@@ -429,23 +442,30 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
                 />
               ))}
             </div>
+            <p className="decor-sub">바닥</p>
+            <div className="decor-options" role="radiogroup" aria-label="바닥 스타일">
+              <button type="button" role="radio" aria-checked={!draft.floorStyle} className={!draft.floorStyle ? 'decor-option selected' : 'decor-option'} onClick={() => change('floorStyle', null)}>
+                <i className="color-chip" style={{ background: theme.floor.color }} />
+                테마 기본
+              </button>
+              {FLOOR_STYLES.map((id) => (
+                <button
+                  type="button"
+                  key={id}
+                  role="radio"
+                  aria-checked={draft.floorStyle === id}
+                  className={draft.floorStyle === id ? 'decor-option selected' : 'decor-option'}
+                  onClick={() => change('floorStyle', id)}
+                >
+                  <i className="color-chip" style={{ background: FLOOR_STYLE_SETTINGS[id].swatch }} />
+                  {FLOOR_STYLE_SETTINGS[id].name}
+                </button>
+              ))}
+            </div>
           </>
         )}
 
-        {tab === 'floor' && (
-          <div className="decor-options" role="radiogroup" aria-label="바닥 스타일">
-            <button type="button" role="radio" aria-checked={!draft.floorStyle} className={!draft.floorStyle ? 'decor-option selected' : 'decor-option'} onClick={() => change('floorStyle', null)}>
-              <i className="color-chip" style={{ background: theme.floor.color }} />
-              테마 기본
-            </button>
-            {FLOOR_STYLES.map((id) => (
-              <button type="button" key={id} role="radio" aria-checked={draft.floorStyle === id} className={draft.floorStyle === id ? 'decor-option selected' : 'decor-option'} onClick={() => change('floorStyle', id)}>
-                <i className="color-chip" style={{ background: FLOOR_STYLE_SETTINGS[id].swatch }} />
-                {FLOOR_STYLE_SETTINGS[id].name}
-              </button>
-            ))}
-          </div>
-        )}
+        {(tab === 'furniture' || tab === 'light' || tab === 'decor') && <FurnitureTab gallery={gallery} decor={decor} group={tab} />}
       </div>
 
       <footer>

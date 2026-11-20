@@ -1,13 +1,44 @@
 import { zValidator } from '@hono/zod-validator';
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { autoPlace, CATEGORY_SLUGS, DECOR_KEYS, FLOOR_STYLES, FRAME_SIZES, FRAME_STYLES, LIMITS, normalizeFrame, ROOM_SIZE, WALL_COLORS, WALL_IDS, wallFeaturesOf, type FramePlacement } from '@gallery-town/shared';
+import {
+  autoPlace,
+  CATEGORY_SLUGS,
+  DECOR_KEYS,
+  featuresWithFurniture,
+  FLOOR_STYLES,
+  FRAME_SIZES,
+  FRAME_STYLES,
+  framesForFurniture,
+  FURNITURE_DATA_VERSION,
+  FURNITURE_ID_PATTERN,
+  FURNITURE_MAX_ITEMS,
+  FURNITURE_SPECS,
+  FURNITURE_TYPES,
+  furnitureIssueText,
+  LIMITS,
+  normalizeFrame,
+  normalizeFurniture,
+  normalizeFurnitureItem,
+  ROOM_SIZE,
+  validateFurniture,
+  WALL_COLORS,
+  WALL_IDS,
+  wallFeaturesOf,
+  type FramePlacement,
+  type FurniturePlacement,
+  type GalleryLayoutData,
+  type Visibility,
+} from '@gallery-town/shared';
 import { db, type Tx } from '../db/client';
 import { artworks, categories, galleries, galleryLayouts, users } from '../db/schema';
 import { artworkOrder, loadGalleries, loadGalleryDto, publicGalleries, requireOwnedGallery, requireViewableGallery, storageKeysOf, toArtworkDtos } from '../galleryData';
+import { recordVisit, relatedGalleries } from '../discovery';
 import { randomHex, randomUrlSafe } from '../lib/crypto';
+import { rateLimit } from '../lib/rateLimit';
+import { viewerOf } from './discovery';
 import { badRequest, conflict, errorBody, notFound, payloadTooLarge } from '../lib/errors';
 import { completeFrames, currentFrames, noWallSpace, rewriteLayout } from '../lib/frames';
 import { processUploadedImage } from '../lib/images';
@@ -16,7 +47,10 @@ import type { Storage } from '../lib/storage';
 import { currentUser, requireVerified, type AppEnv } from '../session';
 import { artworkFields, galleryFields, onInvalid } from '../validation';
 
-const createSchema = z.object({ ...galleryFields, description: galleryFields.description.default(''), isPublic: galleryFields.isPublic.default(true) });
+const createSchema = z.object({ ...galleryFields, description: galleryFields.description.default(''), isPublic: galleryFields.isPublic.optional(), visibility: galleryFields.visibility.optional() });
+/** 공개 범위: visibility 가 있으면 그것, 없으면 isPublic(이전 클라이언트). 둘 다 없으면 undefined */
+const visibilityOf = (input: { visibility?: Visibility; isPublic?: boolean }): Visibility | undefined =>
+  input.visibility ?? (input.isPublic === undefined ? undefined : input.isPublic ? 'public' : 'private');
 const patchSchema = z.object(galleryFields).partial();
 /** 액자 하나의 배치 (벽·크기·위치). 위치는 5cm 단위로 맞추고 모르는 필드는 버린다. 걸 수 있는 자리인지는 저장할 때 따로 본다 */
 const frameSchema = z
@@ -30,6 +64,19 @@ const frameSchema = z
   })
   .transform((v): FramePlacement => normalizeFrame(v)!);
 
+/** 가구 하나의 배치. 위치는 5cm, 회전은 15° 단위로 맞춘다. 색은 그 종류의 목록에 있어야 한다. 놓을 수 있는 자리인지는 저장할 때 따로 본다 */
+const furnitureItemSchema = z
+  .object({
+    id: z.string().regex(FURNITURE_ID_PATTERN, { error: '가구 ID 형식이 올바르지 않습니다.' }),
+    type: z.enum(FURNITURE_TYPES),
+    x: z.number().min(-ROOM_SIZE.halfW).max(ROOM_SIZE.halfW),
+    z: z.number().min(-ROOM_SIZE.halfD).max(ROOM_SIZE.halfD),
+    rotation: z.number().min(-360).max(720),
+    variant: z.string().nullable().optional(),
+  })
+  .refine((v) => v.variant == null || (FURNITURE_SPECS[v.type].variants as readonly string[]).includes(v.variant), { error: '그 가구에 없는 색입니다.' })
+  .transform((v): FurniturePlacement => normalizeFurnitureItem(v)!);
+
 /**
  * 전시관 꾸미기 저장. 보낸 항목만 바뀐다: slots 를 빼면 지금 순서를 그대로 두고,
  * frames(작품별 액자 배치)는 보낸 작품의 것만 바꾸고 null 을 주면 지워서 이전 형식(정해진 자리 10곳)으로 되돌린다.
@@ -42,6 +89,12 @@ const layoutSchema = z
     frameStyle: z.enum(FRAME_STYLES).nullable().optional(),
     wallColor: z.enum(WALL_COLORS).nullable().optional(),
     floorStyle: z.enum(FLOOR_STYLES).nullable().optional(),
+    /** 가구 전체 목록 (보낸 목록으로 바뀐다). null 이면 모두 치운다 */
+    furniture: z
+      .array(furnitureItemSchema)
+      .max(FURNITURE_MAX_ITEMS, { error: `가구는 전시관마다 ${FURNITURE_MAX_ITEMS}개까지 둘 수 있습니다.` })
+      .nullable()
+      .optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { error: '바꿀 항목을 하나 이상 보내 주세요.' });
 
@@ -78,6 +131,21 @@ export function galleryRoutes(deps: { storage: Storage }) {
     return c.json(await loadGalleryDto(gallery.id));
   });
 
+  /** 전시관에 들어온 것을 센다 (실제 방문). 주인의 방문과 같은 사람의 30분 안 재방문은 세지 않는다 (D-101) */
+  app.post('/:id/visits', async (c) => {
+    const gallery = await requireViewableGallery(c.req.param('id'), c.get('user'));
+    const viewer = viewerOf(c);
+    rateLimit.hit(`visit:${viewer.key}`, 120);
+    await recordVisit(gallery, viewer);
+    return c.body(null, 204);
+  });
+
+  /** 이 전시관과 같은 주제의 다른 공개 전시관 (전시관 안의 "다른 전시관") */
+  app.get('/:id/related', zValidator('query', z.object({ limit: z.coerce.number().int().min(1).max(12).default(3) }), onInvalid), async (c) => {
+    const gallery = await requireViewableGallery(c.req.param('id'), c.get('user'));
+    return c.json({ items: await relatedGalleries(gallery, c.req.valid('query').limit) });
+  });
+
   app.post('/', requireVerified, zValidator('json', createSchema, onInvalid), async (c) => {
     const user = currentUser(c);
     const input = c.req.valid('json');
@@ -98,7 +166,9 @@ export function galleryRoutes(deps: { storage: Storage }) {
         theme: input.interiorTheme,
         exterior: input.exterior,
         exteriorColor: input.exteriorColor,
-        visibility: input.isPublic ? 'public' : 'private',
+        visibility: visibilityOf(input) ?? 'public',
+        // 처음 전체 공개한 시각 ("새로 공개" 노출 기간의 기준). 링크 공개·비공개로 만들면 나중에 전체 공개할 때 정해진다
+        publishedAt: (visibilityOf(input) ?? 'public') === 'public' ? new Date() : null,
       });
       await tx.insert(galleryLayouts).values({ galleryId: id, layoutData: { version: 1, slots: {} } });
     });
@@ -117,7 +187,9 @@ export function galleryRoutes(deps: { storage: Storage }) {
         ...(input.interiorTheme !== undefined ? { theme: input.interiorTheme } : {}),
         ...(input.exterior !== undefined ? { exterior: input.exterior } : {}),
         ...(input.exteriorColor !== undefined ? { exteriorColor: input.exteriorColor } : {}),
-        ...(input.isPublic !== undefined ? { visibility: input.isPublic ? ('public' as const) : ('private' as const) } : {}),
+        ...(visibilityOf(input) !== undefined ? { visibility: visibilityOf(input)! } : {}),
+        // 처음 전체 공개할 때만 공개 시각을 정한다. 내렸다가 다시 올리거나 수정해도 바뀌지 않는다 (D-101)
+        ...(visibilityOf(input) === 'public' ? { publishedAt: sql`coalesce(${galleries.publishedAt}, now())` } : {}),
         updatedAt: new Date(),
       })
       .where(eq(galleries.id, gallery.id));
@@ -130,7 +202,9 @@ export function galleryRoutes(deps: { storage: Storage }) {
         const rows = await tx.select({ id: artworks.id }).from(artworks).where(eq(artworks.galleryId, gallery.id)).orderBy(...artworkOrder);
         const ids = rows.map((r) => r.id);
         const slots = resolveSlots(ids, layout.data.slots);
-        const layoutData = rewriteLayout(layout.data, slots, currentFrames(layout.data, ids, slots, wallFeaturesOf(input.interiorTheme!)));
+        // 옮길 자리를 찾을 때 가구가 놓인 감상 공간은 피한다
+        const features = featuresWithFurniture(wallFeaturesOf(input.interiorTheme!), normalizeFurniture(layout.data.furniture));
+        const layoutData = rewriteLayout(layout.data, slots, currentFrames(layout.data, ids, slots, features));
         await tx.update(galleryLayouts).set({ layoutData, updatedAt: new Date() }).where(eq(galleryLayouts.galleryId, gallery.id));
       });
     }
@@ -169,12 +243,32 @@ export function galleryRoutes(deps: { storage: Storage }) {
       const [current] = await tx.select({ data: galleryLayouts.layoutData }).from(galleryLayouts).where(eq(galleryLayouts.galleryId, gallery.id));
       // 요청에 빠진 작품은 남은 슬롯 중 낮은 번호부터 채운다
       const slots = resolveSlots(ids, input.slots ?? current?.data.slots ?? {});
-      const features = wallFeaturesOf(gallery.theme);
-      // 액자 배치: 보낸 작품의 것만 바꾸고, 전체가 서로 겹치지 않고 벽·문·창을 벗어나지 않는지 확인한 뒤 저장한다
-      let frames = currentFrames(current?.data, ids, slots, features);
+      const wall = wallFeaturesOf(gallery.theme);
+      // 가구: 보내면 그 목록으로 바꾸고, 빼면 저장된 것을 그대로 둔다
+      const furniture = input.furniture === null ? [] : (input.furniture ?? normalizeFurniture(current?.data.furniture));
+      if (new Set(furniture.map((f) => f.id)).size !== furniture.length) throw badRequest('같은 ID 의 가구가 두 번 들어 있습니다.');
+      // 액자 배치: 보낸 작품의 것만 바꾸고, 전체가 서로 겹치지 않고 벽·문·창·가구 앞을 벗어나지 않는지 확인한 뒤 저장한다
+      let frames = currentFrames(current?.data, ids, slots, wall);
       if (input.frames === null) frames = null;
-      else if (input.frames) frames = completeFrames(rows, slots, { ...frames, ...input.frames }, features);
-      const layoutData = rewriteLayout(current?.data, slots, frames);
+      else if (input.frames) frames = completeFrames(rows, slots, { ...frames, ...input.frames }, featuresWithFurniture(wall, furniture));
+      // 가구 또는 액자가 바뀌면 가구 전체를 다시 검사한다 (벽·기본 가구·출입구·작품 앞 감상 공간·겹침·통로)
+      if (furniture.length && (input.furniture !== undefined || input.frames !== undefined || input.slots !== undefined)) {
+        const bad = validateFurniture(furniture, { frames: frames ? Object.entries(frames) : framesForFurniture({ artworkIds: ids, slots, features: wall }) });
+        if (bad) {
+          const name = (id: string) => {
+            const item = furniture.find((f) => f.id === id);
+            return item ? FURNITURE_SPECS[item.type].name : undefined;
+          };
+          throw badRequest(
+            `${name(bad.furnitureId) ?? '가구'}을(를) 그 자리에 둘 수 없습니다. ${furnitureIssueText(bad.issue, { artwork: (id) => rows.find((r) => r.id === id)?.title, furniture: name })}`,
+          );
+        }
+      }
+      const layoutData: GalleryLayoutData = rewriteLayout(current?.data, slots, frames);
+      if (input.furniture !== undefined) {
+        if (furniture.length) layoutData.furniture = { version: FURNITURE_DATA_VERSION, items: furniture };
+        else delete layoutData.furniture;
+      }
       for (const key of DECOR_KEYS) {
         const value = input[key];
         if (value === null) delete layoutData[key];
@@ -249,7 +343,8 @@ export function galleryRoutes(deps: { storage: Storage }) {
           const [created] = await tx.insert(artworks).values({ id, galleryId: gallery.id, title: input.title, description: input.description, imagePath: key, sortOrder }).returning();
           // 액자를 따로 배치한 전시관이면 새 작품의 자리도 정해 둔다: 그 번호의 자리 → 가까운 빈 자리 → 작은 액자
           const frames = currentFrames(layout?.data, ids, slots, wallFeaturesOf(gallery.theme));
-          const placed = frames ? autoPlace(Object.entries(frames), slot, wallFeaturesOf(gallery.theme)) : null;
+          // 가구가 놓인 감상 공간 앞에는 새 액자를 걸지 않는다
+          const placed = frames ? autoPlace(Object.entries(frames), slot, featuresWithFurniture(wallFeaturesOf(gallery.theme), normalizeFurniture(layout?.data.furniture))) : null;
           if (frames && !placed) throw noWallSpace();
           // 배치만 바꾸고 꾸미기 항목(액자·벽·바닥)은 그대로 둔다
           const layoutData = rewriteLayout(layout?.data, { ...slots, [id]: slot }, frames && placed ? { ...frames, [id]: placed } : null);

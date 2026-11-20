@@ -3,7 +3,14 @@
 // 액자를 걸 수 있는 자리인지는 packages/shared 의 framing.ts 가 판단한다 (서버도 같은 규칙으로 다시 확인한다).
 import {
   autoPlace,
+  checkFurniture,
   checkPlacement,
+  FURNITURE_DATA_VERSION,
+  FURNITURE_MAX_ITEMS,
+  FURNITURE_SPECS,
+  findFurnitureSpot,
+  normalizeFurniture,
+  normalizeRotation,
   clampToWall,
   DECOR_KEYS,
   findSpot,
@@ -20,6 +27,10 @@ import {
   type FramePlacement,
   type FrameSize,
   type FrameStyle,
+  type FurnitureContext,
+  type FurnitureIssue,
+  type FurniturePlacement,
+  type FurnitureType,
   type GalleryDecor,
   type GalleryLayoutData,
   type OtherFrames,
@@ -35,6 +46,8 @@ export interface DecorDraft extends GalleryDecor {
   slots: Record<string, number>;
   /** 작품 ID → 액자 배치 (벽·위치·크기). 모든 작품의 것이 들어 있다 */
   frames: Record<string, FramePlacement>;
+  /** 놓은 가구·소품 (놓은 순서) */
+  furniture: FurniturePlacement[];
 }
 
 /** 꾸미기 모드의 카메라. top = 위에서 내려다보기, free = 방 안을 자유롭게 둘러보기 */
@@ -66,7 +79,7 @@ const othersOf = (frames: Readonly<Record<string, FramePlacement>>, except: stri
 
 /** 전시관의 지금(저장된) 모습에서 시작하는 draft */
 export function draftOf(gallery: Gallery): DecorDraft {
-  return syncDraft({ slots: {}, frames: galleryFrames(gallery), ...normalizeDecor(gallery.layout) }, gallery);
+  return syncDraft({ slots: {}, frames: galleryFrames(gallery), furniture: normalizeFurniture(gallery.layout.furniture), ...normalizeDecor(gallery.layout) }, gallery);
 }
 
 /**
@@ -236,8 +249,21 @@ export function spotsFor(draft: DecorDraft, artworkId: string, features: WallFea
 export function isDirty(draft: DecorDraft, gallery: Gallery): boolean {
   const saved = draftOf(gallery);
   if (DECOR_KEYS.some((key) => draft[key] !== saved[key])) return true;
-  return gallery.artworks.some((a) => draft.slots[a.id] !== saved.slots[a.id]) || framesChanged(draft, gallery);
+  return gallery.artworks.some((a) => draft.slots[a.id] !== saved.slots[a.id]) || framesChanged(draft, gallery) || furnitureChanged(draft, gallery);
 }
+
+/** 가구 배치가 저장된 것과 다른지 (순서는 보지 않는다) */
+export function furnitureChanged(draft: DecorDraft, gallery: Gallery): boolean {
+  const saved = normalizeFurniture(gallery.layout.furniture);
+  if (saved.length !== draft.furniture.length) return true;
+  return draft.furniture.some((item) => {
+    const s = saved.find((x) => x.id === item.id);
+    return !s || !sameFurniture(s, item);
+  });
+}
+
+export const sameFurniture = (a: FurniturePlacement, b: FurniturePlacement): boolean =>
+  a.id === b.id && a.type === b.type && a.x === b.x && a.z === b.z && a.rotation === b.rotation && (a.variant ?? null) === (b.variant ?? null);
 
 /** 액자 배치(벽·위치·크기·작품별 스타일)가 저장된 것과 다른지 */
 export function framesChanged(draft: DecorDraft, gallery: Gallery): boolean {
@@ -248,7 +274,13 @@ export function framesChanged(draft: DecorDraft, gallery: Gallery): boolean {
 /** draft 를 입힌 전시관. 저장하기 전에 3D 화면에 미리 보여 줄 때 쓴다. */
 export function applyDraft(gallery: Gallery, draft: DecorDraft): Gallery {
   const { slots, frames } = syncDraft(draft, gallery);
-  const layout: GalleryLayoutData = { version: 2, slots, frames, ...normalizeDecor(draft) };
+  const layout: GalleryLayoutData = {
+    version: 2,
+    slots,
+    frames,
+    ...normalizeDecor(draft),
+    ...(draft.furniture.length ? { furniture: { version: FURNITURE_DATA_VERSION, items: draft.furniture } } : {}),
+  };
   return { ...gallery, artworks: gallery.artworks.map((a) => (a.slot === slots[a.id] ? a : { ...a, slot: slots[a.id] })), layout };
 }
 
@@ -259,16 +291,90 @@ export function applyDraft(gallery: Gallery, draft: DecorDraft): Gallery {
 export function layoutRequestOf(
   draft: DecorDraft,
   gallery: Gallery,
-): { slots: Record<string, number>; frames?: Record<string, FramePlacement>; frameStyle: GalleryDecor['frameStyle'] | null; wallColor: string | null; floorStyle: GalleryDecor['floorStyle'] | null } {
+): {
+  slots: Record<string, number>;
+  frames?: Record<string, FramePlacement>;
+  furniture?: FurniturePlacement[] | null;
+  frameStyle: GalleryDecor['frameStyle'] | null;
+  wallColor: string | null;
+  floorStyle: GalleryDecor['floorStyle'] | null;
+} {
   const decor = normalizeDecor(draft);
   const synced = syncDraft(draft, gallery);
   return {
     slots: synced.slots,
     ...(gallery.layout.version === 2 || framesChanged(synced, gallery) ? { frames: synced.frames } : {}),
+    // 가구는 바꿨을 때만 보낸다 (액자·벽 색만 바꾼 저장이 가구 목록을 건드리지 않게). 모두 치웠으면 null
+    ...(furnitureChanged(synced, gallery) ? { furniture: synced.furniture.length ? synced.furniture : null } : {}),
     frameStyle: decor.frameStyle ?? null,
     wallColor: decor.wallColor ?? null,
     floorStyle: decor.floorStyle ?? null,
   };
+}
+
+// ── 가구·소품 ───────────────────────────────────────────
+/** 가구를 바꾸려 한 결과. 둘 수 없는 자리면 draft 는 그대로이고 이유(issue)가 온다 */
+export type FurnitureEdit = { draft: DecorDraft; issue: FurnitureIssue | null };
+
+/** 가구 규칙에 쓰는 방 상태: draft 의 액자 배치 (작품 앞 감상 공간) */
+export const furnitureContextOf = (draft: DecorDraft): FurnitureContext => ({ frames: Object.entries(draft.frames) });
+
+/** 새 가구의 인스턴스 ID (`f_` + 영문·숫자 10자) */
+export function newFurnitureId(random: () => number = Math.random): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let id = 'f_';
+  for (let i = 0; i < 10; i++) id += chars[Math.floor(random() * chars.length)];
+  return id;
+}
+
+/** 이 가구를 그 배치로 둘 수 있는지 (자기 자신은 빼고 본다). 둘 수 있으면 null */
+export function furnitureIssueAt(draft: DecorDraft, item: FurniturePlacement): FurnitureIssue | null {
+  if (!draft.furniture.some((f) => f.id === item.id) && draft.furniture.length >= FURNITURE_MAX_ITEMS) return { code: 'limit' };
+  return checkFurniture(item, draft.furniture, furnitureContextOf(draft));
+}
+
+/**
+ * 새로 놓을 가구의 처음 자리: near(지금 화면 가운데가 가리키는 바닥)에서 가장 가까운, 둘 수 있는 자리.
+ * 빈 자리가 없으면 near 에 두고 이유를 함께 돌려준다 (화면에 붉게 보인다).
+ */
+export function newFurnitureAt(
+  draft: DecorDraft,
+  type: FurnitureType,
+  near: { x: number; z: number },
+  opts: { rotation?: number; variant?: string; id?: string } = {},
+): { item: FurniturePlacement; issue: FurnitureIssue | null } {
+  const variant = opts.variant && opts.variant !== FURNITURE_SPECS[type].variants[0] ? opts.variant : undefined;
+  const base: FurniturePlacement = { id: opts.id ?? newFurnitureId(), type, x: near.x, z: near.z, rotation: normalizeRotation(opts.rotation ?? 0), ...(variant ? { variant } : {}) };
+  if (draft.furniture.length >= FURNITURE_MAX_ITEMS) return { item: base, issue: { code: 'limit' } };
+  const found = findFurnitureSpot(base, draft.furniture, furnitureContextOf(draft));
+  return found ? { item: found, issue: null } : { item: base, issue: furnitureIssueAt(draft, base) };
+}
+
+/** 가구를 놓는다 (새 가구는 더하고, 있던 가구는 바꾼다). 둘 수 없으면 바꾸지 않고 이유를 돌려준다 */
+export function putFurniture(draft: DecorDraft, item: FurniturePlacement): FurnitureEdit {
+  const issue = furnitureIssueAt(draft, item);
+  if (issue) return { draft, issue };
+  const at = draft.furniture.findIndex((f) => f.id === item.id);
+  if (at >= 0 && sameFurniture(draft.furniture[at]!, item)) return { draft, issue: null };
+  const furniture = at >= 0 ? draft.furniture.map((f, i) => (i === at ? item : f)) : [...draft.furniture, item];
+  return { draft: { ...draft, furniture }, issue: null };
+}
+
+/** 가구를 치운다 */
+export function removeFurniture(draft: DecorDraft, id: string): DecorDraft {
+  return draft.furniture.some((f) => f.id === id) ? { ...draft, furniture: draft.furniture.filter((f) => f.id !== id) } : draft;
+}
+
+/** 가구를 돌린 배치 (도 단위, 15° 단위로 맞춘다) */
+export const rotatedFurniture = (item: FurniturePlacement, delta: number): FurniturePlacement => ({ ...item, rotation: normalizeRotation(item.rotation + delta) });
+
+/** 가구를 옮긴 배치 (5cm 단위로 맞춘다) */
+export const movedFurniture = (item: FurniturePlacement, x: number, z: number): FurniturePlacement => ({ ...item, x: Math.round(x * 20) / 20, z: Math.round(z * 20) / 20 });
+
+/** 색을 바꾼 배치. 기본 색이면 variant 를 지운다 */
+export function recoloredFurniture(item: FurniturePlacement, variant: string): FurniturePlacement {
+  const { variant: _old, ...rest } = item;
+  return variant === FURNITURE_SPECS[item.type].variants[0] ? rest : { ...rest, variant };
 }
 
 // ── 위에서 보기 카메라 ───────────────────────────────────

@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
-import { getGallery } from '../data/galleries';
+import { getGallery, plazaGallery } from '../data/galleries';
 import { enterGallery, goTo, spawnFor } from '../game/nav';
 import { useEnvironment, useGame } from '../store';
-import { FOUNTAIN_RADIUS, PLAZA_RADIUS, plazaLayout } from '../game/layouts/plazaLayout';
+import { buildPlazaLayout, FOUNTAIN_RADIUS, PLAZA_RADIUS } from '../game/layouts/plazaLayout';
+import { CATEGORIES } from '../data/categories';
 import { makeRng } from '../game/rng';
 import { INFO_SIGN } from '../game/signboard';
 import { Fountain } from '../three/Fountain';
@@ -23,9 +24,13 @@ const ACCENT = '#dba898';
 const CURB = '#cdb9a6';
 
 export function PlazaScene() {
-  const base = plazaLayout;
-  // 건물 위치는 고정이고, 건물에 걸리는 전시관 정보(제목·대표 이미지)는 서버에서 받은 최신 것을 쓴다.
+  // 건물 자리는 고정이고, 그 자리에 서는 대표 전시관은 서버가 정한다 (주제마다 지금 거리 배정의 첫 부지).
+  // 대표 전시관이나 건물 양식이 바뀔 때만 배치(충돌체·NPC 자리)를 다시 만들고, 제목·대표 이미지는 받은 최신 것을 쓴다.
   const dataVersion = useGame((s) => s.dataVersion);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const plazaKey = useMemo(() => CATEGORIES.map((c) => `${plazaGallery(c.id)?.id}:${plazaGallery(c.id)?.exterior}`).join('|'), [dataVersion]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const base = useMemo(() => buildPlazaLayout(), [plazaKey]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const layout = useMemo(() => ({ ...base, buildings: base.buildings.map((b) => ({ ...b, gallery: getGallery(b.gallery.id) ?? b.gallery })) }), [base, dataVersion]);
   // eslint-disable-next-line react-hooks/exhaustive-deps

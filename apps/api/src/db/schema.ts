@@ -1,8 +1,8 @@
 // 데이터베이스 스키마. drizzle-kit 이 이 파일을 직접 읽으므로 런타임 import 는 drizzle 만 쓴다
 // (공용 패키지는 타입만 가져온다).
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, serial, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
-import type { AvatarCustomization, GalleryLayoutData } from '@gallery-town/shared';
+import { check, date, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import type { AvatarCustomization, GalleryLayoutData, StreetAssignmentPlan } from '@gallery-town/shared';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
@@ -14,13 +14,15 @@ export const users = pgTable(
     /** 연락용 이메일. 로그인 식별자는 auth_identities 에 있으므로 여기서는 유일하지 않아도 된다. */
     email: text('email').notNull(),
     nickname: text('nickname').notNull(),
+    /** 공개 사용자 ID (@ 없이, 소문자로 저장). 정하지 않으면 null. 중복 불가 (D-103) */
+    handle: text('handle'),
     avatar: jsonb('avatar').$type<AvatarCustomization>().notNull(),
     role: text('role').$type<'user' | 'operator' | 'admin'>().notNull().default('user'),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [check('users_role_check', sql`${t.role} in ('user', 'operator', 'admin')`)],
+  (t) => [check('users_role_check', sql`${t.role} in ('user', 'operator', 'admin')`), unique('users_handle_unique').on(t.handle), check('users_handle_lowercase', sql`${t.handle} = lower(${t.handle})`)],
 );
 
 /**
@@ -103,14 +105,19 @@ export const galleries = pgTable(
     theme: text('theme').notNull(),
     exterior: text('exterior').notNull(),
     exteriorColor: text('exterior_color').notNull(),
-    visibility: text('visibility').$type<'public' | 'private'>().notNull().default('public'),
+    /** public(전체 공개) · unlisted(링크 공개) · private(비공개). 서버가 강제한다 (D-098) */
+    visibility: text('visibility').$type<'public' | 'unlisted' | 'private'>().notNull().default('public'),
+    /** 처음 전체 공개한 시각. 수정·공개 범위 변경으로 다시 정해지지 않는다 ("새로 공개" 노출 기간의 기준) */
+    publishedAt: timestamp('published_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index('galleries_category_visibility_idx').on(t.categoryId, t.visibility),
     index('galleries_owner_id_idx').on(t.ownerId),
-    check('galleries_visibility_check', sql`${t.visibility} in ('public', 'private')`),
+    // 최신 공개순 목록 (keyset 페이지 나누기)
+    index('galleries_visibility_published_idx').on(t.visibility, t.publishedAt, t.id),
+    check('galleries_visibility_check', sql`${t.visibility} in ('public', 'unlisted', 'private')`),
   ],
 );
 
@@ -133,6 +140,36 @@ export const galleryLayouts = pgTable('gallery_layouts', {
   galleryId: text('gallery_id').primaryKey().references(() => galleries.id, { onDelete: 'cascade' }),
   layoutData: jsonb('layout_data').$type<GalleryLayoutData>().notNull(),
   updatedAt: updatedAt(),
+});
+
+/**
+ * 전시관별·날짜별 실제 노출·방문 수 (D-101). 노출 = 전시 거리에서 그 건물을 본 것, 방문 = 다른 사람이 안으로 들어온 것.
+ * 하루 한 행에 더해 가므로 이벤트 기록이 쌓이지 않는다. 시드·NPC·주인의 방문은 세지 않는다.
+ */
+export const galleryDailyStats = pgTable(
+  'gallery_daily_stats',
+  {
+    galleryId: text('gallery_id')
+      .notNull()
+      .references(() => galleries.id, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    impressions: integer('impressions').notNull().default(0),
+    visits: integer('visits').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.galleryId, t.day] }), index('gallery_daily_stats_day_idx').on(t.day)],
+);
+
+/**
+ * 거리 부지 배정 (D-100). id = `<주제>:<기간>`. 기간 안에 처음 요청될 때 정해 저장하고, 그 뒤로는 같은 결과를 준다.
+ * 나중의 실시간 Room 은 이 id 를 나눠 가져 같은 건물 배치를 본다.
+ */
+export const streetAssignments = pgTable('street_assignments', {
+  id: text('id').primaryKey(),
+  category: text('category').notNull(),
+  periodStart: timestamp('period_start', { withTimezone: true }).notNull(),
+  periodEnd: timestamp('period_end', { withTimezone: true }).notNull(),
+  plan: jsonb('plan').$type<StreetAssignmentPlan>().notNull(),
+  createdAt: createdAt(),
 });
 
 export type UserRow = typeof users.$inferSelect;

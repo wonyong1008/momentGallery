@@ -1,9 +1,18 @@
 // 프론트엔드(apps/web)와 백엔드(apps/api)가 함께 쓰는 상수·타입.
 // 빌드 없이 TypeScript 소스를 그대로 가져다 쓴다 (Vite, tsx, Vitest 모두 지원).
 import { FRAME_STYLES, type FramePlacement, type FrameStyle } from './framing';
+import { FURNITURE_MAX_ITEMS, type GalleryFurniture } from './furniture';
+import type { DiscoveryReason, DiscoverySection } from './discovery';
 
 // 액자 배치 규칙 (벽·크기·위치, 겹침 검사). FRAME_STYLES 도 여기서 나온다
 export * from './framing';
+// 가구·소품 카탈로그와 배치 규칙 (점유 영역, 겹침·출입구·감상 공간·통로 검사)
+export * from './furniture';
+export * from './geometry2d';
+// 전시관 발견: 거리 부지 배정, 추천 목록, 관심 주제 (D-099~D-102)
+export * from './discovery';
+// 공개 사용자 ID (@handle) 규칙 (D-103)
+export * from './handle';
 // 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소
 export * from './seed';
 
@@ -32,8 +41,19 @@ export type ExteriorStyle = (typeof EXTERIOR_STYLES)[number];
 /** 사용자가 고를 수 있는 건물 외벽 색 (파스텔) */
 export const EXTERIOR_COLORS = ['#f6e3c5', '#f7c9c9', '#cfe6c4', '#c5dff0', '#e2d2f2', '#ffe0a3', '#f3d7b6', '#d6ece4'] as const;
 
-export const VISIBILITIES = ['public', 'private'] as const;
+/**
+ * 전시관 공개 범위 (D-098). 서버가 강제한다.
+ * - public: 전체 공개. 전시 거리·탐색·검색·추천에 나온다
+ * - unlisted: 링크 공개. 주소를 아는 사람은 들어갈 수 있지만 거리·탐색·검색·추천에는 나오지 않는다
+ * - private: 비공개. 주인만 들어갈 수 있다 (다른 사람에게는 없는 전시관처럼 404)
+ */
+export const VISIBILITIES = ['public', 'unlisted', 'private'] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
+export const VISIBILITY_NAMES: Record<Visibility, { name: string; summary: string }> = {
+  public: { name: '전체 공개', summary: '전시 거리·탐색·검색·추천에 나옵니다' },
+  unlisted: { name: '링크 공개', summary: '주소를 아는 사람만 들어올 수 있습니다. 거리·탐색·검색에는 나오지 않습니다' },
+  private: { name: '비공개', summary: '나만 들어갈 수 있습니다' },
+};
 
 // ── 캐릭터 외형 ─────────────────────────────────────────
 /** 기본 체형. 비율과 애니메이션은 같고 얼굴·어깨 폭 같은 세부만 다르다. */
@@ -113,6 +133,7 @@ export const LIMITS = {
   galleriesPerUser: 1,
   artworksPerGallery: 10,
   frameSlots: 10,
+  furniturePerGallery: FURNITURE_MAX_ITEMS,
   galleryTitleMax: 40,
   galleryDescriptionMax: 300,
   artworkTitleMax: 60,
@@ -131,6 +152,8 @@ export interface UserDto {
   id: string;
   email: string;
   nickname: string;
+  /** 공개 사용자 ID (@ 없이). 정하지 않았으면 null — 다른 사람이 @아이디로 찾을 수 없다 */
+  handle: string | null;
   avatar: AvatarCustomization;
   /** 이메일 주소 소유를 확인했는지. false 면 전시관 만들기·사진 올리기를 할 수 없다 */
   emailVerified: boolean;
@@ -177,6 +200,8 @@ export interface GalleryLayoutData extends GalleryDecor {
   slots: Record<string, number>;
   /** 작품 ID → 액자 배치 (version 2) */
   frames?: Record<string, FramePlacement>;
+  /** 주인이 놓은 가구·소품 (furniture.ts). 없으면 가구가 없는 전시관. version 은 가구 데이터 형식의 버전 */
+  furniture?: GalleryFurniture;
 }
 
 /** 저장된 값에서 지금 목록에 있는 꾸미기 항목만 골라 낸다. 모르는 값·필드는 버린다 (테마 기본 모습으로 보인다). */
@@ -201,13 +226,71 @@ export interface GalleryDto {
   exterior: ExteriorStyle;
   exteriorColor: string;
   isPublic: boolean;
+  /** 공개 범위. isPublic 은 visibility === 'public' 과 같다 (이전 클라이언트 호환) */
+  visibility: Visibility;
   /** 운영자가 만든 기본 전시관 여부 */
   isOperator: boolean;
+  /** 처음 전체 공개한 시각. 수정하거나 공개 범위를 바꿔도 다시 정해지지 않는다. 한 번도 전체 공개하지 않았으면 null */
+  publishedAt: string | null;
   coverImageUrl: string | null;
   artworks: ArtworkDto[];
   layout: GalleryLayoutData;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 목록·검색·추천에 쓰는 전시관 요약 (작품·배치 없이) */
+export interface GallerySummaryDto {
+  id: string;
+  title: string;
+  description: string;
+  category: CategoryId;
+  ownerName: string;
+  isOperator: boolean;
+  exterior: ExteriorStyle;
+  exteriorColor: string;
+  coverImageUrl: string | null;
+  artworkCount: number;
+  publishedAt: string | null;
+  createdAt: string;
+}
+
+/** 다른 사람에게 보이는 사용자 정보. 이메일·내부 ID·인증 상태는 담지 않는다 (D-103) */
+export interface PublicUserDto {
+  handle: string;
+  nickname: string;
+  /** 전체 공개 전시관 수 */
+  publicGalleryCount: number;
+}
+
+/** 공개 프로필: 그 사람의 전체 공개 전시관 (링크 공개·비공개는 빠진다) */
+export interface PublicProfileDto extends PublicUserDto {
+  galleries: GallerySummaryDto[];
+}
+
+/** 다음 쪽을 받을 때 넘기는 값이 있는 목록 */
+export interface GalleryPageDto {
+  items: GallerySummaryDto[];
+  /** 다음 쪽이 없으면 null */
+  nextCursor: string | null;
+}
+
+/** 거리 하나의 부지 배정 (서버가 정해 저장한다). 같은 id 로 받은 사람은 같은 구성을 본다 */
+export interface StreetAssignmentDto {
+  /** `<주제>:<기간>` (예: `photo:20261120T06`) */
+  id: string;
+  category: CategoryId;
+  periodStart: string;
+  periodEnd: string;
+  lots: { index: number; reason: DiscoveryReason; gallery: GalleryDto }[];
+}
+
+/** 탐색 패널의 추천 목록들 */
+export interface DiscoveryDto {
+  periodKey: string;
+  sections: Record<DiscoverySection, GallerySummaryDto[]>;
+  /** 주제별 전체 공개 전시관 수 (작품이 걸린 것) */
+  counts: Record<CategoryId, number>;
 }
 
 export interface ApiErrorBody {

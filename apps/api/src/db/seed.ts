@@ -119,6 +119,8 @@ export async function runSeed(): Promise<{ galleries: number; artworks: number }
         exteriorColor: g.exteriorColor,
         visibility: 'public' as const,
         createdAt,
+        // 큐레이터 전시는 처음부터 전체 공개다 ("새로 공개" 줄에는 회원 전시관만 들어가므로 노출 순서에는 영향이 없다)
+        publishedAt: createdAt,
       };
       const { id: _id, ownerId: _ownerId, ...updatable } = values;
       const upserted = await tx

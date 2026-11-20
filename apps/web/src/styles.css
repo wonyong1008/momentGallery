@@ -458,7 +458,7 @@ button.wide {
   font-size: 12px;
   color: var(--muted);
 }
-input:not([type='checkbox']):not([type='file']),
+input:not([type='checkbox']):not([type='radio']):not([type='file']),
 select,
 textarea {
   width: 100%;
@@ -1337,4 +1337,190 @@ strong > .curator-badge {
   .decor-panel footer .row button {
     padding: 9px 10px;
   }
+}
+
+/* 꾸미기: 가구·조명·장식 */
+.decor-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.furn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.furn-card {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 6px 7px;
+  border-radius: 12px;
+  text-align: center;
+}
+.furn-card svg {
+  width: 44px;
+  height: 44px;
+}
+.furn-card strong {
+  font-size: 13px;
+}
+.furn-card span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.furn-card.selected {
+  box-shadow: 0 0 0 3px #5fd19b;
+  border-color: transparent;
+}
+.furn-card:disabled {
+  opacity: 0.45;
+}
+.furn-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.furn-thumb svg {
+  width: 38px;
+  height: 38px;
+}
+.furn-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.furn-colors .swatch {
+  width: 32px;
+  height: 32px;
+  border-width: 2px;
+}
+.decor-count {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+.decor-count.full {
+  color: #ffb4ab;
+}
+
+/* 탐색 패널 (0.10.0) */
+.explore-group h3 small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.explore-list {
+  display: grid;
+  gap: 8px;
+}
+.new-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #5fd19b;
+  color: #12332a;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.chip.selected {
+  background: var(--chip, var(--warm));
+  border-color: transparent;
+  color: #2a2118;
+}
+.search-row {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+.search-row input {
+  flex: 1;
+  min-width: 0;
+}
+.visibility-options {
+  display: grid;
+  gap: 6px;
+}
+.visibility-options .check {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+}
+.visibility-options .check.selected {
+  box-shadow: 0 0 0 2px var(--warm);
+}
+
+/* 사용자 검색과 공개 프로필 (D-103) */
+.user-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  text-align: left;
+  margin-bottom: 6px;
+}
+.user-row i,
+.profile-head i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--warm);
+  color: #2a2118;
+  font-style: normal;
+  font-weight: 700;
+}
+.user-row span,
+.profile-head span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.user-row em,
+.profile-head em {
+  font-size: 12px;
+  font-style: normal;
+  color: var(--muted);
+}
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.profile-head i {
+  width: 48px;
+  height: 48px;
+  font-size: 20px;
+}
+.profile-head strong {
+  font-size: 17px;
 }

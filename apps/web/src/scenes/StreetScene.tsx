@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import { noteInterest } from '../data/interests';
+import { loadStreet, reportStreetView, streetPlan } from '../data/streets';
 import type { Category } from '../data/types';
 import { enterGallery, goTo, spawnFor } from '../game/nav';
 import { plazaLayout } from '../game/layouts/plazaLayout';
@@ -21,6 +23,15 @@ export function StreetScene({ category }: { category: Category }) {
   const dataVersion = useGame((s) => s.dataVersion);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const layout = useMemo(() => buildStreetLayout(category.id), [category.id, dataVersion]);
+  // 들어올 때 서버의 지금 배정을 받는다 (받아 둔 것이 유효하면 그대로). 거리에 있는 동안에는 건물이 바뀌지 않는다.
+  useEffect(() => {
+    noteInterest(category.id);
+    void loadStreet(category.id);
+  }, [category.id]);
+  // 서버가 정한 배정의 건물을 실제로 보게 되면 한 번 알린다 (노출 수). 같은 배정을 다시 봐도 서버가 한 번만 센다.
+  useEffect(() => {
+    reportStreetView(streetPlan(category.id));
+  }, [category.id, layout.assignmentId]);
   // 시작 위치는 장면에 들어올 때 한 번만 정한다 (목록이 갱신되어도 캐릭터가 제자리로 돌아가지 않게).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const spawn = useMemo(() => spawnFor(path, layout.defaultSpawn), [path]);

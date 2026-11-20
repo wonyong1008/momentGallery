@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { artworkImageUrl } from '@gallery-town/shared';
+import { useEffect, useState } from 'react';
+import { artworkImageUrl, type GallerySummaryDto } from '@gallery-town/shared';
+import { api } from '../api/client';
 import { recommendGalleries } from '../data/galleries';
 import type { Gallery } from '../data/types';
 import { exitGallery } from '../game/galleryExit';
@@ -103,11 +104,30 @@ function DataNotice() {
   );
 }
 
+/** 이 전시관과 같은 주제의 다른 공개 전시관 (서버가 고른다). 서버에 닿지 않으면 예시 전시관에서 고른다 */
+function useRelated(gallery: Gallery): { id: string; title: string; coverImageUrl: string | null }[] {
+  const source = useGame((s) => s.gallerySource);
+  const [items, setItems] = useState<GallerySummaryDto[] | null>(null);
+  useEffect(() => {
+    setItems(null);
+    if (source !== 'server') return;
+    let alive = true;
+    void api
+      .related(gallery.id, 3)
+      .then((list) => alive && setItems(list))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [gallery.id, source]);
+  return items ?? recommendGalleries(gallery, 3);
+}
+
 function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [copied, setCopied] = useState(false);
   useGame((s) => s.dataVersion);
-  const recommended = recommendGalleries(gallery, 3);
+  const related = useRelated(gallery);
 
   const copyLink = async () => {
     try {
@@ -143,8 +163,11 @@ function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: bool
               {copied ? '복사됨' : '링크 복사'}
             </button>
           </div>
+          {gallery.visibility !== 'public' && (
+            <p className="panel-note">{gallery.visibility === 'unlisted' ? '링크 공개 전시관입니다. 주소를 아는 사람만 들어올 수 있습니다.' : '비공개 전시관입니다. 나만 볼 수 있습니다.'}</p>
+          )}
           <h3>다른 전시관 추천</h3>
-          {recommended.map((g) => (
+          {related.map((g) => (
             <button type="button" key={g.id} className="gallery-row small" onClick={() => goTo(`/gallery/${g.id}`)}>
               <img src={g.coverImageUrl ? artworkImageUrl(g.coverImageUrl, 'thumb') : undefined} alt="" loading="lazy" />
               <span>

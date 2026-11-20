@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../db/client';
 import { artworks, galleries } from '../db/schema';
+import { canView } from '../galleryData';
 import { notFound } from '../lib/errors';
 import { isValidStorageKey, type Storage } from '../lib/storage';
 import type { AppEnv } from '../session';
@@ -28,8 +29,9 @@ export function fileRoutes(deps: { storage: Storage }) {
       .where(eq(artworks.imagePath, key))
       .limit(1);
     if (!row) throw missing();
+    // 링크 공개 전시관의 이미지는 주소를 아는 사람에게 준다. 비공개는 주인에게만 (D-098)
+    if (!canView(row, c.get('user'))) throw missing();
     const isPublic = row.visibility === 'public';
-    if (!isPublic && row.ownerId !== c.get('user')?.id) throw missing();
 
     const file = await deps.storage.get(key);
     if (!file) throw missing();
@@ -38,7 +40,8 @@ export function fileRoutes(deps: { storage: Storage }) {
       'Content-Length': String(file.bytes.byteLength),
       'X-Content-Type-Options': 'nosniff',
       // 키가 무작위이고 내용이 바뀌지 않으므로 공개 이미지는 오래 캐시한다
-      'Cache-Control': isPublic ? 'public, max-age=31536000, immutable' : 'private, no-store',
+      // 링크 공개는 공용 캐시에 남기지 않는다 (나중에 비공개로 바꿀 수 있으므로)
+      'Cache-Control': isPublic ? 'public, max-age=31536000, immutable' : row.visibility === 'unlisted' ? 'private, max-age=3600' : 'private, no-store',
     });
   });
 

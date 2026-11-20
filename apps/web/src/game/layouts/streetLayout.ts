@@ -1,10 +1,11 @@
 // 주제별 전시 거리: z=0(광장 쪽 입구)에서 +Z 방향으로 뻗은 직선 거리.
-// 양옆에 4개씩, 총 8개 부지가 있고 해당 주제의 전시관이 앞에서부터 채워진다 (큐레이터 전시 5곳 + 회원 전시 자리).
-import { listGalleriesByCategory } from '../../data/galleries';
+// 양옆에 4개씩, 총 8개 부지가 있고 서버가 (주제, 기간)마다 정한 배정대로 전시관이 선다 (D-100, data/streets.ts).
+import { STREET_LOT_COUNT, type DiscoveryReason } from '@gallery-town/shared';
+import { streetLots, streetPlan } from '../../data/streets';
 import type { CategoryId, Gallery } from '../../data/types';
 import { benchSeats, BUILDING, facadeColliders, facadeSpots, link, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
 
-export const STREET = { halfWidth: 7, minZ: -3, maxZ: 68, lotCount: 8, lotSpacing: 14, firstLotZ: 12 };
+export const STREET = { halfWidth: 7, minZ: -3, maxZ: 68, lotCount: STREET_LOT_COUNT, lotSpacing: 14, firstLotZ: 12 };
 const BUILDING_FRONT_X = 7.5;
 const LANE_X = 3.6;
 
@@ -18,9 +19,13 @@ export interface StreetLot {
   door: { x: number; z: number };
   spawn: Spawn;
   gallery: Gallery | null;
+  /** 이 부지에 선 이유 (추천·새로 공개·새롭게 발견·큐레이터) */
+  reason: DiscoveryReason | null;
 }
 
 export interface StreetLayout extends SceneLayout {
+  /** 이 구성을 정한 배정 ID (같은 ID 를 받은 사람은 같은 건물을 본다) */
+  assignmentId: string;
   lots: StreetLot[];
   /** 광장으로 돌아가는 게이트 위치 */
   exitGate: { x: number; z: number };
@@ -33,7 +38,7 @@ const BENCH_Z = [19, 33, 47];
 const BENCH_X = 6.15;
 
 export function buildStreetLayout(category: CategoryId): StreetLayout {
-  const galleries = listGalleriesByCategory(category);
+  const assigned = streetLots(category);
   const lots: StreetLot[] = [];
   for (let i = 0; i < STREET.lotCount; i++) {
     const side = i % 2 === 0 ? -1 : 1;
@@ -48,7 +53,8 @@ export function buildStreetLayout(category: CategoryId): StreetLayout {
       rotY: side === -1 ? Math.PI / 2 : -Math.PI / 2,
       door: { x: doorX, z },
       spawn: { x: side * (BUILDING_FRONT_X - 2.2), z, yaw: side === -1 ? Math.PI / 2 : -Math.PI / 2 },
-      gallery: galleries[i] ?? null,
+      gallery: assigned[i]?.gallery ?? null,
+      reason: assigned[i]?.reason ?? null,
     });
   }
 
@@ -109,12 +115,13 @@ export function buildStreetLayout(category: CategoryId): StreetLayout {
     waypoints,
     defaultSpawn: { x: 0, z: 3, yaw: 0 },
     lots,
+    assignmentId: streetPlan(category).id,
     exitGate: { x: 0, z: -2 },
     benches,
   };
 }
 
-/** 전시관이 놓인 부지를 찾는다 (전시관에서 거리로 나올 때 사용) */
+/** 전시관이 놓인 부지를 찾는다 (전시관에서 거리로 나올 때 사용). 지금 배정에 없으면 undefined (거리 입구로 나온다) */
 export function findLotOfGallery(gallery: Gallery): StreetLot | undefined {
   return buildStreetLayout(gallery.category).lots.find((l) => l.gallery?.id === gallery.id);
 }

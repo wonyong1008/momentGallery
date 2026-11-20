@@ -1,6 +1,17 @@
 // 전시관 조회와 GalleryDto 조립, 소유권 확인.
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import { normalizeDecor, wallFeaturesOf, type ArtworkDto, type CategoryId, type ExteriorStyle, type GalleryDto, type GalleryLayoutData, type InteriorTheme } from '@gallery-town/shared';
+import {
+  FURNITURE_DATA_VERSION,
+  normalizeDecor,
+  normalizeFurniture,
+  wallFeaturesOf,
+  type ArtworkDto,
+  type CategoryId,
+  type ExteriorStyle,
+  type GalleryDto,
+  type GalleryLayoutData,
+  type InteriorTheme,
+} from '@gallery-town/shared';
 import { db } from './db/client';
 import { artworks, categories, galleries, galleryLayouts, users, type ArtworkRow, type GalleryRow, type UserRow } from './db/schema';
 import { forbidden, notFound } from './lib/errors';
@@ -63,7 +74,15 @@ export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[
     // 액자를 따로 배치한 전시관(version 2)은 작품마다 배치를 내보낸다. 지금의 작품 목록과 벽 구조에 맞춰 풀어서 준다
     const frames = currentFrames(stored, artworkDtos.map((a) => a.id), slots, wallFeaturesOf(gallery.theme));
     // 꾸미기 항목은 지금 목록에 있는 값만 내보낸다 (모르는 값은 테마 기본 모습으로 보인다)
-    const layout: GalleryLayoutData = { version: frames ? 2 : 1, slots, ...(frames ? { frames } : {}), ...normalizeDecor(stored) };
+    // 가구는 읽을 수 있는 것만 내보낸다. 가구가 없는 전시관(0.8.0 이전 포함)은 furniture 가 없다
+    const furniture = normalizeFurniture(stored?.furniture);
+    const layout: GalleryLayoutData = {
+      version: frames ? 2 : 1,
+      slots,
+      ...(frames ? { frames } : {}),
+      ...normalizeDecor(stored),
+      ...(furniture.length ? { furniture: { version: FURNITURE_DATA_VERSION, items: furniture } } : {}),
+    };
     return {
       id: gallery.id,
       ownerId: gallery.ownerId,
@@ -75,7 +94,9 @@ export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[
       exterior: gallery.exterior as ExteriorStyle,
       exteriorColor: gallery.exteriorColor,
       isPublic: gallery.visibility === 'public',
+      visibility: gallery.visibility,
       isOperator,
+      publishedAt: gallery.publishedAt?.toISOString() ?? null,
       coverImageUrl: cover?.imageUrl ?? null,
       artworks: artworkDtos,
       layout,
@@ -99,19 +120,26 @@ async function findGallery(id: string): Promise<GalleryRow | undefined> {
   return row;
 }
 
-/** 볼 수 있는 전시관만 돌려준다. 비공개 전시관은 주인이 아니면 없는 것처럼 404. */
+/**
+ * 볼 수 있는 전시관만 돌려준다 (D-098). 전체 공개·링크 공개는 누구나(주소를 아는 사람),
+ * 비공개 전시관은 주인이 아니면 ID 를 직접 넣어도 없는 것처럼 404.
+ */
 export async function requireViewableGallery(id: string, user: UserRow | null): Promise<GalleryRow> {
   const gallery = await findGallery(id);
-  if (!gallery || (gallery.visibility !== 'public' && gallery.ownerId !== user?.id)) throw galleryNotFound();
+  if (!gallery || !canView(gallery, user)) throw galleryNotFound();
   return gallery;
 }
+
+/** 이 사람이 이 전시관(과 그 이미지)을 볼 수 있는지 */
+export const canView = (gallery: Pick<GalleryRow, 'visibility' | 'ownerId'>, user: Pick<UserRow, 'id'> | null | undefined): boolean =>
+  gallery.visibility !== 'private' || gallery.ownerId === user?.id;
 
 /** 고칠 수 있는 전시관만 돌려준다. 남의 전시관이면 공개는 403, 비공개는 404. */
 export async function requireOwnedGallery(id: string, user: UserRow): Promise<GalleryRow> {
   const gallery = await findGallery(id);
   if (!gallery) throw galleryNotFound();
   if (gallery.ownerId !== user.id) {
-    if (gallery.visibility !== 'public') throw galleryNotFound();
+    if (gallery.visibility === 'private') throw galleryNotFound();
     throw forbidden('다른 사람의 전시관은 수정할 수 없습니다.');
   }
   return gallery;
@@ -129,7 +157,7 @@ export async function requireOwnedArtwork(id: string, user: UserRow): Promise<{ 
     .limit(1);
   if (!row) throw artworkNotFound();
   if (row.gallery.ownerId !== user.id) {
-    if (row.gallery.visibility !== 'public') throw artworkNotFound();
+    if (row.gallery.visibility === 'private') throw artworkNotFound();
     throw forbidden('다른 사람의 작품은 수정할 수 없습니다.');
   }
   return row;

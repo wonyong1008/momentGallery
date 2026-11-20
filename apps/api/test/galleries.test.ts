@@ -28,7 +28,10 @@ describe('전시관 만들기', () => {
       exterior: 'modern',
       exteriorColor: '#c5dff0',
       isPublic: true,
+      visibility: 'public',
       isOperator: false,
+      // 처음 전체 공개한 시각 (만들 때 전체 공개면 만든 시각)
+      publishedAt: expect.any(String),
       coverImageUrl: null,
       artworks: [],
       layout: { version: 1, slots: {} },

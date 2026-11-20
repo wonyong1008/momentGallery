@@ -35,7 +35,9 @@ function makeGallery(slots: number[], layout: Partial<Gallery['layout']> = {}, i
     exterior: 'cottage',
     exteriorColor: '#f6e3c5',
     isPublic: true,
+    visibility: 'public',
     isOperator: false,
+    publishedAt: null,
     coverImageUrl: null,
     artworks,
     layout: { version: 1, slots: Object.fromEntries(artworks.map((a) => [a.id, a.slot])), ...layout },
@@ -53,7 +55,7 @@ describe('꾸미기 draft', () => {
   it('전시관의 저장된 모습에서 시작하고, 처음에는 바뀐 것이 없다', () => {
     const gallery = makeGallery([0, 3, 7], { frameStyle: 'gold', wallColor: '#2f3a5f' });
     const draft = draftOf(gallery);
-    expect(draft).toEqual({ slots: { a1: 0, a2: 3, a3: 7 }, frames: { a1: legacy(0), a2: legacy(3), a3: legacy(7) }, frameStyle: 'gold', wallColor: '#2f3a5f' });
+    expect(draft).toEqual({ slots: { a1: 0, a2: 3, a3: 7 }, frames: { a1: legacy(0), a2: legacy(3), a3: legacy(7) }, furniture: [], frameStyle: 'gold', wallColor: '#2f3a5f' });
     expect(isDirty(draft, gallery)).toBe(false);
     expect(applyDraft(gallery, draft).artworks).toEqual(gallery.artworks);
   });
@@ -76,7 +78,7 @@ describe('꾸미기 draft', () => {
 
   it('목록에 없는 꾸미기 값은 버린다 (테마 기본 모습)', () => {
     const gallery = makeGallery([0], { frameStyle: 'neon' as never, wallColor: '#123456', floorStyle: 'lava' as never });
-    expect(draftOf(gallery)).toEqual({ slots: { a1: 0 }, frames: { a1: legacy(0) } });
+    expect(draftOf(gallery)).toEqual({ slots: { a1: 0 }, frames: { a1: legacy(0) }, furniture: [] });
   });
 
   it('꾸미기 항목을 바꾸고 null 로 되돌린다', () => {
@@ -90,7 +92,7 @@ describe('꾸미기 draft', () => {
     draft = setDecorItem(draft, 'wallColor', null);
     draft = setDecorItem(draft, 'floorStyle', null);
     draft = setDecorItem(draft, 'frameStyle', null);
-    expect(draft).toEqual({ slots: { a1: 0 }, frames: { a1: legacy(0) } });
+    expect(draft).toEqual({ slots: { a1: 0 }, frames: { a1: legacy(0) }, furniture: [] });
     expect(isDirty(draft, gallery)).toBe(false);
   });
 

@@ -36,6 +36,12 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
 
 `src/framing.ts` 는 **액자 배치 규칙**입니다 (D-073~D-076). 전시관 방의 크기와 벽, 액자 크기 4종의 치수, 배치 하나가 벽에서 차지하는 사각형(`frameRect`), 걸 수 있는지의 판단(`checkPlacement` — 겹침·간격·벽 끝·높이·문·이름표·창), 가까운 빈 자리(`findSpot`), 걸 수 있는 자리 안내(`suggestSpots`), 저장된 배치를 지금의 작품·벽 구조에 맞춰 푸는 것(`resolveFrames` — 이전 형식 호환 포함)을 순수 함수로 둡니다. 웹은 꾸미기 화면과 3D 장면에서, API 는 저장할 때의 검증과 읽을 때의 풀기에 같은 함수를 씁니다.
 
+`src/handle.ts` 는 **공개 사용자 ID(@handle) 규칙**입니다 (D-103): 정리(`normalizeHandle`), 저장할 수 없는 이유(`handleIssue` — 길이·글자·예약어), 검색어 정리(`handleQuery`). 웹의 입력 안내와 API 의 검증이 같은 함수를 씁니다.
+
+`src/discovery.ts` 는 **전시관 발견 규칙**입니다 (D-099~D-102): 거리 부지 배정(`assignStreet`, 유형별 몫 `STREET_MIX`), 저장된 배정을 지금 볼 수 있는 전시관에 맞추기(`settleAssignment`), 탐색 목록(`discoverySectionsOf`), 기간·배정 ID, 관심 주제. 서버가 결과를 정하고, 서버에 닿지 않을 때 웹이 예시 데이터로 같은 함수를 돌립니다.
+
+`src/furniture.ts` 는 **가구·소품의 카탈로그와 배치 규칙**입니다 (D-092~D-094). 종류 8종의 치수·색·앉는 자리(`FURNITURE_SPECS`), 저장 값 읽기(`normalizeFurniture`), 방에 원래 있는 기본 벤치·화분(`ROOM_FIXTURES`)과 출입구 통로, 둘 수 있는지(`checkFurniture` — 벽·기본 가구·출입구·작품 앞 감상 공간·겹침·통로), 전체 검증(`validateFurniture`), 가까운 빈 자리(`findFurnitureSpot`), 액자 규칙에 가구를 알려 주는 `featuresWithFurniture` 입니다. 회전된 사각형의 계산은 `src/geometry2d.ts` 에 있습니다.
+
 ## 4. 백엔드 (`apps/api`)
 
 ```
@@ -69,20 +75,24 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
        ├─< email_verification_tokens  token_hash, email, expires_at, used_at
        └─< galleries >── categories
               ├─< artworks        image_path, sort_order
-              └── gallery_layouts layout_data (JSONB)
+              ├── gallery_layouts layout_data (JSONB)
+              └─< gallery_daily_stats  day, impressions, visits (실제 노출·방문, D-101)
+street_assignments                id = <주제>:<기간>, plan(JSONB) — 거리 부지 배정 (D-100)
 ```
 
 | 테이블 | 주요 열 | 제약·인덱스 |
 | --- | --- | --- |
-| `users` | id(uuid), email, nickname, avatar(JSONB), role, email_verified_at | role ∈ user·operator·admin. **email 은 유일하지 않음** |
+| `users` | id(uuid), email, nickname, handle, avatar(JSONB), role, email_verified_at | role ∈ user·operator·admin. **email 은 유일하지 않음**. handle(공개 ID, D-103) UNIQUE·소문자 CHECK, 기존 회원은 null |
 | `auth_identities` | user_id, provider, provider_user_id, password_hash | UNIQUE(provider, provider_user_id), 인덱스(user_id) |
 | `sessions` | id(토큰 해시), user_id, expires_at, last_seen_at, user_agent | 인덱스(user_id) |
 | `password_reset_tokens` | token_hash, user_id, expires_at, used_at | — |
 | `email_verification_tokens` | token_hash, user_id, email, expires_at, used_at | 인덱스(user_id). 회원당 최신 1개만 남김 |
 | `categories` | id, slug, name, sort_order | UNIQUE(slug) |
-| `galleries` | id(text), owner_id, title, description, category_id, theme, exterior, exterior_color, visibility | visibility ∈ public·private. 인덱스(category_id, visibility), (owner_id) |
+| `galleries` | id(text), owner_id, title, description, category_id, theme, exterior, exterior_color, visibility, published_at | visibility ∈ public·unlisted·private (D-098). 인덱스(category_id, visibility), (owner_id), (visibility, published_at, id) |
 | `artworks` | id(text), gallery_id, title, description, image_path, sort_order | 인덱스(gallery_id, sort_order), (image_path) |
 | `gallery_layouts` | gallery_id(PK), layout_data(JSONB), updated_at | — |
+| `gallery_daily_stats` | gallery_id, day(date), impressions, visits | PK(gallery_id, day), 인덱스(day). 하루 한 행에 더함 |
+| `street_assignments` | id(text), category, period_start, period_end, plan(JSONB), created_at | 기간마다 주제당 한 행. 같은 ID 는 한 번만 저장 |
 
 외래 키는 모두 `ON DELETE CASCADE` 입니다 (사용자를 지우면 전시관·작품·세션이 함께 지워짐).
 
@@ -144,7 +154,9 @@ src/
 
 ### 5.1 데이터 흐름
 
-- 시작할 때 `data/galleries.ts` 는 번들된 운영자 시드로 채워져 있고, 곧바로 `GET /api/galleries` 결과로 교체됩니다. API 가 없으면 시드로 계속 동작합니다 (D-033).
+- 시작할 때 `data/galleries.ts` 는 번들된 운영자 시드로 채워져 있고, 서버에서는 **광장의 대표 전시관(`GET /api/plaza`)과 거리 배정 6개(`GET /api/streets/:category`, `data/streets.ts`)만** 받아 더합니다. 모든 공개 전시관을 한꺼번에 받지 않습니다 (D-102). 탐색 패널(`ui/ExplorePanel.tsx`)은 `GET /api/discovery`·`GET /api/explore` 로 한 쪽씩 받고, 전시관 안의 추천은 `GET /api/galleries/:id/related`. API 가 없으면 시드로 같은 규칙(`assignStreet`, `discoverySectionsOf`)을 돌려 계속 동작합니다 (D-033).
+- **공개 사용자** (D-103): 탐색 → 검색의 "사용자 @아이디"가 `GET /api/users?q=`, 결과나 `/u/<공개 ID>` 주소가 공개 프로필 패널(`ui/ExplorePanel.tsx` 의 `ProfilePanel`, store 의 `profileHandle`)을 열고 `GET /api/users/:handle` 로 그 사람의 전체 공개 전시관을 받습니다. 공개 ID 는 "내 프로필"에서 정합니다.
+- **발견** (D-099~D-102): 고르는 규칙은 `packages/shared/src/discovery.ts` 의 순수 함수, 후보·수 모으기와 배정 저장은 `apps/api/src/discovery.ts`. 거리 배정은 (주제, 6시간) 마다 서버가 한 번 정해 `street_assignments` 에 저장하고, 웹은 받은 배정을 기간이 끝날 때까지 쓴다(거리에 있는 동안 건물이 바뀌지 않음). 거리에 들어가면 `POST /streets/assignments/:id/views`(실제 노출), 남의 전시관에 들어가면 `POST /galleries/:id/visits`(실제 방문). 관심 주제는 `data/interests.ts`(localStorage)에만 두고 탐색 목록 요청에만 붙인다 — 거리·광장 배정은 모두에게 같다.
 - 목록에 없는 전시관 주소(방금 만든 것, 내 비공개 전시관)는 `GET /api/galleries/:id` 로 따로 받습니다. 없으면 "찾을 수 없음".
 - 전시관을 만들거나 고치면 캐시에 반영하고 `dataVersion` 을 올립니다. 거리의 부지, 건물 간판, 전시관 내부가 이 값을 보고 다시 그려집니다.
 - **예시와 서버 데이터의 구분** (D-060): `store.ts` 의 `gallerySource`(example·server)와 `serverReachable` 로 지금 보이는 전시관의 출처와 연결 상태를 알고, 예시를 보여 주거나 연결이 끊긴 동안 화면 위에 안내를 띄웁니다 (`ui/Hud.tsx` 의 `DataNotice`). `api/client.ts` 가 모든 요청의 결과로 `serverReachable` 을 갱신하고(연결 실패·5xx 는 false), 끊긴 동안 `App.tsx` 가 15초마다 다시 시도합니다.
@@ -161,14 +173,15 @@ src/
 Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layouts/*` 가 만들고 단위 테스트로 검증합니다.
 
 - 광장: 반지름 30. 둘레 12자리 중 짝수는 거리 입구, 홀수는 주제 대표 전시관. 그 사이에 돌 화단 12개.
-- 거리: 폭 14, 길이 71. 부지 8개에 그 주제의 공개 전시관을 운영자 것부터 채웁니다 (큐레이터 전시 5곳 + 회원 전시관 3곳, D-083). 사용자 전시관이 생기면 빈 부지에 건물이 섭니다.
+- 거리: 폭 14, 길이 71. 부지 8개에 서버의 거리 배정(추천 2 · 새로 공개 2 · 새롭게 발견 2 · 큐레이터 2, 모자라면 큐레이터로 채움)대로 건물이 섭니다 (D-099, D-100). 배정이 비운 부지는 화단(`VacantLot`).
+- 광장의 대표 전시관 6곳은 주제마다 지금 거리 배정의 첫 부지입니다. 바뀌면 `buildPlazaLayout()` 으로 충돌체·NPC 자리를 다시 만듭니다.
 - 전시관: 14×20×5 방. 액자는 벽 네 면 위의 배치(`FramePlacement`: 벽, 벽을 따라간 위치, 높이, 크기)에 걸립니다. 방의 크기·벽 좌표·배치 규칙은 `packages/shared/src/framing.ts` 가 정의하고(서버와 함께 쓰기 위한 예외, D-074) `game/layouts/galleryLayout.ts` 가 그것으로 월드 좌표(`frameSpot`)·감상 자리·NPC 경로를 만듭니다. 이전 형식의 전시관은 예전 자리 10곳(`FRAME_SLOTS`)에 걸립니다. 테마가 달라도 방의 구조는 같고, 안쪽 벽의 창만 테마에 따라 있습니다.
 
 ### 5.4 이동·충돌·카메라
 
 물리 엔진 없이 2D 원/회전 사각형 충돌. 이동은 카메라 기준이고 걷는 동안 카메라가 캐릭터 방향으로 따라 돕니다(뒤로 걸을 때 제외). 카메라는 벽·건물에 가리면 당겨 오고, 세로로 긴 화면에서는 시야각을 넓힙니다.
 
-### 5.5 전시관 꾸미기 모드 (D-062~D-067, D-073~D-078)
+### 5.5 전시관 꾸미기 모드 (D-062~D-067, D-073~D-078, D-092~D-097)
 
 주인이 자기 전시관 안에서 켜는 모드입니다. 관람 모드의 장면(`GalleryScene`)을 그대로 쓰고 그 위에 임시 상태를 입혀 미리 보여 줍니다.
 
@@ -181,7 +194,7 @@ ui/DecoratePanel ──(고르기·크기·벽·위치)──▶ store.decor { g
   upsertGallery(응답) → dataVersion ↑           applyDecor(테마, 꾸미기 항목) → 벽·바닥·액자
 ```
 
-- **임시 상태** `draft = { slots, frames, frameStyle?, wallColor?, floorStyle? }` 는 `game/decorate.ts` 의 순수 함수로만 만들고 바꿉니다 (`draftOf`, `syncDraft`, `setDecorItem`, `resizeFrame`, `moveFrame`, `moveFrameToWall`, `nudgeFrame`, `swapFrames`, `setFrameStyleOf`, `isDirty`, `applyDraft`, `layoutRequestOf`). `frames` 에는 언제나 모든 작품의 배치가 들어 있습니다. 액자를 바꾸는 함수는 걸 수 없는 자리면 draft 를 그대로 돌려주고 이유(`PlacementIssue`)를 함께 줍니다 — 다른 작품을 밀어내지 않습니다. 저장하면 서버 응답으로 전시관 캐시를 바꾸고 draft 를 그 값으로 다시 맞춥니다. 실패하면 draft 는 그대로 두고 오류를 보여 줍니다.
+- **임시 상태** `draft = { slots, frames, furniture, frameStyle?, wallColor?, floorStyle? }` 는 `game/decorate.ts` 의 순수 함수로만 만들고 바꿉니다 (`draftOf`, `syncDraft`, `setDecorItem`, `resizeFrame`, `moveFrame`, `moveFrameToWall`, `nudgeFrame`, `swapFrames`, `setFrameStyleOf`, `isDirty`, `applyDraft`, `layoutRequestOf`). `frames` 에는 언제나 모든 작품의 배치가 들어 있습니다. 액자를 바꾸는 함수는 걸 수 없는 자리면 draft 를 그대로 돌려주고 이유(`PlacementIssue`)를 함께 줍니다 — 다른 작품을 밀어내지 않습니다. 저장하면 서버 응답으로 전시관 캐시를 바꾸고 draft 를 그 값으로 다시 맞춥니다. 실패하면 draft 는 그대로 두고 오류를 보여 줍니다.
 - **저장된 배치 읽기**: `galleryFrames(gallery)` 가 이전 형식(번호)과 새 형식(`frames`)을 같은 모양(작품 ID → 배치)으로 풀어 줍니다. 관람 모드의 장면, 충돌체·NPC 경로, 꾸미기의 시작 상태가 모두 이 값을 씁니다.
 - **액자 그리기**: `ArtFrame` 이 배치의 크기에 맞춰 테두리 두께·깊이, 명패, 벽 조명을 정합니다 (`FRAME_SIZE_SPECS`, 장면의 `FRAME_LOOK`). 사진은 `fitImage` 로 비율을 지킨 채 맞춥니다. 레일의 스포트라이트와 바닥의 빛 웅덩이는 배치에서 만들어 InstancedMesh 로 그립니다 (크게 2개, 메인 3개). 액자가 걸린 자리의 기둥·목재 패널·벽등은 그리지 않습니다 (`freeBays`, D-076).
 - **옮기기** (D-077): ① 고른 액자나 바닥 카드를 누른 채 끌면 `FrameDragger` 가 포인터가 가리키는 벽 위의 점(위에서 보기에서는 가장 가까운 벽)을 계산해 `store.dragDecorTo` 로 임시 자리를 보여 주고, 놓으면 걸 수 있는 자리일 때만 옮깁니다. 끄는 동안 `input.dragLock` 이 시점·화면 이동을 멈춥니다. ② 고른 작품을 걸 수 있는 자리는 `spotsFor`(→ `suggestSpots`)가 계산해 `SpotMarker` 로 그립니다 — 누르면 그 자리로. ③ 패널의 버튼(크기·벽·방향·높이)도 같은 스토어 동작을 씁니다. 크기를 바꿀 수 없으면 `pendingSize` 로 두고 그 크기의 자리를 고르게 합니다.
@@ -191,7 +204,26 @@ ui/DecoratePanel ──(고르기·크기·벽·위치)──▶ store.decor { g
 - **자리 표시**: 위에서 보기에서는 작품마다 그 자리 앞 바닥에 카드(`FloorCard`, 크기는 액자 크기를 따름)를 눕혀 보여 줍니다. 카드의 그림은 벽 액자와 같은 텍스처를 씁니다.
 - **모드의 시작과 끝**: `ui/DecoratePanel.tsx` 의 `useDecorMode` 가 지금 있는 전시관에 맞춰 모드를 열고(패널에서 요청한 경우) 다른 곳으로 가면 끝냅니다. 버튼은 주인(이메일 인증 완료)에게만 보이고(`canDecorate`), 권한은 서버가 저장할 때 다시 확인합니다.
 - **저장하지 않은 변경 보호** (D-078): `DecoratePanel` 이 `useBlocker` 로 다른 경로로 가는 이동(뒤로 가기 포함)을 붙잡고 저장·버리기·계속을 묻습니다. 그래서 라우터는 데이터 라우터(`main.tsx` 의 `createBrowserRouter`)입니다. 새로 고침·탭 닫기는 `useDecorMode` 의 `beforeunload` 가 맡습니다.
-- 충돌체와 NPC 의 감상 자리는 저장된 배치를 따르므로 꾸미는 동안 NPC 는 저장된 배치 기준으로 계속 돌아다니고, 저장하면 새 배치의 자리로 옮겨 갑니다 (5.7).
+- 충돌체와 NPC 의 감상 자리는 저장된 배치(액자·가구)를 따릅니다. 꾸미는 동안에는 NPC 를 숨기고(D-097), 저장하면 새 배치의 자리로 다시 계산됩니다 (5.7).
+
+#### 가구·소품 (D-092~D-097)
+
+```
+packages/shared/furniture.ts  FURNITURE_SPECS(카탈로그) · checkFurniture · validateFurniture · featuresWithFurniture
+        │                                  (벽·기본 가구·출입구·감상 공간·겹침·통로 0.8m·15개)
+        ▼
+store.decor { draft.furniture, placing(미리 보기), furnitureSelected, furnitureDrag, furnitureIssue }
+        │  game/decorate.ts: newFurnitureAt · putFurniture · removeFurniture · rotated/moved/recoloredFurniture
+        ▼
+GalleryScene → three/FurnitureLayer (종류 × 갈래 InstancedMesh, 미리 보기, 바닥 테두리, 조명 빛 번짐)
+             → FurnitureDragger (바닥 평면 광선 → dragFurnitureTo)
+             → buildGalleryLayout(…, furniture): 충돌체 · 가구 둘레 지점 · 앉는 자리 → Player · NpcCrowd
+```
+
+- 저장 형식: `layout_data.furniture = { version: 1, items: [{ id, type, x, z, rotation, variant? }] }`. 화면(`layoutRequestOf`)은 가구를 바꿨을 때만 `furniture` 를 보냅니다. 서버는 받은 목록 전체와 그때의 액자 배치로 `validateFurniture` 를 돌립니다.
+- 가구가 바뀔 때마다 `store` 의 `withDraft` 가 `decor.features` 에 가구의 점유 영역(`floorItems`)을 넣어, 액자 옮기기·"여기에 걸기"가 가구 앞을 피합니다 (D-094).
+- 모델(`three/furnitureModels.ts`)은 종류마다 base(정점 색)·tint(정점 명암 × 인스턴스 색)·glow(조명을 받지 않는 갓) 지오메트리를 합쳐 두고, 장면 안에서 쓰는 곳이 있는 동안만 참조 수로 유지한 뒤 dispose 합니다. 재질은 `FurnitureLayer` 하나가 만들어 모든 종류에 줍니다.
+- 꾸미는 동안에는 NPC 를 그리지 않고(`NpcCrowd` 를 내림), 관람 모드로 돌아오면 저장된 가구 기준의 배치로 다시 시작합니다.
 
 ### 5.6 캐릭터
 
@@ -277,5 +309,5 @@ three/NpcCrowd.tsx ── CharacterCrowd(위치·자세·옅어짐) + 이름표 
 
 ## 6. 앞으로
 
-- 실시간 멀티플레이어: Room(광장·거리·전시관) 단위 WebSocket 서버. 캐릭터 외형은 `AvatarCustomization` 그대로 전달하고 `CharacterCrowd` 로 그립니다. 프로토콜 초안은 [API.md](API.md).
+- 실시간 멀티플레이어: Room(광장·거리·전시관) 단위 WebSocket 서버. 캐릭터 외형은 `AvatarCustomization` 그대로 전달하고 `CharacterCrowd` 로 그립니다. 거리 Room 은 서버가 정한 거리 배정 ID 를 나눠 가져 같은 건물을 봅니다 (D-100). 프로토콜 초안은 [API.md](API.md).
 - 배포: DB 는 PostgreSQL 유지, 이미지는 `Storage` 구현 교체. 비용 검토는 [AWS_COST.md](AWS_COST.md) (DB 선택이 바뀌어 다시 계산해야 함).

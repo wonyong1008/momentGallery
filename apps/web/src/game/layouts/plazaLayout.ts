@@ -1,7 +1,7 @@
 // 메인 광장: 원형 광장 둘레에 12개 자리가 30° 간격으로 있다.
 // 짝수 자리 = 주제별 전시 거리 입구(게이트), 홀수 자리 = 그 주제의 대표 전시관 건물.
 import { CATEGORIES } from '../../data/categories';
-import { listGalleriesByCategory } from '../../data/galleries';
+import { plazaGallery } from '../../data/galleries';
 import type { Category, Gallery } from '../../data/types';
 import { isBlocked, type Collider } from '../collision';
 import { INFO_SIGN, signBoardParts } from '../signboard';
@@ -54,7 +54,8 @@ export interface PlazaLayout extends SceneLayout {
   planters: PlazaProp[];
 }
 
-function build(): PlazaLayout {
+/** 광장 배치. 대표 전시관은 서버가 정한 것(주제마다 지금 거리 배정의 첫 부지), 받기 전에는 예시의 첫 전시관이다 */
+export function buildPlazaLayout(): PlazaLayout {
   const gates: PlazaGate[] = [];
   const buildings: PlazaBuilding[] = [];
   const colliders: Collider[] = [{ type: 'circle', x: 0, z: 0, r: FOUNTAIN_RADIUS }];
@@ -74,7 +75,7 @@ function build(): PlazaLayout {
       });
     }
 
-    const gallery = listGalleriesByCategory(category.id)[0];
+    const gallery = plazaGallery(category.id);
     if (!gallery) return;
     const ba = slotAngle(k * 2 + 1);
     const center = polar(ba, BUILDING_FRONT_RADIUS + BUILDING.depth / 2);
@@ -191,4 +192,5 @@ function build(): PlazaLayout {
   };
 }
 
-export const plazaLayout = build();
+/** 처음 배치 (예시 전시관). 광장 장면은 서버 데이터가 오면 buildPlazaLayout() 으로 다시 만든다 */
+export const plazaLayout = buildPlazaLayout();

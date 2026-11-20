@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type * as THREE from 'three';
-import { cameraClearance, type Bounds } from '../game/collision';
+import { cameraClearance, type Bounds, type Collider } from '../game/collision';
 import { topViewCamera, topViewPan, type DecorView } from '../game/decorate';
 import { getMoveAxes, input } from '../game/input';
 import { playerPosition } from '../game/playerState';
@@ -11,6 +11,8 @@ interface Props {
   /** 방의 반폭·반깊이·높이 */
   room: { halfW: number; halfD: number; height: number };
   bounds: Bounds;
+  /** 카메라가 들어가지 않는 물체 (둘러보기). 낮은 것은 빼고 준다 */
+  colliders?: readonly Collider[];
 }
 
 /** 둘러보기: 카메라가 도는 중심의 높이, 중심이 움직이는 빠르기, 벽에서 띄우는 거리 */
@@ -27,7 +29,7 @@ const TOP_PAN_SPEED = 9;
  * - top: 천장 위에서 방 전체를 내려다본다. 끌어서 화면을 옮기고 휠·두 손가락으로 확대한다.
  * - free: 방 안의 한 점을 중심으로 돈다. 끌어서 돌리고, 휠·두 손가락으로 거리를 바꾸고, 이동 키·조이스틱으로 중심을 옮긴다.
  */
-export function DecorCamera({ view, room, bounds }: Props) {
+export function DecorCamera({ view, room, bounds, colliders = [] }: Props) {
   const top = useRef({ x: 0, z: 0 }).current;
   const pivot = useRef({ x: 0, z: 0, ready: false }).current;
 
@@ -86,6 +88,8 @@ export function DecorCamera({ view, room, bounds }: Props) {
       cam.up.set(0, 0, -1);
       cam.position.set(p.x, p.y, p.z);
       cam.lookAt(p.x, 0, p.z);
+      input.decorFocus.x = top.x;
+      input.decorFocus.z = top.z;
       return;
     }
 
@@ -106,13 +110,16 @@ export function DecorCamera({ view, room, bounds }: Props) {
     const dz = pivot.z - cos * dist * cp;
     const dy = PIVOT_Y + dist * sp;
     // 벽과 천장을 뚫지 않는 데까지만 물러난다.
-    let clear = cameraClearance(pivot.x, pivot.z, dx, dz, [], bounds);
+    // 키 큰 가구(큰 화분·스탠드 조명·조각) 안으로도 들어가지 않는다
+    let clear = cameraClearance(pivot.x, pivot.z, dx, dz, colliders, bounds);
     const ceiling = room.height - 0.45;
     if (dy > ceiling) clear = Math.min(clear, (ceiling - PIVOT_Y) / (dy - PIVOT_Y));
     clear = Math.max(clear, FREE_DIST_MIN / dist);
     cam.up.set(0, 1, 0);
     cam.position.set(pivot.x + (dx - pivot.x) * clear, PIVOT_Y + (dy - PIVOT_Y) * clear, pivot.z + (dz - pivot.z) * clear);
     cam.lookAt(pivot.x, PIVOT_Y, pivot.z);
+    input.decorFocus.x = pivot.x;
+    input.decorFocus.z = pivot.z;
   });
 
   return null;

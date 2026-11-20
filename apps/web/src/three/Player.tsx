@@ -95,11 +95,16 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling,
   }, [spawn, me, state]);
 
   // 꾸미기를 끝내고 돌아올 때: 카메라가 벽 너머에서 날아오지 않게 가까이에서 다시 물러나게 한다.
+  // 꾸미는 동안 캐릭터가 서 있던 자리에 가구를 놓았으면 가구 밖으로 비켜 세운다.
   useEffect(() => {
     if (paused) return;
     state.clear = 0.5;
     input.moveTarget = null;
-  }, [paused, state]);
+    const p = resolveMovement(me.x, me.z, CHAR.radius, colliders, bounds);
+    me.x = p.x;
+    me.z = p.z;
+    playerPosition.set(p.x, 0, p.z);
+  }, [paused, state, me, colliders, bounds]);
 
   const step = (dt: number, camera: THREE.Camera) => {
     if (paused) {

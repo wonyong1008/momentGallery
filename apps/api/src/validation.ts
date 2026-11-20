@@ -6,6 +6,9 @@ import {
   EXTERIOR_STYLES,
   INTERIOR_THEMES,
   LIMITS,
+  VISIBILITIES,
+  handleIssue,
+  normalizeHandle,
   isValidAvatar,
   normalizeAvatar,
   type AvatarCustomization,
@@ -41,6 +44,16 @@ export const nicknameSchema = z
   .min(LIMITS.nicknameMin, { error: `닉네임은 ${LIMITS.nicknameMin}자 이상이어야 합니다.` })
   .max(LIMITS.nicknameMax, { error: `닉네임은 ${LIMITS.nicknameMax}자 이하여야 합니다.` });
 
+/** 공개 사용자 ID: 앞의 @ 와 공백을 떼고 소문자로 맞춘 뒤 규칙(길이·글자·예약어)을 본다 (D-103) */
+export const handleSchema = z
+  .string({ error: '공개 ID 를 입력해 주세요.' })
+  .max(40)
+  .transform(normalizeHandle)
+  .superRefine((v, ctx) => {
+    const issue = handleIssue(v);
+    if (issue) ctx.addIssue({ code: 'custom', message: issue });
+  });
+
 /** 팔레트에 있는 색과 목록에 있는 체형·헤어스타일만 허용하고, 모르는 필드는 버린다. */
 export const avatarSchema = z
   .custom<unknown>(isValidAvatar, { error: '캐릭터 외형은 제공되는 목록에서만 고를 수 있습니다.' })
@@ -53,7 +66,9 @@ export const galleryFields = {
   interiorTheme: z.enum(INTERIOR_THEMES),
   exterior: z.enum(EXTERIOR_STYLES),
   exteriorColor: z.enum(EXTERIOR_COLORS),
+  /** 이전 클라이언트: true = 전체 공개, false = 비공개. visibility 를 함께 보내면 visibility 가 우선이다 */
   isPublic: z.boolean(),
+  visibility: z.enum(VISIBILITIES),
 };
 
 export const artworkFields = {
