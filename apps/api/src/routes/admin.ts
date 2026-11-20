@@ -1,0 +1,101 @@
+// 관리자 API (/api/admin/*). 모든 요청이 requireAdmin 을 지난다 — 로그인 전 401, 관리자가 아니면 403 (D-105).
+// 관리자를 만들거나 역할을 바꾸는 API, 조치 이력을 고치거나 지우는 API 는 두지 않는다.
+import { zValidator } from '@hono/zod-validator';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { ARTWORK_STATUSES, CATEGORY_SLUGS, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
+import { listActions, listArtworks, listGalleries, listReports, listUsers, moderateArtwork, overview, updateReport } from '../admin';
+import { badRequest } from '../lib/errors';
+import { currentUser, requireAdmin, type AppEnv } from '../session';
+import { isIdLike, onInvalid } from '../validation';
+
+const paging = {
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+};
+const q = z.string().trim().max(60).optional();
+const reason = z
+  .string()
+  .trim()
+  .min(2, { error: '조치 사유를 2자 이상 적어 주세요.' })
+  .max(MODERATION_REASON_MAX, { error: `사유는 ${MODERATION_REASON_MAX}자까지 쓸 수 있습니다.` });
+const idParam = (c: { req: { param: (k: string) => string } }) => {
+  const id = c.req.param('id');
+  if (!isIdLike(id) && !/^[0-9a-f-]{36}$/.test(id)) throw badRequest('ID 형식이 올바르지 않습니다.');
+  return id;
+};
+
+export function adminRoutes() {
+  const app = new Hono<AppEnv>();
+  app.use(requireAdmin);
+  // 관리 화면의 응답은 어디에도 캐시하지 않는다
+  app.use(async (c, next) => {
+    await next();
+    c.header('Cache-Control', 'private, no-store');
+  });
+
+  /** 대시보드: 회원·전시관·작품 수, 오늘 방문, 7·30일 추이, 많이 방문한 전시관, 많이 조회된 작품 (기준: docs/ANALYTICS.md) */
+  app.get('/overview', async (c) => c.json(await overview()));
+
+  app.get('/users', zValidator('query', z.object({ ...paging, q, role: z.enum(['user', 'admin', 'operator']).optional() }), onInvalid), async (c) => c.json(await listUsers(c.req.valid('query'))));
+
+  app.get(
+    '/galleries',
+    zValidator(
+      'query',
+      z.object({
+        ...paging,
+        q,
+        kind: z.enum(['curator', 'member']).optional(),
+        visibility: z.enum(['public', 'unlisted', 'private']).optional(),
+        category: z.enum(CATEGORY_SLUGS).optional(),
+        sort: z.enum(['recent', 'visits7', 'visits']).default('recent'),
+      }),
+      onInvalid,
+    ),
+    async (c) => c.json(await listGalleries(c.req.valid('query'))),
+  );
+
+  app.get(
+    '/artworks',
+    zValidator(
+      'query',
+      z.object({
+        ...paging,
+        q,
+        status: z.enum(ARTWORK_STATUSES).optional(),
+        kind: z.enum(['curator', 'member']).optional(),
+        galleryId: z.string().refine(isIdLike).optional(),
+        reported: z.enum(['1', 'true']).optional().transform((v) => v !== undefined),
+        sort: z.enum(['recent', 'views', 'reports']).default('recent'),
+      }),
+      onInvalid,
+    ),
+    async (c) => c.json(await listArtworks(c.req.valid('query'))),
+  );
+
+  /** 작품 숨김·삭제 처리·다시 공개. 사유는 필수이고 감사 로그에 남는다 */
+  app.post(
+    '/artworks/:id/moderation',
+    zValidator('json', z.object({ action: z.enum(MODERATION_ACTIONS), reason, resolveReports: z.boolean().default(false) }), onInvalid),
+    async (c) => c.json(await moderateArtwork(currentUser(c), idParam(c), c.req.valid('json'))),
+  );
+
+  app.get('/reports', zValidator('query', z.object({ ...paging, status: z.enum([...REPORT_STATUSES, 'open']).optional() }), onInvalid), async (c) => c.json(await listReports(c.req.valid('query'))));
+
+  /** 신고 처리 상태 바꾸기 (검토 중·조치 완료·기각). 작품을 숨기는 것은 작품 조치로 따로 한다 */
+  app.patch(
+    '/reports/:id',
+    zValidator('json', z.object({ status: z.enum(['reviewing', 'resolved', 'rejected']), note: z.string().trim().max(MODERATION_REASON_MAX).default('') }), onInvalid),
+    async (c) => c.json(await updateReport(currentUser(c), idParam(c), c.req.valid('json'))),
+  );
+
+  /** 관리자 조치 이력 (모든 관리자의 것). 읽기만 할 수 있다 */
+  app.get(
+    '/actions',
+    zValidator('query', z.object({ ...paging, targetType: z.enum(['artwork', 'report']).optional(), targetId: z.string().max(80).optional() }), onInvalid),
+    async (c) => c.json(await listActions(c.req.valid('query'))),
+  );
+
+  return app;
+}

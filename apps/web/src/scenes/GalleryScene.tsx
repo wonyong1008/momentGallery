@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api } from '../api/client';
+import { api, sendEventOnUnload } from '../api/client';
 import { useAuth } from '../api/auth';
+import { fetchGallery } from '../data/galleries';
 import { noteInterest } from '../data/interests';
+import { facedArtwork, ViewDwellTracker, type ViewTarget } from '../game/artViewing';
+import { playerPosition } from '../game/playerState';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { useThree, type ThreeEvent } from '@react-three/fiber';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
 import { fitImage, FRAME_SIZE_SPECS, frameRect, normalizeDecor, normalizeFurniture, ROOM_SIZE, wallFeaturesOf, wallSpot, type FramePlacement, type FrameSize, type WallId } from '@gallery-town/shared';
@@ -111,11 +114,28 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
   const tallColliders = useMemo(() => furnitureColliders(allFurniture).filter((c) => !c.low), [allFurniture]);
   // 들어온 것을 알린다 (실제 방문 수, D-101): 주인의 방문과 같은 사람의 30분 안 재방문은 서버가 거른다. 예시 데이터일 때는 알리지 않는다.
   // 관심 주제는 이 브라우저에만 기억한다 (내 전시관은 빼고).
+  // 나갈 때(다른 장면으로 가기, 탭 닫기·새로 고침)는 이탈을 알린다 — 체류 시간은 서버가 입장 기록에서 잰다 (D-108).
   useEffect(() => {
     const me = useAuth.getState().user;
-    if (me?.id === gallery.ownerId) return;
+    if (me?.id === gallery.ownerId) {
+      // 내 전시관: 숨긴 작품과 관리자 조치 안내까지 담긴 주인용 응답으로 바꿔 둔다 (거리·광장에서 받은 것은 공개용이다)
+      if (useGame.getState().gallerySource === 'server') void fetchGallery(gallery.id);
+      return;
+    }
     noteInterest(gallery.category);
-    if (useGame.getState().gallerySource === 'server') void api.visited(gallery.id).catch(() => {});
+    if (useGame.getState().gallerySource !== 'server') return;
+    void api.event({ type: 'gallery_enter', galleryId: gallery.id }).catch(() => {});
+    let left = false;
+    const leave = () => {
+      if (left) return;
+      left = true;
+      sendEventOnUnload({ type: 'gallery_exit', galleryId: gallery.id });
+    };
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gallery.id]);
   // 꾸미는 사이 전시관이 바뀌면(작품을 올리고 내림, 테마 변경) draft 를 새 작품 목록과 벽 구조에 맞춘다.
@@ -270,6 +290,7 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
           />
         ))}
 
+      {!view && <ArtViewTracker gallery={gallery} />}
       {/* 꾸미는 동안에는 관람객을 숨긴다: 저장 전 가구를 지나가거나 위에서 보기의 카드·가구와 겹쳐 보이지 않게 한다 */}
       {!view && <NpcCrowd stage={layout} count={galleryVisitorCount(gallery.artworks.length)} seed={hashString(gallery.id) % 1000} />}
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} indoorCeiling={H - 0.45} paused={view !== null} hideWhilePaused={view === 'free'} />
@@ -281,6 +302,33 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
 }
 
 /** 바닥. 품질 '높음'에서는 은은하게 반사된다. */
+/**
+ * 작품 유효 조회를 잰다 (D-108): 내 캐릭터가 작품 앞 감상 거리 안에서 카메라로 그 작품을 3초 이상 계속 보면 한 번 알린다.
+ * 서버가 다시 입장 기록·공개 상태·중복을 확인한다. 주인·예시 데이터일 때는 재지 않는다. NPC 는 들어가지 않는다.
+ */
+function ArtViewTracker({ gallery }: { gallery: Gallery }) {
+  const tracker = useMemo(() => new ViewDwellTracker(), []);
+  const targets = useMemo<ViewTarget[]>(() => {
+    const frames = galleryFrames(gallery);
+    return gallery.artworks.filter((a) => !a.status || a.status === 'active').flatMap((a) => (frames[a.id] ? [{ id: a.id, placement: frames[a.id]! }] : []));
+  }, [gallery]);
+  const acc = useMemo(() => ({ t: 0 }), []);
+  const forward = useMemo(() => new THREE.Vector3(), []);
+  useFrame((state, dt) => {
+    // 네 번에 한 번꼴(0.25초)만 계산한다
+    acc.t += dt;
+    if (acc.t < 0.25) return;
+    const step = acc.t;
+    acc.t = 0;
+    if (useGame.getState().gallerySource !== 'server' || useAuth.getState().user?.id === gallery.ownerId) return;
+    state.camera.getWorldDirection(forward);
+    const faced = facedArtwork(targets, { player: { x: playerPosition.x, z: playerPosition.z }, camera: state.camera.position, forward });
+    const done = tracker.update(faced, step);
+    if (done) void api.event({ type: 'artwork_view', galleryId: gallery.id, artworkId: done }).catch(() => {});
+  });
+  return null;
+}
+
 function Floor({ theme, onClick }: { theme: GalleryTheme; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
   const { map, isPhoto } = useSurface(theme.floor.surface, W, D);
   const color = isPhoto ? (theme.floor.photoColor ?? '#ffffff') : theme.floor.color;

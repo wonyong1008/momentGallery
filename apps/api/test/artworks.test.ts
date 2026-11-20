@@ -45,18 +45,27 @@ describe('작품 올리기', () => {
       imageUrl: expect.stringMatching(new RegExp(`^/api/files/galleries/${gallery.id}/[0-9a-f]{32}\\.webp$`)),
       slot: 0,
       sortOrder: 0,
+      // 주인에게 주는 응답에는 공개 상태가 함께 온다 (D-106)
+      status: 'active',
+      moderationReason: null,
     });
 
     const file = await new Client(app).get(artwork.imageUrl);
     expect(file.status).toBe(200);
     expect(file.headers.get('content-type')).toBe('image/webp');
-    expect(file.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    // 숨기면 바로 막혀야 하므로 오래 캐시하지 않고 쓸 때마다 확인한다 (D-111)
+    expect(file.headers.get('cache-control')).toBe('public, no-cache');
+    expect(file.headers.get('etag')).toBeTruthy();
     expect(file.headers.get('x-content-type-options')).toBe('nosniff');
     const meta = await sharp(Buffer.from(await file.arrayBuffer())).metadata();
     expect(meta).toMatchObject({ format: 'webp', width: 320, height: 200 });
 
     const fetched = await getGallery(owner, gallery.id);
     expect(fetched.artworks).toEqual([artwork]);
+    // 다른 사람에게는 상태 필드 없이 간다
+    const seen = (await (await new Client(app).get(`/api/galleries/${gallery.id}`)).json()) as GalleryDto;
+    const { status: _s, moderationReason: _m, ...publicArtwork } = artwork;
+    expect(seen.artworks).toEqual([publicArtwork]);
     expect(fetched.coverImageUrl).toBe(artwork.imageUrl);
     expect(fetched.layout).toEqual({ version: 1, slots: { [artwork.id]: 0 } });
     expect((await (await owner.get(`/api/galleries/${gallery.id}/artworks`)).json()) as unknown).toEqual({ artworks: [artwork] });
@@ -426,7 +435,7 @@ describe('GET /api/files', () => {
     await owner.patch(`/api/galleries/${gallery.id}`, { isPublic: true });
     const now = await new Client(app).get(artwork.imageUrl);
     expect(now.status).toBe(200);
-    expect(now.headers.get('cache-control')).toContain('immutable');
+    expect(now.headers.get('cache-control')).toBe('public, no-cache');
   });
 
   it('경로를 벗어나는 요청과 등록되지 않은 키는 404', async () => {

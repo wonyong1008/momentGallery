@@ -1,6 +1,6 @@
 # 아키텍처
 
-최종 수정: 2026-11-20
+최종 수정: 2026-11-20 (0.11.0)
 
 ## 1. 전체 그림 (로컬 개발 환경)
 
@@ -51,10 +51,13 @@ src/
   env.ts           환경 변수 검증 (zod). 값이 없으면 docker-compose 기본값으로 동작
   session.ts       세션 쿠키 발급·확인·연장·삭제
   validation.ts    공용 zod 스키마 (packages/shared 의 목록 사용)
-  galleryData.ts   GalleryDto 조립, 열람·소유 검사
-  routes/          auth · me · galleries · artworks · files
+  galleryData.ts   GalleryDto 조립(보는 사람에 따라 숨긴 작품을 뺌), 열람·소유 검사
+  discovery.ts     거리 배정·탐색·검색 (D-099~D-102)
+  analytics.ts     행동 이벤트 기록·중복 거르기·일별 집계·보존 정리 (D-107, D-108, docs/ANALYTICS.md)
+  admin.ts         관리자 화면의 통계·목록 조회와 작품 조치·신고 처리·감사 로그 (D-105~D-110)
+  routes/          auth · me · galleries · artworks(신고 포함) · files · discovery · users · events · admin
   lib/             crypto(Argon2id, 토큰) · images(sharp) · storage · mailer · rateLimit · slots · errors · requestLog
-  db/              schema(Drizzle) · client(연결 풀) · migrate · seed
+  db/              schema(Drizzle) · client(연결 풀) · migrate · seed · setRole(관리자 지정) · pruneAnalytics
 drizzle/           마이그레이션 SQL (커밋 대상)
 test/              통합 테스트 — 실제 PostgreSQL(`gallery_town_test`) 사용
 ```
@@ -76,8 +79,14 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
        └─< galleries >── categories
               ├─< artworks        image_path, sort_order
               ├── gallery_layouts layout_data (JSONB)
-              └─< gallery_daily_stats  day, impressions, visits (실제 노출·방문, D-101)
+              │     └─< artwork_daily_stats  day, views, expands (작품 유효 조회·확대, D-108)
+              │     └─< artwork_reports      신고 (작품이 지워지면 artwork_id = null, 제목은 남음, D-109)
+              └─< gallery_daily_stats  day, impressions, visits, exits, dwell_seconds (D-101, D-107)
 street_assignments                id = <주제>:<기간>, plan(JSONB) — 거리 부지 배정 (D-100)
+analytics_events                  행동 이벤트 원본 — 집계된 것만, 방문자 해시, 외래 키 없음, 90일 (D-107)
+analytics_salts                   날짜별 방문자 해시 소금 (이틀 뒤 삭제)
+site_daily_stats                  날짜별 방문자 수(회원·비회원)·검색 수
+admin_actions                     관리자 조치 이력 — 추가만 (트리거가 UPDATE·DELETE 거절, D-110)
 ```
 
 | 테이블 | 주요 열 | 제약·인덱스 |
@@ -89,12 +98,18 @@ street_assignments                id = <주제>:<기간>, plan(JSONB) — 거리
 | `email_verification_tokens` | token_hash, user_id, email, expires_at, used_at | 인덱스(user_id). 회원당 최신 1개만 남김 |
 | `categories` | id, slug, name, sort_order | UNIQUE(slug) |
 | `galleries` | id(text), owner_id, title, description, category_id, theme, exterior, exterior_color, visibility, published_at | visibility ∈ public·unlisted·private (D-098). 인덱스(category_id, visibility), (owner_id), (visibility, published_at, id) |
-| `artworks` | id(text), gallery_id, title, description, image_path, sort_order | 인덱스(gallery_id, sort_order), (image_path) |
+| `artworks` | id(text), gallery_id, title, description, image_path, sort_order, owner_hidden, moderation, moderation_reason, moderated_at | 인덱스(gallery_id, sort_order), (image_path). moderation ∈ none·hidden·removed (D-106) |
 | `gallery_layouts` | gallery_id(PK), layout_data(JSONB), updated_at | — |
-| `gallery_daily_stats` | gallery_id, day(date), impressions, visits | PK(gallery_id, day), 인덱스(day). 하루 한 행에 더함 |
+| `gallery_daily_stats` | gallery_id, day(date, 한국 시간), impressions, visits, exits, dwell_seconds | PK(gallery_id, day), 인덱스(day). 하루 한 행에 더함 |
+| `artwork_daily_stats` | artwork_id, gallery_id, day, views, expands | PK(artwork_id, day), 인덱스(day), (gallery_id, day) — 나중에 주인용 작품별 통계 |
+| `site_daily_stats` | day(PK), member_visitors, guest_visitors, searches | — |
+| `analytics_events` | id(bigserial), occurred_at, day, type, gallery_id, artwork_id, visitor(해시), actor(member·guest), props(JSONB) | type·actor CHECK, 인덱스(visitor, type, gallery_id, occurred_at)(중복 확인), (day, type), (artwork_id, occurred_at) |
+| `analytics_salts` | day(PK), salt | — |
+| `artwork_reports` | id(uuid), artwork_id, gallery_id, artwork_title, reporter_id, reason, detail, status, handled_by, handled_at, resolution_note | reason·status CHECK, 처리 전(received·reviewing) (artwork_id, reporter_id) 부분 UNIQUE, 인덱스(status, created_at) |
+| `admin_actions` | id(bigserial), admin_id, admin_name, target_type, target_id, target_label, action, before·after(JSONB), reason, created_at | 외래 키 없음(관리자 계정이 지워져도 남김), 추가만 하는 트리거 |
 | `street_assignments` | id(text), category, period_start, period_end, plan(JSONB), created_at | 기간마다 주제당 한 행. 같은 ID 는 한 번만 저장 |
 
-외래 키는 모두 `ON DELETE CASCADE` 입니다 (사용자를 지우면 전시관·작품·세션이 함께 지워짐).
+외래 키는 대부분 `ON DELETE CASCADE` 입니다 (사용자를 지우면 전시관·작품·세션·일별 수가 함께 지워짐). 신고의 작품·신고자·처리자는 `SET NULL`, 행동 이벤트 원본과 감사 로그는 외래 키가 없습니다.
 
 설계 메모:
 
@@ -119,7 +134,10 @@ street_assignments                id = <주제>:<기간>, plan(JSONB) — 거리
 | 요청 제한 | 가입·로그인·재설정: IP 당 분당 10회, IP+이메일 당 5회 (프로세스 메모리) |
 | 권한 | 쓰기는 로그인 필요(401), 전시관·작품 쓰기는 이메일 인증도 필요(403). 남의 것: 비공개 404, 공개 403. 운영자 전시관은 수정 불가 |
 | 업로드 | 8MB 제한, 실제 디코딩으로 형식 확인, WebP 재인코딩(메타데이터 제거), 무작위 키, 전시관당 10장 |
-| 비공개 이미지 | `/api/files/*` 가 전시관 공개 여부와 주인을 확인 |
+| 비공개 이미지 | `/api/files/*` 가 요청마다 전시관 공개 범위·주인·작품 상태(사용자 비공개·관리자 숨김·삭제 처리)·관리자 여부를 확인. 공개 이미지도 `no-cache` + ETag (D-111) |
+| 관리자 | `/api/admin/*` 는 `requireAdmin`(role = admin). 관리자를 만드는 API 없음 — `npm run admin:grant`. 조치는 사유 필수, 감사 로그는 추가만 (D-105, D-110) |
+| 행동 이벤트 | 브라우저는 종류·ID 만 보내고 시각·체류·방문자·중복은 서버가 정함. 입장 기록이 있어야 작품 이벤트를 받음. IP·이메일·회원 ID 는 원본에 넣지 않음 (D-107, D-108) |
+| 신고 | 인증 회원만, 처리 전 중복 DB 로 막음, 한 시간 10건·하루 30건 (D-109) |
 | 입력 검증 | 모든 본문을 zod 로 검증. ID 는 허용 문자만 통과 |
 | DB 연결 | 연결이 끊겨도 프로세스가 죽지 않고 다음 요청에서 다시 연결. `/api/health` 가 DB 에 질의해 보고 닿지 않으면 503 (D-053) |
 | 요청 로그 | 요청마다 메서드·경로·상태·걸린 시간 한 줄. 쿼리 문자열·헤더·본문은 남기지 않음 (D-052) |
@@ -149,7 +167,9 @@ src/
                        TextPlane · SignBoard · textTexture · proceduralTextures · useSurface · useImageTexture
   dev/textAudit.ts     개발 모드 전용 점검(`__audit()`): 글자 면이 잘리거나 가리는지. 배포 번들에 들어가지 않음
   scenes/              PlazaScene · StreetScene · GalleryScene · galleryThemes
-  ui/                  Hud · Panels · AccountPanel · DecoratePanel · Lightbox · Joystick
+  ui/                  Hud · Panels · AccountPanel(작품 숨기기·운영 조치 안내) · DecoratePanel · Lightbox(확대 이벤트·신고) · Joystick
+  admin/               관리자 화면 /admin — AdminApp(로그인·권한 확인·메뉴·목록·조치 확인 창) · TrendChart(날짜별 막대) · admin.css.
+                       데이터 라우터의 lazy 경로라 관람 화면 번들에 들어가지 않음
 ```
 
 ### 5.1 데이터 흐름
@@ -157,6 +177,8 @@ src/
 - 시작할 때 `data/galleries.ts` 는 번들된 운영자 시드로 채워져 있고, 서버에서는 **광장의 대표 전시관(`GET /api/plaza`)과 거리 배정 6개(`GET /api/streets/:category`, `data/streets.ts`)만** 받아 더합니다. 모든 공개 전시관을 한꺼번에 받지 않습니다 (D-102). 탐색 패널(`ui/ExplorePanel.tsx`)은 `GET /api/discovery`·`GET /api/explore` 로 한 쪽씩 받고, 전시관 안의 추천은 `GET /api/galleries/:id/related`. API 가 없으면 시드로 같은 규칙(`assignStreet`, `discoverySectionsOf`)을 돌려 계속 동작합니다 (D-033).
 - **공개 사용자** (D-103): 탐색 → 검색의 "사용자 @아이디"가 `GET /api/users?q=`, 결과나 `/u/<공개 ID>` 주소가 공개 프로필 패널(`ui/ExplorePanel.tsx` 의 `ProfilePanel`, store 의 `profileHandle`)을 열고 `GET /api/users/:handle` 로 그 사람의 전체 공개 전시관을 받습니다. 공개 ID 는 "내 프로필"에서 정합니다.
 - **발견** (D-099~D-102): 고르는 규칙은 `packages/shared/src/discovery.ts` 의 순수 함수, 후보·수 모으기와 배정 저장은 `apps/api/src/discovery.ts`. 거리 배정은 (주제, 6시간) 마다 서버가 한 번 정해 `street_assignments` 에 저장하고, 웹은 받은 배정을 기간이 끝날 때까지 쓴다(거리에 있는 동안 건물이 바뀌지 않음). 거리에 들어가면 `POST /streets/assignments/:id/views`(실제 노출), 남의 전시관에 들어가면 `POST /galleries/:id/visits`(실제 방문). 관심 주제는 `data/interests.ts`(localStorage)에만 두고 탐색 목록 요청에만 붙인다 — 거리·광장 배정은 모두에게 같다.
+- **행동 이벤트** (D-107, D-108): `GalleryScene` 이 들어갈 때 `gallery_enter`, 떠날 때(장면 바꾸기·`pagehide`) `gallery_exit`(sendBeacon) 를 보내고, `ArtViewTracker`(캔버스 안, 0.25초마다)가 `game/artViewing.ts` 로 정면 감상 3초를 재어 `artwork_view` 를 보냅니다. `Lightbox` 가 연 작품마다 `artwork_expand`. 주인·예시 데이터일 때는 보내지 않고, 서버가 다시 거릅니다. NPC 는 이 경로가 없습니다.
+- **주인용 응답**: 내 전시관에 들어가면 `fetchGallery` 로 숨긴 작품과 운영 조치 안내가 담긴 응답으로 바꿔 둡니다 (거리·광장에서 받은 것은 공개용). 삭제 처리된 작품은 빈 액자 그림으로 보입니다.
 - 목록에 없는 전시관 주소(방금 만든 것, 내 비공개 전시관)는 `GET /api/galleries/:id` 로 따로 받습니다. 없으면 "찾을 수 없음".
 - 전시관을 만들거나 고치면 캐시에 반영하고 `dataVersion` 을 올립니다. 거리의 부지, 건물 간판, 전시관 내부가 이 값을 보고 다시 그려집니다.
 - **예시와 서버 데이터의 구분** (D-060): `store.ts` 의 `gallerySource`(example·server)와 `serverReachable` 로 지금 보이는 전시관의 출처와 연결 상태를 알고, 예시를 보여 주거나 연결이 끊긴 동안 화면 위에 안내를 띄웁니다 (`ui/Hud.tsx` 의 `DataNotice`). `api/client.ts` 가 모든 요청의 결과로 `serverReachable` 을 갱신하고(연결 실패·5xx 는 false), 끊긴 동안 `App.tsx` 가 15초마다 다시 시도합니다.
@@ -165,6 +187,8 @@ src/
 - 캐릭터 외형: 비회원은 localStorage, 로그인하면 계정의 외형을 받아 적용하고, 바꿀 때마다 `PATCH /api/me` 로 저장합니다. 가입할 때는 지금 외형을 함께 보냅니다 (D-035).
 
 ### 5.2 장면과 라우팅
+
+`/admin/*` 은 데이터 라우터에서 따로 받는 관리자 화면(3D 없음)이고, 나머지 경로가 아래의 장면입니다.
 
 경로가 곧 장면입니다: `/` 광장, `/street/{category}` 거리, `/gallery/{id}` 전시관. `<Canvas>` 는 하나이고 장면 컴포넌트를 경로를 key 로 교체해 이전 장면의 리소스를 해제합니다. 캔버스 안에서는 `game/nav.ts` 로 이동합니다.
 
@@ -301,7 +325,7 @@ three/NpcCrowd.tsx ── CharacterCrowd(위치·자세·옅어짐) + 이름표 
 | 텍스처 크기 제한 | 작품 1024px, 건물 외벽의 대표 이미지 512px, 사진 재질 1024px |
 | 거리 기반 상세도 | 건물 세부, 캐릭터 애니메이션·이름표, 가까운 나무와 먼 나무의 잎 덩어리 |
 | 화면 밖 생략 | 화면 밖 캐릭터의 행렬 계산을 건너뛰고 숨김 |
-| 지연 로딩 | 전시관 내부·작품·사진 재질은 입장할 때 로드 |
+| 지연 로딩 | 전시관 내부·작품·사진 재질은 입장할 때 로드. 관리자 화면 코드(31KB)는 `/admin` 에서만 |
 | 그림자 제한 | 그림자를 만드는 조명은 장면당 1개. 캐릭터는 일부 조각만, 꽃·건물 소품은 그림자를 드리우지 않음 |
 | 해제 | 장면 교체 시 dispose |
 

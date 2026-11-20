@@ -1,0 +1,424 @@
+// 관리자 화면의 조회와 조치 (D-105~D-111). 라우트는 routes/admin.ts, 권한 확인은 session.ts 의 requireAdmin.
+// 통계는 일별 집계 표(gallery_daily_stats·artwork_daily_stats·site_daily_stats)에서 읽고, 목록은 한 쪽(최대 50개)씩만 읽는다.
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import {
+  artworkImageUrl,
+  artworkStatusOf,
+  MODERATION_RESULT,
+  OPEN_REPORT_STATUSES,
+  recentStatsDays,
+  statsDay,
+  statsDayStart,
+  type AdminActionRow,
+  type AdminArtworkRow,
+  type AdminGalleryRow,
+  type AdminOverviewDto,
+  type AdminPage,
+  type AdminReportRow,
+  type AdminTrendPoint,
+  type AdminUserRow,
+  type ArtworkStatus,
+  type ModerationAction,
+  type ReportReason,
+  type ReportStatus,
+} from '@gallery-town/shared';
+import { db } from './db/client';
+import { adminActions, artworkReports, artworks, type UserRow } from './db/schema';
+import { conflict, notFound } from './lib/errors';
+
+type Row = Record<string, unknown>;
+const rows = async <T = Row>(query: SQL): Promise<T[]> => (await db.execute(query)).rows as T[];
+const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
+const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
+const dayText = (v: unknown): string | null => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+
+/** LIKE 의 특수 문자를 글자 그대로 */
+const likeEscape = (text: string) => text.replace(/[\\%_]/g, (m) => `\\${m}`);
+const contains = (q: string) => `%${likeEscape(q.trim())}%`;
+
+/** 관리 화면에 보이는 이미지 주소: 큐레이터 작품은 작은 크기 파일, 회원 업로드는 파일 라우트(관리자는 숨긴 것도 받는다) */
+export const thumbOf = (imagePath: string): string => (imagePath.startsWith('/') ? artworkImageUrl(imagePath, 'thumb') : `/api/files/${imagePath}`);
+
+/** 이메일은 앞 두 글자와 도메인만 보인다 */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return '***';
+  return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
+}
+
+const page = <T>(items: T[], p: { page: number; pageSize: number }, total: number): AdminPage<T> => ({ items, page: p.page, pageSize: p.pageSize, total });
+const offsetOf = (p: { page: number; pageSize: number }) => (p.page - 1) * p.pageSize;
+
+// ── 대시보드 ────────────────────────────────────────────
+export async function overview(now = new Date()): Promise<AdminOverviewDto> {
+  const today = statsDay(now);
+  const todayStart = statsDayStart(today);
+  const days30 = recentStatsDays(30, now);
+  const from30 = days30[0]!;
+
+  const [m] = await rows(sql`
+    select count(*) filter (where role = 'user') as total,
+           count(*) filter (where role = 'user' and email_verified_at is not null) as verified,
+           count(*) filter (where role = 'user' and created_at >= ${todayStart}) as today,
+           count(*) filter (where role = 'admin') as admins,
+           count(*) filter (where role = 'operator') as system
+    from users`);
+  const [g] = await rows(sql`
+    select count(*) as total,
+           count(*) filter (where u.role = 'operator') as curator,
+           count(*) filter (where g.visibility = 'public') as public,
+           count(*) filter (where g.visibility = 'unlisted') as unlisted,
+           count(*) filter (where g.visibility = 'private') as private
+    from galleries g join users u on u.id = g.owner_id`);
+  const [a] = await rows(sql`
+    select count(*) as total,
+           count(*) filter (where u.role = 'operator') as curator,
+           count(*) filter (where u.role <> 'operator') as uploaded,
+           count(*) filter (where a.moderation = 'none' and not a.owner_hidden) as active,
+           count(*) filter (where a.moderation = 'none' and a.owner_hidden) as owner_hidden,
+           count(*) filter (where a.moderation = 'hidden') as admin_hidden,
+           count(*) filter (where a.moderation = 'removed') as removed
+    from artworks a join galleries g on g.id = a.gallery_id join users u on u.id = g.owner_id`);
+  const [r] = await rows(sql`select count(*) as open from artwork_reports where status in ('received', 'reviewing')`);
+
+  // 추이: 날짜마다 0 으로 채운다 (데이터가 없는 날도 0 으로 보인다 — 지어낸 수는 없다)
+  const trendRows = await rows(sql`
+    with d as (select generate_series(${from30}::date, ${today}::date, interval '1 day')::date as day)
+    select d.day,
+      coalesce((select sum(visits) from gallery_daily_stats s where s.day = d.day), 0) as visits,
+      coalesce((select sum(impressions) from gallery_daily_stats s where s.day = d.day), 0) as impressions,
+      coalesce((select sum(views) from artwork_daily_stats s where s.day = d.day), 0) as views,
+      coalesce((select sum(expands) from artwork_daily_stats s where s.day = d.day), 0) as expands,
+      coalesce((select searches from site_daily_stats s where s.day = d.day), 0) as searches,
+      coalesce((select member_visitors + guest_visitors from site_daily_stats s where s.day = d.day), 0) as visitors
+    from d order by d.day`);
+  const byDay = new Map(trendRows.map((t) => [dayText(t.day)!, t]));
+  const trend30: AdminTrendPoint[] = days30.map((day) => {
+    const t = byDay.get(day);
+    return { day, visits: num(t?.visits), impressions: num(t?.impressions), artworkViews: num(t?.views), artworkExpands: num(t?.expands), searches: num(t?.searches), visitors: num(t?.visitors) };
+  });
+
+  const topGalleries = await rows(sql`
+    select g.id, g.title, (u.role = 'operator') as is_curator, sum(s.visits) as visits
+    from gallery_daily_stats s join galleries g on g.id = s.gallery_id join users u on u.id = g.owner_id
+    where s.day >= ${from30}::date
+    group by g.id, g.title, u.role having sum(s.visits) > 0
+    order by visits desc, g.id limit 10`);
+  const topArtworks = await rows(sql`
+    select a.id, a.title, a.image_path, g.id as gallery_id, g.title as gallery_title, sum(s.views) as views, sum(s.expands) as expands
+    from artwork_daily_stats s join artworks a on a.id = s.artwork_id join galleries g on g.id = a.gallery_id
+    where s.day >= ${from30}::date
+    group by a.id, a.title, a.image_path, g.id, g.title having sum(s.views) > 0
+    order by views desc, expands desc, a.id limit 10`);
+
+  return {
+    generatedAt: now.toISOString(),
+    today,
+    members: { total: num(m?.total), verified: num(m?.verified), today: num(m?.today), admins: num(m?.admins), system: num(m?.system) },
+    galleries: {
+      total: num(g?.total),
+      curator: num(g?.curator),
+      member: num(g?.total) - num(g?.curator),
+      byVisibility: { public: num(g?.public), unlisted: num(g?.unlisted), private: num(g?.private) },
+    },
+    artworks: {
+      total: num(a?.total),
+      uploaded: num(a?.uploaded),
+      curator: num(a?.curator),
+      byStatus: { active: num(a?.active), owner_hidden: num(a?.owner_hidden), admin_hidden: num(a?.admin_hidden), removed: num(a?.removed) },
+    },
+    visitsToday: trend30[trend30.length - 1]!.visits,
+    openReports: num(r?.open),
+    trend7: trend30.slice(-7),
+    trend30,
+    topGalleries: topGalleries.map((t) => ({ id: String(t.id), title: String(t.title), isCurator: Boolean(t.is_curator), visits: num(t.visits) })),
+    topArtworks: topArtworks.map((t) => ({
+      id: String(t.id),
+      title: String(t.title),
+      galleryId: String(t.gallery_id),
+      galleryTitle: String(t.gallery_title),
+      thumbUrl: thumbOf(String(t.image_path)),
+      views: num(t.views),
+      expands: num(t.expands),
+    })),
+  };
+}
+
+// ── 회원 ────────────────────────────────────────────────
+export async function listUsers(opts: { q?: string; role?: 'user' | 'admin' | 'operator'; page: number; pageSize: number }): Promise<AdminPage<AdminUserRow>> {
+  const where = sql.join(
+    [
+      sql`true`,
+      opts.role ? sql`u.role = ${opts.role}` : undefined,
+      opts.q?.trim() ? sql`(u.nickname ilike ${contains(opts.q)} or u.handle ilike ${contains(opts.q)} or u.email ilike ${contains(opts.q)})` : undefined,
+    ].filter((x): x is SQL => Boolean(x)),
+    sql` and `,
+  );
+  const [t] = await rows(sql`select count(*) as n from users u where ${where}`);
+  const list = await rows(sql`
+    select u.id, u.nickname, u.handle, u.email, u.role, u.email_verified_at, u.created_at,
+           (select count(*) from galleries g where g.owner_id = u.id) as gallery_count
+    from users u where ${where}
+    order by u.created_at desc, u.id limit ${opts.pageSize} offset ${offsetOf(opts)}`);
+  return page(
+    list.map((u) => ({
+      id: String(u.id),
+      nickname: String(u.nickname),
+      handle: (u.handle as string | null) ?? null,
+      emailMasked: maskEmail(String(u.email)),
+      role: u.role as AdminUserRow['role'],
+      emailVerified: u.email_verified_at !== null,
+      galleryCount: num(u.gallery_count),
+      createdAt: iso(u.created_at),
+    })),
+    opts,
+    num(t?.n),
+  );
+}
+
+// ── 전시관 ──────────────────────────────────────────────
+export async function listGalleries(
+  opts: { q?: string; kind?: 'curator' | 'member'; visibility?: 'public' | 'unlisted' | 'private'; category?: string; sort: 'recent' | 'visits7' | 'visits'; page: number; pageSize: number },
+  now = new Date(),
+): Promise<AdminPage<AdminGalleryRow>> {
+  const from7 = recentStatsDays(7, now)[0]!;
+  const where = sql.join(
+    [
+      sql`true`,
+      opts.kind === 'curator' ? sql`u.role = 'operator'` : opts.kind === 'member' ? sql`u.role <> 'operator'` : undefined,
+      opts.visibility ? sql`g.visibility = ${opts.visibility}` : undefined,
+      opts.category ? sql`c.slug = ${opts.category}` : undefined,
+      opts.q?.trim() ? sql`(g.title ilike ${contains(opts.q)} or g.id ilike ${contains(opts.q)} or u.nickname ilike ${contains(opts.q)} or u.handle ilike ${contains(opts.q)})` : undefined,
+    ].filter((x): x is SQL => Boolean(x)),
+    sql` and `,
+  );
+  const order = opts.sort === 'visits7' ? sql`visits7 desc, g.created_at desc` : opts.sort === 'visits' ? sql`visits_total desc, g.created_at desc` : sql`g.created_at desc`;
+  const [t] = await rows(sql`select count(*) as n from galleries g join users u on u.id = g.owner_id join categories c on c.id = g.category_id where ${where}`);
+  const list = await rows(sql`
+    select * from (
+      select g.id, g.title, u.nickname as owner_name, u.handle as owner_handle, (u.role = 'operator') as is_curator, c.slug as category,
+             g.visibility, g.created_at, g.updated_at,
+             (select count(*) from artworks a where a.gallery_id = g.id) as artwork_count,
+             (select count(*) from artworks a where a.gallery_id = g.id and (a.owner_hidden or a.moderation <> 'none')) as hidden_count,
+             coalesce((select sum(s.visits) from gallery_daily_stats s where s.gallery_id = g.id), 0) as visits_total,
+             coalesce((select sum(s.visits) from gallery_daily_stats s where s.gallery_id = g.id and s.day >= ${from7}::date), 0) as visits7,
+             coalesce((select sum(s.impressions) from gallery_daily_stats s where s.gallery_id = g.id), 0) as impressions_total,
+             (select max(s.day) from gallery_daily_stats s where s.gallery_id = g.id and s.visits > 0) as last_visit_day
+      from galleries g join users u on u.id = g.owner_id join categories c on c.id = g.category_id
+      where ${where}
+    ) g order by ${order}, g.id limit ${opts.pageSize} offset ${offsetOf(opts)}`);
+  return page(
+    list.map((g) => ({
+      id: String(g.id),
+      title: String(g.title),
+      ownerName: String(g.owner_name),
+      ownerHandle: (g.owner_handle as string | null) ?? null,
+      isCurator: Boolean(g.is_curator),
+      category: String(g.category),
+      visibility: g.visibility as AdminGalleryRow['visibility'],
+      artworkCount: num(g.artwork_count),
+      hiddenArtworkCount: num(g.hidden_count),
+      visitsTotal: num(g.visits_total),
+      visits7: num(g.visits7),
+      impressionsTotal: num(g.impressions_total),
+      lastVisitDay: dayText(g.last_visit_day),
+      updatedAt: iso(g.updated_at),
+      createdAt: iso(g.created_at),
+    })),
+    opts,
+    num(t?.n),
+  );
+}
+
+// ── 작품 ────────────────────────────────────────────────
+const statusSql: Record<ArtworkStatus, SQL> = {
+  active: sql`(a.moderation = 'none' and not a.owner_hidden)`,
+  owner_hidden: sql`(a.moderation = 'none' and a.owner_hidden)`,
+  admin_hidden: sql`a.moderation = 'hidden'`,
+  removed: sql`a.moderation = 'removed'`,
+};
+
+export async function listArtworks(opts: {
+  q?: string;
+  status?: ArtworkStatus;
+  kind?: 'curator' | 'member';
+  galleryId?: string;
+  reported?: boolean;
+  sort: 'recent' | 'views' | 'reports';
+  page: number;
+  pageSize: number;
+}): Promise<AdminPage<AdminArtworkRow>> {
+  const where = sql.join(
+    [
+      sql`true`,
+      opts.status ? statusSql[opts.status] : undefined,
+      opts.kind === 'curator' ? sql`u.role = 'operator'` : opts.kind === 'member' ? sql`u.role <> 'operator'` : undefined,
+      opts.galleryId ? sql`a.gallery_id = ${opts.galleryId}` : undefined,
+      opts.reported ? sql`exists (select 1 from artwork_reports r where r.artwork_id = a.id and r.status in ('received', 'reviewing'))` : undefined,
+      opts.q?.trim() ? sql`(a.title ilike ${contains(opts.q)} or a.id ilike ${contains(opts.q)} or g.title ilike ${contains(opts.q)} or u.nickname ilike ${contains(opts.q)})` : undefined,
+    ].filter((x): x is SQL => Boolean(x)),
+    sql` and `,
+  );
+  const order = opts.sort === 'views' ? sql`views desc, created_at desc` : opts.sort === 'reports' ? sql`open_reports desc, created_at desc` : sql`created_at desc`;
+  const [t] = await rows(sql`select count(*) as n from artworks a join galleries g on g.id = a.gallery_id join users u on u.id = g.owner_id where ${where}`);
+  const list = await rows(sql`
+    select * from (
+      select a.id, a.title, a.image_path, a.owner_hidden, a.moderation, a.moderation_reason, a.created_at,
+             g.id as gallery_id, g.title as gallery_title, g.visibility as gallery_visibility, u.nickname as owner_name, (u.role = 'operator') as is_curator,
+             coalesce((select sum(s.views) from artwork_daily_stats s where s.artwork_id = a.id), 0) as views,
+             coalesce((select sum(s.expands) from artwork_daily_stats s where s.artwork_id = a.id), 0) as expands,
+             (select count(*) from artwork_reports r where r.artwork_id = a.id and r.status in ('received', 'reviewing')) as open_reports
+      from artworks a join galleries g on g.id = a.gallery_id join users u on u.id = g.owner_id
+      where ${where}
+    ) a order by ${order}, id limit ${opts.pageSize} offset ${offsetOf(opts)}`);
+  return page(
+    list.map((a) => ({
+      id: String(a.id),
+      title: String(a.title),
+      thumbUrl: thumbOf(String(a.image_path)),
+      galleryId: String(a.gallery_id),
+      galleryTitle: String(a.gallery_title),
+      galleryVisibility: a.gallery_visibility as AdminArtworkRow['galleryVisibility'],
+      ownerName: String(a.owner_name),
+      isCurator: Boolean(a.is_curator),
+      status: artworkStatusOf({ ownerHidden: Boolean(a.owner_hidden), moderation: String(a.moderation) }),
+      moderationReason: (a.moderation_reason as string | null) ?? null,
+      views: num(a.views),
+      expands: num(a.expands),
+      openReports: num(a.open_reports),
+      createdAt: iso(a.created_at),
+    })),
+    opts,
+    num(t?.n),
+  );
+}
+
+/**
+ * 작품 조치: 숨김(hide)·삭제 처리(remove)·다시 공개(restore). 조치와 감사 로그를 한 트랜잭션에 쓴다.
+ * resolveReports 면 그 작품의 처리 전 신고를 "조치 완료" 로 함께 닫는다 (다시 공개는 신고를 건드리지 않는다).
+ * 주인이 정한 사용자 비공개(owner_hidden)는 바꾸지 않는다 — 다시 공개해도 주인이 숨긴 작품은 숨긴 채로 남는다.
+ */
+export async function moderateArtwork(admin: UserRow, artworkId: string, input: { action: ModerationAction; reason: string; resolveReports: boolean }, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(artworks).where(eq(artworks.id, artworkId)).for('update');
+    if (!row) throw notFound('작품을 찾을 수 없습니다.');
+    const next = MODERATION_RESULT[input.action];
+    if (row.moderation === next) throw conflict('NO_CHANGE', '이미 그 상태입니다.');
+    const before = { moderation: row.moderation, status: artworkStatusOf(row), moderationReason: row.moderationReason };
+    const moderationReason = next === 'none' ? null : input.reason;
+    await tx.update(artworks).set({ moderation: next, moderationReason, moderatedAt: now }).where(eq(artworks.id, artworkId));
+    let resolvedReportIds: string[] = [];
+    if (input.resolveReports && input.action !== 'restore') {
+      const closed = await tx
+        .update(artworkReports)
+        .set({ status: 'resolved', handledBy: admin.id, handledAt: now, resolutionNote: input.reason })
+        .where(and(eq(artworkReports.artworkId, artworkId), inArray(artworkReports.status, [...OPEN_REPORT_STATUSES])))
+        .returning({ id: artworkReports.id });
+      resolvedReportIds = closed.map((r) => r.id);
+    }
+    const after = { moderation: next, status: artworkStatusOf({ ownerHidden: row.ownerHidden, moderation: next }), moderationReason, ...(resolvedReportIds.length ? { resolvedReportIds } : {}) };
+    await tx.insert(adminActions).values({
+      adminId: admin.id,
+      adminName: admin.nickname,
+      targetType: 'artwork',
+      targetId: artworkId,
+      targetLabel: row.title,
+      action: `artwork_${input.action}`,
+      before,
+      after,
+      reason: input.reason,
+      createdAt: now,
+    });
+    return { id: artworkId, status: after.status, moderationReason, resolvedReportIds };
+  });
+}
+
+// ── 신고 ────────────────────────────────────────────────
+export async function listReports(opts: { status?: ReportStatus | 'open'; page: number; pageSize: number }): Promise<AdminPage<AdminReportRow>> {
+  const where =
+    opts.status === 'open' ? sql`r.status in ('received', 'reviewing')` : opts.status ? sql`r.status = ${opts.status}` : sql`true`;
+  const [t] = await rows(sql`select count(*) as n from artwork_reports r where ${where}`);
+  const list = await rows(sql`
+    select r.*, a.image_path, a.owner_hidden, a.moderation, rep.nickname as reporter_name, h.nickname as handler_name
+    from artwork_reports r
+    left join artworks a on a.id = r.artwork_id
+    left join users rep on rep.id = r.reporter_id
+    left join users h on h.id = r.handled_by
+    where ${where}
+    order by (r.status in ('received', 'reviewing')) desc, r.created_at desc, r.id
+    limit ${opts.pageSize} offset ${offsetOf(opts)}`);
+  return page(
+    list.map((r) => ({
+      id: String(r.id),
+      artworkId: (r.artwork_id as string | null) ?? null,
+      artworkTitle: String(r.artwork_title),
+      galleryId: (r.gallery_id as string | null) ?? null,
+      thumbUrl: r.image_path ? thumbOf(String(r.image_path)) : null,
+      artworkStatus: r.image_path ? artworkStatusOf({ ownerHidden: Boolean(r.owner_hidden), moderation: String(r.moderation) }) : null,
+      reason: r.reason as ReportReason,
+      detail: String(r.detail),
+      status: r.status as ReportStatus,
+      reporterName: (r.reporter_name as string | null) ?? null,
+      handledByName: (r.handler_name as string | null) ?? null,
+      handledAt: r.handled_at ? iso(r.handled_at) : null,
+      resolutionNote: (r.resolution_note as string | null) ?? null,
+      createdAt: iso(r.created_at),
+    })),
+    opts,
+    num(t?.n),
+  );
+}
+
+/** 신고 처리 상태를 바꾼다 (검토 중·조치 완료·기각). 처리한 관리자와 시각을 남기고 감사 로그에 쓴다 */
+export async function updateReport(admin: UserRow, reportId: string, input: { status: Exclude<ReportStatus, 'received'>; note: string }, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(artworkReports).where(eq(artworkReports.id, reportId)).for('update');
+    if (!row) throw notFound('신고를 찾을 수 없습니다.');
+    if (row.status === input.status) throw conflict('NO_CHANGE', '이미 그 상태입니다.');
+    const note = input.note.trim() || null;
+    await tx.update(artworkReports).set({ status: input.status, handledBy: admin.id, handledAt: now, resolutionNote: note }).where(eq(artworkReports.id, reportId));
+    await tx.insert(adminActions).values({
+      adminId: admin.id,
+      adminName: admin.nickname,
+      targetType: 'report',
+      targetId: reportId,
+      targetLabel: row.artworkTitle,
+      action: 'report_status',
+      before: { status: row.status },
+      after: { status: input.status, artworkId: row.artworkId },
+      reason: note ?? '',
+      createdAt: now,
+    });
+    return { id: reportId, status: input.status, handledAt: now.toISOString(), resolutionNote: note };
+  });
+}
+
+// ── 조치 이력 ───────────────────────────────────────────
+export async function listActions(opts: { targetType?: 'artwork' | 'report'; targetId?: string; page: number; pageSize: number }): Promise<AdminPage<AdminActionRow>> {
+  const where = and(opts.targetType ? eq(adminActions.targetType, opts.targetType) : undefined, opts.targetId ? eq(adminActions.targetId, opts.targetId) : undefined);
+  const [t] = await db.select({ n: sql<number>`count(*)::int` }).from(adminActions).where(where);
+  const list = await db
+    .select()
+    .from(adminActions)
+    .where(where)
+    .orderBy(sql`${adminActions.createdAt} desc, ${adminActions.id} desc`)
+    .limit(opts.pageSize)
+    .offset(offsetOf(opts));
+  return page(
+    list.map((a) => ({
+      id: a.id,
+      adminId: a.adminId,
+      adminName: a.adminName,
+      targetType: a.targetType,
+      targetId: a.targetId,
+      targetLabel: a.targetLabel,
+      action: a.action,
+      before: a.before,
+      after: a.after,
+      reason: a.reason,
+      createdAt: a.createdAt.toISOString(),
+    })),
+    opts,
+    t?.n ?? 0,
+  );
+}

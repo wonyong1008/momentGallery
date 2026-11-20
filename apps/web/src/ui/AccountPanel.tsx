@@ -1,6 +1,6 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, VISIBILITIES, VISIBILITY_NAMES, HANDLE_MAX, HANDLE_MIN, handleIssue, normalizeHandle } from '@gallery-town/shared';
+import { ARTWORK_STATUS_NAMES, DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, VISIBILITIES, VISIBILITY_NAMES, HANDLE_MAX, HANDLE_MIN, handleIssue, normalizeHandle } from '@gallery-town/shared';
 import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
@@ -774,10 +774,25 @@ function ArtworkRow({
       await onChanged();
     });
 
+  // 공개 상태 (D-106): 내가 숨긴 것은 다시 공개할 수 있고, 운영팀이 숨기거나 삭제 처리한 것은 풀 수 없다
+  const status = artwork.status ?? 'active';
+  const moderated = status === 'admin_hidden' || status === 'removed';
+
   return (
-    <div className="artwork-row">
+    <div className={status === 'active' ? 'artwork-row' : 'artwork-row hidden-artwork'}>
       <img src={artwork.imageUrl} alt="" loading="lazy" />
       <div>
+        {status !== 'active' && (
+          <p className="moderation-notice" role="note">
+            <b>{ARTWORK_STATUS_NAMES[status]}</b>{' '}
+            {status === 'owner_hidden'
+              ? '다른 사람에게 보이지 않습니다.'
+              : status === 'admin_hidden'
+                ? '운영팀이 숨겨 다른 사람에게 보이지 않습니다. 직접 다시 공개할 수 없습니다.'
+                : '운영팀이 삭제 처리해 이미지가 누구에게도 보이지 않습니다. 내릴 수 있습니다.'}
+            {moderated && artwork.moderationReason && <span> 사유: {artwork.moderationReason}</span>}
+          </p>
+        )}
         <input aria-label="제목" placeholder="제목" maxLength={LIMITS.artworkTitleMax} value={title} onChange={(e) => setTitle(e.target.value)} />
         <input aria-label="설명" placeholder="설명" maxLength={LIMITS.artworkDescriptionMax} value={description} onChange={(e) => setDescription(e.target.value)} />
         <div className="row">
@@ -799,6 +814,11 @@ function ArtworkRow({
           {dirty && (
             <button type="button" disabled={busy} onClick={() => void save({ title, description })}>
               저장
+            </button>
+          )}
+          {!moderated && (
+            <button type="button" disabled={busy} onClick={() => void save({ hidden: status === 'active' })} title={status === 'active' ? '다른 사람에게 보이지 않게 합니다 (나만 보기)' : '다시 모두에게 보이게 합니다'}>
+              {status === 'active' ? '숨기기' : '다시 공개'}
             </button>
           )}
           <button

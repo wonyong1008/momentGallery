@@ -8,7 +8,7 @@ import { db } from './db/client';
 import { sessions, users, type UserRow } from './db/schema';
 import { env } from './env';
 import { randomToken, sha256Hex } from './lib/crypto';
-import { emailNotVerified, unauthorized } from './lib/errors';
+import { emailNotVerified, forbidden, unauthorized } from './lib/errors';
 
 export type AppEnv = { Variables: { user: UserRow | null; sessionId: string | null } };
 
@@ -90,6 +90,17 @@ export const requireVerified = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
+/**
+ * 관리자(users.role = 'admin')만 통과시킨다 — 로그인 전 401, 그 밖의 회원 403 (D-105).
+ * 역할은 요청마다 세션과 함께 DB 에서 읽은 값이라 요청 본문·주소로 바꿀 수 없다. 관리자로 만드는 API 는 없다 (`npm run admin:grant`).
+ */
+export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
+  const user = c.get('user');
+  if (!user) throw unauthorized();
+  if (user.role !== 'admin') throw forbidden('관리자만 이용할 수 있습니다.');
+  await next();
+});
+
 export function currentUser(c: Context<AppEnv>): UserRow {
   const user = c.get('user');
   if (!user) throw unauthorized();
@@ -103,5 +114,6 @@ export const toUserDto = (user: UserRow): UserDto => ({
   handle: user.handle ?? null,
   avatar: normalizeAvatar(user.avatar),
   emailVerified: user.emailVerifiedAt !== null,
+  isAdmin: user.role === 'admin',
   createdAt: user.createdAt.toISOString(),
 });

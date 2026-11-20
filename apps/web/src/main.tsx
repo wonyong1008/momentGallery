@@ -16,7 +16,11 @@ function hasWebGL(): boolean {
 const root = createRoot(document.getElementById('root')!);
 // 주소 해석은 App 이 직접 한다 (경로 = 장면). 데이터 라우터를 쓰는 이유는 이동을 붙잡아 둘 수 있어서다:
 // 꾸미기 모드에서 저장하지 않은 변경이 있을 때 뒤로 가기·다른 장면으로 가기를 막고 먼저 묻는다 (ui/DecoratePanel 의 useBlocker).
-const router = createBrowserRouter([{ path: '*', element: <App /> }]);
+// 관리자 화면(/admin)은 3D 캔버스 없이 따로 그리고, 필요할 때만 코드를 받는다 (관람 화면의 번들을 키우지 않는다)
+const router = createBrowserRouter([
+  { path: '/admin/*', lazy: async () => ({ Component: (await import('./admin/AdminApp')).AdminApp }) },
+  { path: '*', element: <App /> },
+]);
 
 if (hasWebGL()) {
   root.render(

@@ -1,5 +1,6 @@
 // 서버 기동: npm run dev:api
 import { serve } from '@hono/node-server';
+import { pruneAnalytics } from './analytics';
 import { createApp } from './app';
 import { pool } from './db/client';
 import { env } from './env';
@@ -22,6 +23,15 @@ const app = createApp({ storage: createLocalStorage(env.uploadDir), mailer: crea
 const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {
   console.log(`Gallery Town API — http://${info.address}:${info.port}  (${env.NODE_ENV}, 메일: ${env.SMTP_HOST ? `SMTP ${env.SMTP_HOST}:${env.SMTP_PORT}` : '콘솔 출력'})`);
 });
+
+// 보존 기간이 지난 행동 이벤트 원본과 방문자 소금을 지운다: 켤 때 한 번, 그 뒤 하루에 한 번 (D-107)
+const prune = () =>
+  pruneAnalytics().then(
+    (r) => (r.events || r.salts) && console.log(`[analytics] 보존 기간이 지난 이벤트 ${r.events}건, 소금 ${r.salts}개를 지웠습니다`),
+    (err: unknown) => console.error('[analytics] 정리 실패:', err),
+  );
+void prune();
+setInterval(() => void prune(), 24 * 3600_000).unref();
 
 function shutdown() {
   server.close(() => {

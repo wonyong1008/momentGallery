@@ -13,6 +13,8 @@ export * from './geometry2d';
 export * from './discovery';
 // 공개 사용자 ID (@handle) 규칙 (D-103)
 export * from './handle';
+export * from './admin';
+import type { ArtworkStatus } from './admin';
 // 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소
 export * from './seed';
 
@@ -157,6 +159,8 @@ export interface UserDto {
   avatar: AvatarCustomization;
   /** 이메일 주소 소유를 확인했는지. false 면 전시관 만들기·사진 올리기를 할 수 없다 */
   emailVerified: boolean;
+  /** 관리자 화면(/admin)을 쓸 수 있는 운영 계정인지. 서버가 모든 관리자 요청에서 다시 확인한다 */
+  isAdmin: boolean;
   createdAt: string;
 }
 
@@ -168,6 +172,10 @@ export interface ArtworkDto {
   /** 전시관 내부의 액자 슬롯 번호 (0 ~ LIMITS.frameSlots-1) */
   slot: number;
   sortOrder: number;
+  /** 공개 상태. 주인(또는 관리자)에게 보내는 응답에만 있다 — 다른 사람에게는 정상 공개 작품만 가므로 없다 */
+  status?: ArtworkStatus;
+  /** 관리자가 숨기거나 삭제 처리한 사유 (주인에게만) */
+  moderationReason?: string | null;
 }
 
 // ── 전시관 꾸미기 ───────────────────────────────────────

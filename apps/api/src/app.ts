@@ -11,7 +11,9 @@ import { ApiError, errorBody, forbidden } from './lib/errors';
 import type { Mailer } from './lib/mailer';
 import { requestLog } from './lib/requestLog';
 import type { Storage } from './lib/storage';
+import { adminRoutes } from './routes/admin';
 import { artworkRoutes } from './routes/artworks';
+import { eventRoutes } from './routes/events';
 import { authRoutes } from './routes/auth';
 import { discoveryRoutes } from './routes/discovery';
 import { userRoutes } from './routes/users';
@@ -76,6 +78,8 @@ export function createApp(deps: AppDeps) {
   app.route('/api', discoveryRoutes());
   app.route('/api/artworks', artworkRoutes(deps));
   app.route('/api/files', fileRoutes(deps));
+  app.route('/api/events', eventRoutes());
+  app.route('/api/admin', adminRoutes());
 
   app.notFound((c) => c.json(errorBody('NOT_FOUND', '찾을 수 없습니다.'), 404));
 

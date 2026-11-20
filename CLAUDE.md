@@ -6,6 +6,7 @@
 
 - 실행: `npm run db:up` → `npm run dev:api`(8787) + `npm run dev`(5173). 처음이면 `cp .env.example .env`, `npm run db:migrate`, `npm run db:seed`.
 - 작업 단위를 끝낼 때마다 `npm run typecheck:all && npm run test:all && npm run build` 를 모두 통과시킨다. API 테스트는 DB 컨테이너가 필요하다.
+- 관리 화면(`/admin`)을 쓰려면 가입한 계정을 `npm run admin:grant -- <로그인 이메일>`(거두기 `admin:revoke`). 행동 이벤트 원본의 보존 기간 정리는 `npm run analytics:prune`(서버도 하루 한 번 한다).
 - 스키마를 고치면 `npm run db:generate` 로 마이그레이션을 만들고 `npm run db:migrate`. 이미 커밋된 마이그레이션 파일은 고치지 않는다.
 - `apps/web/src/data/seed/galleries.json` 을 고치면 `npm run db:seed`(DB 반영). 큐레이터 전시 30곳은 모두 CC0 사진·그림이다 (직접 그린 SVG 와 `seed:art` 는 없앴다). 사진을 더하거나 바꾸면 `photo-sources.json` 에 출처를 적고 `npm run seed:photos`(제공처에 CC0 를 다시 확인한 뒤 받아 크기별 WebP 로 만든다. 위키미디어 서버의 요청 제한 때문에 한 장에 10초쯤 걸린다).
 
@@ -42,6 +43,9 @@
 - 공개 사용자 ID(@handle, D-103): 규칙은 `packages/shared/src/handle.ts` 한 곳(소문자로 저장, 예약어). 다른 사람에게 보내는 사용자 정보는 `PublicUserDto`(공개 ID·별명·수)뿐 — 이메일·내부 ID·인증 상태를 담는 새 응답을 만들지 않는다. 기존 회원의 공개 ID 를 자동으로 만들지 않는다. 운영팀 계정은 사용자 검색·프로필에 나오지 않는다.
 - 공개 범위는 `public`·`unlisted`·`private` 셋이고 서버가 강제한다 (D-098). 볼 수 있는지는 `galleryData.ts` 의 `canView` 한 곳 — 새 라우트도 이것을 쓴다. 거리·탐색·검색·추천에 나오는 것은 **전체 공개이고 작품이 한 점 이상 걸린** 전시관뿐이다(`apps/api/src/discovery.ts` 의 `discoverable`). 처음 공개한 시각 `published_at` 은 한 번만 정하고 다시 쓰지 않는다.
 - 전시관 발견 (D-099~D-102): 고르는 규칙은 `packages/shared/src/discovery.ts`(순수 함수, 비율·기간은 `STREET_MIX`·`DISCOVERY_SETTINGS`), DB 에서 후보·수를 모으고 배정을 저장하는 것은 `apps/api/src/discovery.ts`. 거리 배정은 (주제, 6시간)마다 서버가 한 번 정해 `street_assignments` 에 저장하고 같은 ID 는 누구에게나 같다 — 웹(`data/streets.ts`)은 받은 배정을 기간 동안 그대로 쓰고 거리에 있는 동안 건물을 바꾸지 않는다. **개인화(관심 주제, `data/interests.ts`)는 탐색 목록에만 쓰고 거리·광장 배정에는 쓰지 않는다.** 노출·방문은 실제 이벤트만 `gallery_daily_stats` 에 세고 화면·응답에 내보내지 않는다(주인·NPC·시드 제외). 큐레이터 전시관은 회원 줄에 섞지 않고 "큐레이터 전시" 표시를 유지한다.
+- 관리자 (D-105~D-111): 권한은 `users.role = 'admin'` 하나이고 `/api/admin/*` 는 모두 `requireAdmin`(session.ts). **관리자를 만들거나 역할을 바꾸는 API, 조치 이력(`admin_actions`)을 고치거나 지우는 API 를 만들지 않는다** (이력 표는 DB 트리거가 UPDATE·DELETE 를 거절한다). `operator` 는 큐레이터 전시관을 가진 로그인 불가 시스템 계정이라 관리자가 아니다. 조회·조치는 `apps/api/src/admin.ts`, 화면은 `apps/web/src/admin/`(데이터 라우터의 lazy 경로, 3D 없음, 자동 폴링 없음). 관리자 목록은 한 쪽(최대 50)씩만 읽는다.
+- 작품 공개 상태 (D-106): 주인의 `owner_hidden` 과 관리자의 `moderation`(none·hidden·removed)을 따로 두고 `artworkStatusOf`(packages/shared/src/admin.ts)로 합친다 — 관리자의 것이 앞선다. 주인이 아닌 사람에게 가는 응답은 `loadGalleries(where, viewer)` 가 정상 공개 작품만 담는다(숨긴 작품은 제목·주소도 보내지 않는다). 새 공개 응답·목록·발견 쿼리는 `visibleArtworkSql` 로 거른다. 이미지 라우트(`routes/files.ts`)는 요청마다 작품 상태까지 확인하고 공개 이미지도 오래 캐시하지 않는다(D-111).
+- 행동 이벤트 (D-107, D-108, 기준은 `docs/ANALYTICS.md`): 기록은 `apps/api/src/analytics.ts` 의 `record*` 만 쓴다 — 집계에 들어가는 이벤트만 원본에 쓰고 같은 트랜잭션에서 일별 수를 올린다. 브라우저가 보낸 값은 종류와 ID 만 믿고, 주인·운영 계정·시드·NPC 는 세지 않는다. 원본에 IP·이메일·회원 ID 를 넣지 않는다(방문자는 날마다 바뀌는 해시). 통계 날짜는 한국 시간(`statsDay`). 웹의 작품 유효 조회는 `game/artViewing.ts`(정면 3초)와 `GalleryScene` 의 `ArtViewTracker`. 수는 관리자 API 에만 내보낸다.
 - 캔버스(R3F) 안에서는 라우터 훅을 쓰지 않는다. 장면 전환은 `game/nav.ts`.
 - 저장 실패를 숨기지 않는다. 서버 응답을 받기 전에 화면에 먼저 반영하는 값(지금은 캐릭터 외형)은 저장 결과를 화면에 보여 준다 (`api/auth.ts` 의 `avatarSync`). 예시 데이터를 보여 주는 중인지와 서버 연결 상태는 `store.ts` 의 `gallerySource`·`serverReachable` 이고 `api/client.ts` 가 갱신한다 (D-060, D-061).
 - 매 프레임 바뀌는 값은 모듈 객체(`game/input.ts`, `game/playerState.ts`), UI·설정 상태는 zustand(`store.ts`), 로그인 상태는 `api/auth.ts`.
@@ -58,6 +62,7 @@
 
 ## 검증 요령
 
+- 관리자·통계를 확인할 때: 확인용 계정은 `qa-*@example.test` 처럼 실제 데이터와 구분해 만들고 `npm run admin:grant` 로 관리자를 지정한다. 이벤트는 개발 DB 의 `analytics_events`(원본)와 `gallery_daily_stats`·`artwork_daily_stats`·`site_daily_stats`(집계)가 같은 수인지 본다. 관리자·주인 계정의 행동은 세지 않으므로 관람 이벤트는 다른 회원이나 로그아웃 상태로 만든다. 작품 정면 3초 감상은 `__gt.input.moveTarget` 으로 감상 자리에 세우고 `camYaw` 를 작품 쪽으로 돌린다. 끝나면 확인용 계정(cascade)·`analytics_events` 의 그 전시관 행·`uploads` 폴더를 지운다 — `admin_actions` 는 트리거가 막으므로 지울 때만 `alter table … disable trigger` 후 다시 켠다.
 - 거리 배정·탐색을 확인할 때: `await (await fetch('/api/streets/photo')).json()` 의 `lots` 와 화면의 건물이 같은지, 거리에 들어가면 `POST /api/streets/assignments/<id>/views` 가 나가는지 본다. 로컬의 검증용 회원 전시관이 있으면 그 주제 거리에 "새로 공개"로 선다.
 - 개발 모드 콘솔: `__gt`(플레이어 위치·입력·스토어 — 가구는 `__gt.store.getState().decor` 의 `draft.furniture`·`placing`·`furnitureSelected`, 패널 버튼과 같은 동작은 `startFurniturePlacing`·`moveFurnitureGhost`·`rotateFurniture`·`confirmFurniturePlacing`), `__gl`(렌더러), `await __perf()`(FPS·드로우콜·텍스처 메모리), `await __audit()`(글자 면 점검), `__npc`(지금 장면의 NPC 시뮬레이션: `__npc.npcs` 의 `state`·`lastPlan`·`goal`, `__npc.stage.spots`).
 - `__audit()` 는 장면 안의 글자 면마다 `fit`(줄인 배율·줄 수·`truncated`)과, 그 앞 여러 자리에서 쏜 광선이 다른 물체에 막힌 비율(`blockedPct`, 정면만은 `frontBlockedPct`)과 막은 물체(`blockedBy`)를 돌려준다. 걸어 다닐 수 있는 범위만 보려면 `inside: { minX, maxX, minZ, maxZ }`, 실내에서 멀리까지 보려면 `dists: [2, 4, 7, 10, 14, 18], heights: [1.4, 2.3, 3]` 을 준다. 전시관 안의 `inside` 는 카메라가 갈 수 있는 곳(`{ minX: -6.7, maxX: 6.7, minZ: -9.7, maxZ: 9.7 }`)으로 준다 — 벽면(±7, ±10)까지 넣으면 액자 뒤에 놓인 시점이 섞여 가림이 있는 것처럼 나온다 (D-091). NPC 는 기본으로 빼고 재며, `npcs: true` 를 주면 지금 서 있는 NPC 가 가리는 정도가 `blockedBy.NPC` 로 나온다. 멀리 있는 건물은 세부(간판)를 그리지 않으므로 가까이 간 뒤에 잰다. 캐릭터를 옮길 때는 `__gt.input.moveTarget = { x, z }`(걸어감), 시점은 `__gt.input.camYaw`·`camPitch`·`camDist`.

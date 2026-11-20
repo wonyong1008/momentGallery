@@ -749,8 +749,12 @@ button.danger {
   background: var(--solid);
   border: 1px solid var(--line);
   border-radius: 22px;
-  overflow: hidden;
+  overflow: hidden auto;
   user-select: text;
+}
+/* 신고 양식을 펼치면 그림을 줄여 버튼이 화면 안에 남게 한다 */
+.lightbox-body.reporting img {
+  max-height: 34vh;
 }
 .lightbox-body img {
   display: block;
@@ -781,6 +785,58 @@ button.danger {
   display: flex;
   gap: 6px;
   flex: none;
+}
+
+/* 숨긴 작품 안내 (주인에게만)·신고 (D-106, D-109) */
+.moderation-notice {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 211, 138, 0.4);
+  background: rgba(255, 211, 138, 0.1);
+  color: var(--ink) !important;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.moderation-notice b {
+  color: var(--warm);
+}
+.artwork-row.hidden-artwork > img {
+  opacity: 0.45;
+}
+.lightbox-actions button.quiet {
+  background: transparent;
+  color: var(--muted);
+}
+.report-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+  color: var(--ink);
+}
+.report-box label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+.report-box select,
+.report-box textarea {
+  font: inherit;
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 /* ── 로딩·오류·전환 ───────────────────────── */

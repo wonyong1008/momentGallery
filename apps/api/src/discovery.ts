@@ -20,17 +20,20 @@ import {
   type GallerySummaryDto,
   type StreetAssignmentDto,
   type StreetAssignmentPlan,
+  statsDay,
 } from '@gallery-town/shared';
 import { db } from './db/client';
 import { artworks, categories, galleries, galleryDailyStats, streetAssignments, users } from './db/schema';
-import { loadGalleries } from './galleryData';
+import { recordImpressions, type Viewer } from './analytics';
+import { loadGalleries, visibleArtworkSql } from './galleryData';
 import { badRequest, notFound } from './lib/errors';
 
 const DAY_MS = 86_400_000;
-const dayOf = (d: Date): string => d.toISOString().slice(0, 10);
+/** 통계의 날짜는 한국 시간 기준 (D-108) */
+const dayOf = (d: Date): string => statsDay(d);
 
-/** 발견 대상: 전체 공개이고 작품이 한 점 이상 걸린 전시관 (D-099) */
-const hasArtworks = sql<boolean>`exists (select 1 from ${artworks} where ${artworks.galleryId} = ${galleries.id})`;
+/** 발견 대상: 전체 공개이고 (정상 공개) 작품이 한 점 이상 걸린 전시관 (D-099). 숨긴 작품만 있는 전시관은 빠진다 */
+const hasArtworks = sql<boolean>`exists (select 1 from ${artworks} where ${artworks.galleryId} = ${galleries.id} and ${visibleArtworkSql})`;
 export const discoverable: SQL = and(eq(galleries.visibility, 'public'), hasArtworks)!;
 
 type Candidate = DiscoveryCandidate & { category: CategoryId };
@@ -45,7 +48,7 @@ async function loadCandidates(where: SQL | undefined, now: Date): Promise<Candid
       isOperator: sql<boolean>`${users.role} = 'operator'`,
       publishedAt: galleries.publishedAt,
       category: categories.slug,
-      artworkCount: sql<number>`(select count(*)::int from ${artworks} where ${artworks.galleryId} = ${galleries.id})`,
+      artworkCount: sql<number>`(select count(*)::int from ${artworks} where ${artworks.galleryId} = ${galleries.id} and ${visibleArtworkSql})`,
       impressions: sql<number>`coalesce((select sum(${galleryDailyStats.impressions})::int from ${galleryDailyStats} where ${galleryDailyStats.galleryId} = ${galleries.id} and ${galleryDailyStats.day} >= ${impressionsSince}), 0)`,
       visits: sql<number>`coalesce((select sum(${galleryDailyStats.visits})::int from ${galleryDailyStats} where ${galleryDailyStats.galleryId} = ${galleries.id} and ${galleryDailyStats.day} >= ${visitsSince}), 0)`,
     })
@@ -223,48 +226,18 @@ export async function browseGalleries(opts: { category?: CategoryId; q?: string;
 }
 
 // ── 실제 노출·방문 수 (D-101) ─────────────────────────────
-// 같은 사람의 되풀이(새로 고침, 들락날락)를 거르는 짧은 기억. 프로세스 메모리에만 두고 DB·로그에는 남기지 않는다.
-const seen = new Map<string, number>();
-const SEEN_MAX = 50_000;
-function firstTime(key: string, ttlMs: number): boolean {
-  const now = Date.now();
-  const until = seen.get(key);
-  if (until !== undefined && until > now) return false;
-  if (seen.size >= SEEN_MAX) for (const [k, t] of seen) if (t <= now) seen.delete(k);
-  if (seen.size >= SEEN_MAX) return false;
-  seen.set(key, now + ttlMs);
-  return true;
-}
-/** 테스트용: 기억을 비운다 */
-export const resetSeen = () => seen.clear();
-
-async function bump(galleryIds: readonly string[], field: 'impressions' | 'visits', now: Date): Promise<void> {
-  if (galleryIds.length === 0) return;
-  const day = dayOf(now);
-  await db
-    .insert(galleryDailyStats)
-    .values(galleryIds.map((galleryId) => ({ galleryId, day, [field]: 1 })))
-    .onConflictDoUpdate({
-      target: [galleryDailyStats.galleryId, galleryDailyStats.day],
-      set: { [field]: sql`${galleryDailyStats[field]} + 1` },
-    });
-}
+// 기록·중복 거르기·일별 집계는 analytics.ts 가 한다 (D-107). 여기서는 거리 배정에서 건물을 고르는 것만 한다.
 
 /**
- * 거리에 들어가 건물을 본 것을 센다: 그 배정의 건물마다 노출 1. 같은 사람이 같은 배정을 다시 봐도 한 번만.
- * 자기 전시관은 세지 않는다. 지금 볼 수 있는 배정이 아니면 404.
+ * 거리에 들어가 건물을 본 것을 센다: 그 배정의 건물마다 노출 1 (같은 방문자에게 같은 전시관은 6시간에 한 번).
+ * 자기 전시관과 운영 계정은 세지 않는다. 지금 볼 수 있는 배정이 아니면 404.
  */
-export async function recordStreetView(assignmentId: string, viewer: { key: string; userId: string | null }, now = new Date()): Promise<void> {
+export async function recordStreetView(assignmentId: string, viewer: Viewer, now = new Date()): Promise<number> {
   const assignment = await streetAssignment(assignmentId, now);
-  if (!firstTime(`street:${viewer.key}:${assignmentId}`, DISCOVERY_SETTINGS.periodHours * 3600_000)) return;
-  const ids = assignment.lots.filter((l) => l.gallery.ownerId !== viewer.userId).map((l) => l.gallery.id);
-  await bump(ids, 'impressions', now);
-}
-
-/** 전시관에 들어온 것을 센다: 다른 사람의 방문만, 같은 사람은 30분에 한 번 */
-export async function recordVisit(gallery: { id: string; ownerId: string }, viewer: { key: string; userId: string | null }, now = new Date()): Promise<boolean> {
-  if (gallery.ownerId === viewer.userId) return false;
-  if (!firstTime(`visit:${viewer.key}:${gallery.id}`, 30 * 60_000)) return false;
-  await bump([gallery.id], 'visits', now);
-  return true;
+  return recordImpressions(
+    assignment.lots.map((l) => ({ id: l.gallery.id, ownerId: l.gallery.ownerId })),
+    viewer,
+    assignmentId,
+    now,
+  );
 }

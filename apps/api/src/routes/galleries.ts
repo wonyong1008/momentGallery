@@ -35,10 +35,11 @@ import {
 import { db, type Tx } from '../db/client';
 import { artworks, categories, galleries, galleryLayouts, users } from '../db/schema';
 import { artworkOrder, loadGalleries, loadGalleryDto, publicGalleries, requireOwnedGallery, requireViewableGallery, storageKeysOf, toArtworkDtos } from '../galleryData';
-import { recordVisit, relatedGalleries } from '../discovery';
+import { recordEnter } from '../analytics';
+import { relatedGalleries } from '../discovery';
 import { randomHex, randomUrlSafe } from '../lib/crypto';
 import { rateLimit } from '../lib/rateLimit';
-import { viewerOf } from './discovery';
+import { viewerIdOf, viewerOf } from './discovery';
 import { badRequest, conflict, errorBody, notFound, payloadTooLarge } from '../lib/errors';
 import { completeFrames, currentFrames, noWallSpace, rewriteLayout } from '../lib/frames';
 import { processUploadedImage } from '../lib/images';
@@ -128,15 +129,18 @@ export function galleryRoutes(deps: { storage: Storage }) {
 
   app.get('/:id', async (c) => {
     const gallery = await requireViewableGallery(c.req.param('id'), c.get('user'));
-    return c.json(await loadGalleryDto(gallery.id));
+    return c.json(await loadGalleryDto(gallery.id, viewerIdOf(c)));
   });
 
-  /** 전시관에 들어온 것을 센다 (실제 방문). 주인의 방문과 같은 사람의 30분 안 재방문은 세지 않는다 (D-101) */
+  /**
+   * 전시관에 들어온 것을 센다 (실제 방문, gallery_enter). 주인·운영 계정의 방문과 같은 사람의 30분 안 재방문은 세지 않는다 (D-101, D-107).
+   * POST /api/events {type: 'gallery_enter'} 와 같다 — 이전 클라이언트를 위해 남겨 둔다.
+   */
   app.post('/:id/visits', async (c) => {
     const gallery = await requireViewableGallery(c.req.param('id'), c.get('user'));
     const viewer = viewerOf(c);
-    rateLimit.hit(`visit:${viewer.key}`, 120);
-    await recordVisit(gallery, viewer);
+    rateLimit.hit(`events:${viewer.key}`, 300);
+    await recordEnter(gallery, viewer);
     return c.body(null, 204);
   });
 
@@ -172,7 +176,7 @@ export function galleryRoutes(deps: { storage: Storage }) {
       });
       await tx.insert(galleryLayouts).values({ galleryId: id, layoutData: { version: 1, slots: {} } });
     });
-    return c.json(await loadGalleryDto(id), 201);
+    return c.json(await loadGalleryDto(id, { userId: user.id }), 201);
   });
 
   app.patch('/:id', requireVerified, zValidator('json', patchSchema, onInvalid), async (c) => {
@@ -208,7 +212,7 @@ export function galleryRoutes(deps: { storage: Storage }) {
         await tx.update(galleryLayouts).set({ layoutData, updatedAt: new Date() }).where(eq(galleryLayouts.galleryId, gallery.id));
       });
     }
-    return c.json(await loadGalleryDto(gallery.id));
+    return c.json(await loadGalleryDto(gallery.id, viewerIdOf(c)));
   });
 
   app.delete('/:id', requireVerified, async (c) => {
@@ -280,12 +284,12 @@ export function galleryRoutes(deps: { storage: Storage }) {
         .onConflictDoUpdate({ target: galleryLayouts.galleryId, set: { layoutData, updatedAt: new Date() } });
       await touchGallery(tx, gallery.id);
     });
-    return c.json(await loadGalleryDto(gallery.id));
+    return c.json(await loadGalleryDto(gallery.id, viewerIdOf(c)));
   });
 
   app.get('/:id/artworks', async (c) => {
     const gallery = await requireViewableGallery(c.req.param('id'), c.get('user'));
-    return c.json({ artworks: (await loadGalleryDto(gallery.id)).artworks });
+    return c.json({ artworks: (await loadGalleryDto(gallery.id, viewerIdOf(c))).artworks });
   });
 
   app.post(
@@ -353,7 +357,7 @@ export function galleryRoutes(deps: { storage: Storage }) {
             .values({ galleryId: gallery.id, layoutData })
             .onConflictDoUpdate({ target: galleryLayouts.galleryId, set: { layoutData, updatedAt: new Date() } });
           await touchGallery(tx, gallery.id);
-          return toArtworkDtos([created!], { [id]: slot }).artworks[0]!;
+          return toArtworkDtos([created!], { [id]: slot }, { withStatus: true }).artworks[0]!;
         });
         return c.json(dto, 201);
       } catch (err) {

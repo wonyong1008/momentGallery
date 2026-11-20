@@ -1,6 +1,6 @@
 # API 명세
 
-최종 수정: 2026-11-20. `apps/api` 에 구현되어 있고 통합 테스트(`apps/api/test`)로 검증됩니다. 실시간(WebSocket) 절만 아직 계획입니다.
+최종 수정: 2026-11-20 (0.11.0). `apps/api` 에 구현되어 있고 통합 테스트(`apps/api/test`)로 검증됩니다. 실시간(WebSocket) 절만 아직 계획입니다.
 
 ## 공통
 
@@ -16,7 +16,7 @@
 | `INVALID_TOKEN` | 400 | 재설정·인증 링크가 만료됐거나 이미 사용됨 |
 | `UNAUTHORIZED` | 401 | 로그인 필요 |
 | `INVALID_CREDENTIALS` | 401 | 이메일 또는 비밀번호가 틀림 (어느 쪽인지 구분하지 않음) |
-| `FORBIDDEN` | 403 | 남의 공개 전시관·작품 수정, 허용되지 않은 출처 |
+| `FORBIDDEN` | 403 | 남의 공개 전시관·작품 수정, 허용되지 않은 출처, 관리자가 아닌 회원의 관리자 API |
 | `EMAIL_NOT_VERIFIED` | 403 | 이메일 인증 전의 회원이 전시관·작품을 만들거나 고치려 함 |
 | `NOT_FOUND` | 404 | 없음. **남의 비공개 전시관도 404** (존재를 드러내지 않음) |
 | `EMAIL_TAKEN` | 409 | 이미 가입된 이메일 |
@@ -26,6 +26,8 @@
 | `SLOT_TAKEN` | 409 | 업로드 때 지정한 자리에 이미 작품이 있음 |
 | `PAYLOAD_TOO_LARGE` | 413 | 본문·이미지가 너무 큼 |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | JPEG·PNG·WebP 가 아님 (파일 내용으로 판단) |
+| `ALREADY_REPORTED` | 409 | 처리 전인 같은 신고가 이미 있음 |
+| `NO_CHANGE` | 409 | 관리자 조치·신고 상태가 이미 그 값임 |
 | `RATE_LIMITED` | 429 | 요청이 너무 잦음 |
 | `INTERNAL` | 500 | 서버 오류 |
 
@@ -88,10 +90,10 @@
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
 | `GET /galleries?category=<slug>` | — | `{galleries: GalleryDto[]}` 전체 공개 전시관 전부. **호환용 — 화면은 쓰지 않습니다** (아래 "발견"의 목록을 쓰세요) |
-| `GET /galleries/:id` | — | `GalleryDto`. 전체 공개·링크 공개는 누구나, 비공개는 주인만 (그 외 404) |
+| `GET /galleries/:id` | — | `GalleryDto`. 전체 공개·링크 공개는 누구나, 비공개는 주인만 (그 외 404). 주인이 아니면 숨긴 작품은 빠진 채로 옵니다 (아래 "작품") |
 | `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, visibility?}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT`. `visibility` 를 빼면 전체 공개 |
 | `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto`. 남의 전체·링크 공개 전시관 403, 비공개 404 |
-| `POST /galleries/:id/visits` | — | 204. 이 전시관에 들어온 것 (실제 방문 수, 아래 "발견") |
+| `POST /galleries/:id/visits` | — | 204. 이 전시관에 들어온 것 (`POST /events` 의 `gallery_enter` 와 같음, 이전 클라이언트용) |
 | `GET /galleries/:id/related?limit=3` | — | `{items: GallerySummaryDto[]}` 같은 주제의 다른 전체 공개 전시관 (모자라면 다른 주제). 볼 수 없는 전시관이면 404 |
 | `DELETE /galleries/:id` 🔒 | — | 204. 작품과 저장된 이미지 파일도 삭제 |
 | `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 번호}, frames?: {작품ID: 액자 배치}, furniture?: 가구 배치[], frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기"). 걸 수 없는 배치·둘 수 없는 가구는 400 |
@@ -110,10 +112,10 @@
 | --- | --- | --- |
 | `GET /streets/:category` | — | `StreetAssignmentDto` 지금 기간(UTC 6시간)의 거리 배정. 처음 요청될 때 정해 저장하고, 기간 동안 누가 받아도 같습니다 |
 | `GET /streets/assignments/:id` | `id` = `<주제>:<기간>` (예 `photo:20261120T06`, `:` 는 인코딩) | 같은 배정. 저장되지 않은 지난 기간·잘못된 ID 는 404 |
-| `POST /streets/assignments/:id/views` | — | 204. 거리에 들어가 그 배정의 건물을 본 것 (실제 노출). 같은 사람은 배정마다 한 번, 자기 전시관은 세지 않음 |
+| `POST /streets/assignments/:id/views` | — | 204. 거리에 들어가 그 배정의 건물을 본 것 (실제 노출, `gallery_impression`). 같은 방문자에게 같은 전시관은 6시간에 한 번, 자기 전시관·운영 계정은 세지 않음 |
 | `GET /plaza` | — | `{galleries: GalleryDto[]}` 주제마다 지금 거리 배정의 첫 부지 (광장의 대표 전시관) |
 | `GET /discovery?topics=photo,pets` | `topics`(선택, 최대 3개): 이 브라우저가 기억한 관심 주제 | `DiscoveryDto` `{periodKey, sections: {topic, recommended, fresh, discover, curator}, counts}`. 목록마다 최대 6곳, 한 전시관은 한 목록에만 |
-| `GET /explore?category=&q=&cursor=&limit=12` | `q` 제목 검색(최대 40자, 대소문자 무시, `%`·`_` 는 글자 그대로), `limit` 1~30 | `GalleryPageDto` `{items: GallerySummaryDto[], nextCursor}` 최신 공개순. 다음 쪽은 `nextCursor` 를 그대로 넘깁니다 (없으면 끝). 잘못된 커서 400 |
+| `GET /explore?category=&q=&cursor=&limit=12` | `q` 제목 검색(최대 40자, 대소문자 무시, `%`·`_` 는 글자 그대로), `limit` 1~30 | `GalleryPageDto` `{items: GallerySummaryDto[], nextCursor}` 최신 공개순. 다음 쪽은 `nextCursor` 를 그대로 넘깁니다 (없으면 끝). 잘못된 커서 400. `q` 가 있는 첫 쪽은 검색 1번(`gallery_search`)으로 셉니다 |
 
 ```json
 {
@@ -202,13 +204,15 @@
 | --- | --- | --- |
 | `GET /galleries/:id/artworks` | — | `{artworks: ArtworkDto[]}` |
 | `POST /galleries/:id/artworks` 🔒 | multipart: `image`(파일), `title`, `description`, `slot?` | 201 `ArtworkDto`. 409 `ARTWORK_LIMIT` / `SLOT_TAKEN` / `NO_WALL_SPACE`, 413, 415 |
-| `PATCH /artworks/:id` 🔒 | `{title?, description?, sortOrder?, slot?}` | `ArtworkDto`. `slot` 을 이미 쓰는 번호로 바꾸면 두 작품의 번호가 서로 바뀜 |
+| `PATCH /artworks/:id` 🔒 | `{title?, description?, sortOrder?, slot?, hidden?}` | `ArtworkDto`. `slot` 을 이미 쓰는 번호로 바꾸면 두 작품의 번호가 서로 바뀜. `hidden: true` = 사용자 비공개(나만 보기), `false` = 다시 공개 — 관리자가 숨긴 작품은 풀리지 않음 |
+| `POST /artworks/:id/reports` 🔒 | `{reason: copyright·inappropriate·privacy·spam·other, detail?(500자)}` | 201 `{id, status, createdAt}`. 이메일 인증 필요(403), 볼 수 없는 작품 404, 내 작품 400, 처리 전 같은 신고 409 `ALREADY_REPORTED`, 한 시간 10건·하루 30건 429. 신고만으로 숨겨지지 않음 |
 | `DELETE /artworks/:id` 🔒 | — | 204. 이미지 파일도 삭제 |
 
 - `title` 1~60자, `description` 0~300자, `slot` 0~9 (전시관 안에서 겹치지 않음). `slot` 을 생략하면 빈 번호 중 가장 앞.
 - `slot` 은 이전 형식(layout version 1) 전시관에서는 액자의 자리(정해진 10곳)이고, 액자를 따로 배치한 전시관(version 2)에서는 작품의 순서일 뿐입니다 — 액자는 `PUT /galleries/:id/layout` 의 `frames` 로 옮깁니다. version 2 전시관에 작품을 올리면 서버가 빈 자리를 찾아 겁니다 (그 번호의 예전 자리 → 가까운 빈 자리 → 작은 액자). 어디에도 걸 수 없으면 409 `NO_WALL_SPACE`. 작품을 지우면 그 배치도 함께 지워집니다.
 - **업로드 처리**: 파일 이름과 Content-Type 을 믿지 않고 실제로 디코딩해 JPEG·PNG·WebP 인지 확인합니다. EXIF 방향을 반영한 뒤 긴 변 1600px 이하의 WebP 로 다시 인코딩해 저장하므로 촬영 위치 같은 메타데이터가 남지 않습니다. 저장 이름은 서버가 만든 무작위 값입니다.
 - `imageUrl`: 운영자 작품은 웹의 정적 경로(`/seed/…`), 올린 작품은 `/api/files/galleries/<전시관ID>/<무작위>.webp`.
+- **공개 상태** (0.11.0, D-106): 정상 공개 · 사용자 비공개(`hidden`) · 관리자 숨김 · 삭제 처리. **주인에게 가는 응답**(`GET /galleries/:id`, `/me/galleries`, 작품을 고친 응답)에만 `status`(`active`·`owner_hidden`·`admin_hidden`·`removed`)와 `moderationReason` 이 붙고, 삭제 처리된 작품의 `imageUrl` 은 빈 액자 그림(`/moderation/removed.svg`)입니다. **다른 사람에게 가는 모든 응답**(전시관·거리·광장·탐색·검색·추천·공개 프로필)에서는 정상 공개가 아닌 작품이 빠지고, 대표 이미지와 `artworkCount` 도 정상 공개 작품만 셉니다. 남은 작품의 `slot`·`frames` 는 그대로입니다.
 - 큐레이터 전시의 사진(`/seed/<전시관>/<이름>.webp`)은 같은 이름으로 `<이름>.tex.webp`(1024px)와 `<이름>.thumb.webp`(360px)가 함께 있습니다. 응답에는 큰 파일(1600px)의 주소만 실리고, 화면은 `packages/shared` 의 `artworkImageUrl(주소, 'thumb' | 'texture' | 'full')` 로 쓰임새에 맞는 주소를 얻습니다. 그 밖의 이미지는 같은 함수가 원래 주소를 돌려줍니다.
 
 ## 이미지 파일
@@ -216,7 +220,39 @@
 `GET /files/<저장 키>` → `image/webp`
 
 - DB 에 등록된 키만 내보냅니다. 형식에 맞지 않는 경로(`..` 등)는 404.
-- 전체 공개 전시관의 이미지는 `Cache-Control: public, max-age=31536000, immutable`, 링크 공개는 누구에게나 `private, max-age=3600`, 비공개는 주인에게만 `private, no-store` 로 주고 그 외에는 404.
+- 요청마다 그 파일의 작품과 전시관을 찾아 확인합니다 (0.11.0, D-111): 정상 공개 작품은 전시관을 볼 수 있는 사람에게(전체·링크 공개는 누구나, 비공개는 주인), 사용자 비공개·관리자 숨김은 주인과 관리자에게, 삭제 처리는 관리자에게만. 그 밖에는 404 (숨긴 작품이 있는지 드러내지 않음).
+- 캐시: 전체 공개의 정상 작품 `public, no-cache` + `ETag`(`If-None-Match` 가 같으면 304), 링크 공개 `private, no-cache` + `ETag`, 주인·관리자만 받는 것 `private, no-store`. 숨기면 다음 요청부터 막힙니다. (0.10.0 의 1년 `immutable` 캐시는 없앴습니다)
+- 큐레이터 전시의 이미지(`/seed/…`)는 웹이 주는 CC0 정적 파일이라 이 라우트를 지나지 않습니다.
+
+## 행동 이벤트 (0.11.0, D-107·D-108)
+
+기준 전체는 [`docs/ANALYTICS.md`](ANALYTICS.md). 로그인은 필요 없습니다.
+
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `POST /events` | `{type: 'gallery_enter' \| 'gallery_exit', galleryId}` 또는 `{type: 'artwork_view' \| 'artwork_expand', galleryId, artworkId}` | 200 `{counted, reason?}` (`reason`: `duplicate`·`owner`·`staff`·`no_session`·`not_visible`). `artwork_expand` 는 `view` 결과도 함께. 다른 종류 400, 볼 수 없는 전시관 404, 그 전시관의 작품이 아니면 400. 방문자마다 분당 300번 |
+
+- 시각·체류 시간·방문자는 서버가 정합니다. 브라우저가 보낸 값은 종류와 ID 뿐입니다.
+- 거리 노출(`gallery_impression`)과 검색(`gallery_search`)은 서버가 다른 요청에서 직접 남깁니다.
+- 탭을 닫을 때의 이탈은 `navigator.sendBeacon` 으로 같은 주소에 보냅니다 (같은 출처라 쿠키·Origin 이 함께 감).
+
+## 관리자 (0.11.0, D-105~D-111) 🔒 관리자만
+
+모든 요청이 `users.role = 'admin'` 인지 서버에서 확인합니다 — 로그인 전 401, 그 밖의 회원 403 `FORBIDDEN`. 응답은 `Cache-Control: private, no-store`. 관리자를 만들거나 역할을 바꾸는 API, 조치 이력을 고치거나 지우는 API 는 없습니다 (관리자 지정은 서버에서 `npm run admin:grant -- <이메일>`).
+
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `GET /admin/overview` | — | `AdminOverviewDto`: 회원(실제 회원 / 인증 / 오늘 가입, 관리자·시스템 계정은 따로), 전시관(회원·큐레이터, 공개 범위별), 작품(업로드·큐레이터, 상태별), 오늘 방문, 처리 전 신고, `trend7`·`trend30`(날짜별 방문·노출·조회·확대·검색·방문자, 없는 날 0), 최근 30일 많이 방문한 전시관·많이 조회된 작품 상위 10 |
+| `GET /admin/users?q=&role=&page=&pageSize=` | `q`: 별명·@아이디·이메일, `role`: user·admin·operator | `AdminPage<AdminUserRow>` — 이메일은 `ab***@도메인` 으로 가림 |
+| `GET /admin/galleries?q=&kind=&visibility=&category=&sort=&page=` | `kind`: curator·member, `sort`: recent·visits7·visits | `AdminPage<AdminGalleryRow>` — 소유자, 주제, 공개 범위, 작품 수(숨김 수), 누적·7일 방문, 거리 노출 누적, 마지막 방문일, 수정 시각 |
+| `GET /admin/artworks?q=&status=&kind=&galleryId=&reported=1&sort=&page=` | `status`: active·owner_hidden·admin_hidden·removed, `sort`: recent·views·reports | `AdminPage<AdminArtworkRow>` — 썸네일(숨긴 것도 관리자는 받음), 전시관, 소유자, 상태·사유, 유효 조회, 확대, 처리 전 신고 수, 등록일 |
+| `POST /admin/artworks/:id/moderation` | `{action: 'hide' \| 'remove' \| 'restore', reason(2~500자, 필수), resolveReports?}` | `{id, status, moderationReason, resolvedReportIds}`. 이미 그 상태면 409 `NO_CHANGE`. `resolveReports` 면 그 작품의 처리 전 신고를 "조치 완료" 로 닫음. 감사 로그에 남음 |
+| `GET /admin/reports?status=open\|received\|reviewing\|resolved\|rejected&page=` | — | `AdminPage<AdminReportRow>` — 처리 전이 먼저 |
+| `PATCH /admin/reports/:id` | `{status: 'reviewing' \| 'resolved' \| 'rejected', note?}` | `{id, status, handledAt, resolutionNote}`. 처리한 관리자·시각을 남기고 감사 로그에 씀 |
+| `GET /admin/actions?targetType=&targetId=&page=` | — | `AdminPage<AdminActionRow>` — 모든 관리자의 조치 (관리자·대상·조치·이전·이후·사유·시각), 최근 것부터 |
+
+- `AdminPage<T>` = `{items, page, pageSize, total}`. `pageSize` 기본 20, 최대 50. 목록은 한 쪽씩만 읽습니다.
+- 작품별 조회 수의 조회 함수(`artwork_daily_stats`, `(gallery_id, day)` 인덱스)는 나중에 전시관 주인에게도 줄 수 있게 나눠 두었고, 이번에는 관리자 API 에만 있습니다.
 
 ## 서버 상태
 
@@ -235,7 +271,7 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 ## 아직 없는 것
 
-신고·관리자 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
+회원 정지·전시관 단위 숨김, 소유자용 통계 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
 
 ## 실시간 (WebSocket) — 계획, 미구현
 

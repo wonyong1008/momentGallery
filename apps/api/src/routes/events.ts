@@ -1,0 +1,64 @@
+// POST /api/events — 브라우저가 보내는 행동 이벤트 (D-107). 기준은 docs/ANALYTICS.md.
+// 브라우저가 보낸 값은 종류와 대상 ID 만 쓰고, 나머지(시각·체류 시간·방문자·공개 여부)는 서버가 정한다.
+import { zValidator } from '@hono/zod-validator';
+import { eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { CLIENT_EVENT_TYPES } from '@gallery-town/shared';
+import { recordArtworkExpand, recordArtworkView, recordEnter, recordExit } from '../analytics';
+import { db } from '../db/client';
+import { artworks } from '../db/schema';
+import { requireViewableGallery } from '../galleryData';
+import { badRequest, notFound } from '../lib/errors';
+import { rateLimit } from '../lib/rateLimit';
+import type { AppEnv } from '../session';
+import { isIdLike, onInvalid } from '../validation';
+import { viewerOf } from './discovery';
+
+const id = z.string().refine(isIdLike, { error: 'ID 형식이 올바르지 않습니다.' });
+const eventSchema = z.discriminatedUnion(
+  'type',
+  [
+    z.object({ type: z.literal('gallery_enter'), galleryId: id }),
+    z.object({ type: z.literal('gallery_exit'), galleryId: id }),
+    z.object({ type: z.literal('artwork_view'), galleryId: id, artworkId: id }),
+    z.object({ type: z.literal('artwork_expand'), galleryId: id, artworkId: id }),
+  ],
+  { error: `type 은 ${CLIENT_EVENT_TYPES.join(', ')} 중 하나여야 합니다.` },
+);
+
+export function eventRoutes() {
+  const app = new Hono<AppEnv>();
+
+  /**
+   * 응답의 counted 는 이번 이벤트가 집계에 들어갔는지다 (중복·주인·운영 계정이면 false). 브라우저는 결과를 기다리지 않아도 된다.
+   * 볼 수 없는 전시관(비공개, 없음)은 404 — 비공개 전시관의 통계는 밖에서 만들 수 없다.
+   */
+  app.post('/', zValidator('json', eventSchema, onInvalid), async (c) => {
+    const viewer = viewerOf(c);
+    rateLimit.hit(`events:${viewer.key}`, 300);
+    const ev = c.req.valid('json');
+    const gallery = await requireViewableGallery(ev.galleryId, c.get('user'));
+    switch (ev.type) {
+      case 'gallery_enter':
+        return c.json(await recordEnter(gallery, viewer));
+      case 'gallery_exit':
+        return c.json(await recordExit(gallery, viewer));
+      case 'artwork_view':
+      case 'artwork_expand': {
+        const [artwork] = await db
+          .select({ id: artworks.id, galleryId: artworks.galleryId, ownerHidden: artworks.ownerHidden, moderation: artworks.moderation })
+          .from(artworks)
+          .where(eq(artworks.id, ev.artworkId))
+          .limit(1);
+        if (!artwork) throw notFound('작품을 찾을 수 없습니다.');
+        if (artwork.galleryId !== gallery.id) throw badRequest('그 전시관의 작품이 아닙니다.');
+        if (ev.type === 'artwork_view') return c.json(await recordArtworkView(artwork, gallery.ownerId, viewer));
+        const result = await recordArtworkExpand(artwork, gallery.ownerId, viewer);
+        return c.json({ ...result.expand, view: result.view });
+      }
+    }
+  });
+
+  return app;
+}

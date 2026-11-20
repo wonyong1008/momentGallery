@@ -1,7 +1,9 @@
 // 전시관 조회와 GalleryDto 조립, 소유권 확인.
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import {
+  artworkStatusOf,
   FURNITURE_DATA_VERSION,
+  REMOVED_ARTWORK_IMAGE,
   normalizeDecor,
   normalizeFurniture,
   wallFeaturesOf,
@@ -25,25 +27,42 @@ export const imageUrlOf = (imagePath: string): string => (imagePath.startsWith('
 /** 업로드 파일(Storage 키)인 image_path 만 고른다. */
 export const storageKeysOf = (rows: readonly { imagePath: string }[]): string[] => rows.map((r) => r.imagePath).filter((p) => !p.startsWith('/'));
 
-export function toArtworkDtos(rows: readonly ArtworkRow[], slots: Readonly<Record<string, unknown>>): { artworks: ArtworkDto[]; slots: Record<string, number> } {
+/** 다른 사람에게 보이는 작품(정상 공개)만 고르는 SQL 조건 (D-106) */
+export const visibleArtworkSql = sql`${artworks.ownerHidden} = false and ${artworks.moderation} = 'none'`;
+
+/**
+ * 작품 DTO. withStatus 는 주인에게 보내는 응답이다 — 공개 상태·관리자 조치 사유를 함께 주고,
+ * 삭제 처리된 작품은 이미지 대신 빈 액자 그림을 준다 (주인도 원본을 받지 않는다).
+ */
+export function toArtworkDtos(rows: readonly ArtworkRow[], slots: Readonly<Record<string, unknown>>, opts: { withStatus?: boolean } = {}): { artworks: ArtworkDto[]; slots: Record<string, number> } {
   const resolved = resolveSlots(rows.map((r) => r.id), slots);
   return {
     slots: resolved,
-    artworks: rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      description: r.description,
-      imageUrl: imageUrlOf(r.imagePath),
-      slot: resolved[r.id]!,
-      sortOrder: r.sortOrder,
-    })),
+    artworks: rows.map((r) => {
+      const status = artworkStatusOf(r);
+      return {
+        id: r.id,
+        title: r.title,
+        description: r.description,
+        imageUrl: status === 'removed' ? REMOVED_ARTWORK_IMAGE : imageUrlOf(r.imagePath),
+        slot: resolved[r.id]!,
+        sortOrder: r.sortOrder,
+        ...(opts.withStatus ? { status, moderationReason: r.moderation === 'none' ? null : r.moderationReason } : {}),
+      };
+    }),
   };
 }
+
+/** 응답을 받는 사람. 그 사람이 주인인 전시관은 숨긴 작품까지 상태와 함께, 아니면 정상 공개 작품만 담는다 */
+export interface GalleryViewer {
+  userId: string | null;
+}
+export const PUBLIC_VIEW: GalleryViewer = { userId: null };
 
 export const artworkOrder = [asc(artworks.sortOrder), asc(artworks.createdAt), asc(artworks.id)];
 
 /** 조건에 맞는 전시관을 DTO 로 돌려준다. 운영자 전시관(시드 순서) 먼저, 그다음 최신순. */
-export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[]> {
+export async function loadGalleries(where: SQL | undefined, viewer: GalleryViewer = PUBLIC_VIEW): Promise<GalleryDto[]> {
   const isOperator = sql<boolean>`${users.role} = 'operator'`;
   const rows = await db
     .select({ gallery: galleries, ownerName: users.nickname, isOperator, category: categories.slug })
@@ -69,8 +88,14 @@ export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[
 
   return rows.map(({ gallery, ownerName, isOperator, category }) => {
     const stored = layoutByGallery.get(gallery.id);
-    const { artworks: artworkDtos, slots } = toArtworkDtos(artworksByGallery.get(gallery.id) ?? [], stored?.slots ?? {});
-    const cover = artworkDtos.reduce<ArtworkDto | null>((best, a) => (!best || a.slot < best.slot ? a : best), null);
+    // 주인이 아니면 숨긴 작품(사용자 비공개·관리자 숨김·삭제 처리)은 아예 담지 않는다 — 제목도 이미지 주소도 보내지 않는다.
+    // 남은 작품의 자리(slots·frames)는 저장된 그대로라 배치가 흐트러지지 않고, 숨긴 작품의 자리는 빈 벽으로 보인다.
+    const owner = viewer.userId !== null && viewer.userId === gallery.ownerId;
+    const all = artworksByGallery.get(gallery.id) ?? [];
+    const rowsForViewer = owner ? all : all.filter((a) => artworkStatusOf(a) === 'active');
+    const { artworks: artworkDtos, slots } = toArtworkDtos(rowsForViewer, stored?.slots ?? {}, { withStatus: owner });
+    // 대표 이미지는 다른 사람에게도 보이는 작품 중에서 고른다
+    const cover = artworkDtos.filter((a) => !a.status || a.status === 'active').reduce<ArtworkDto | null>((best, a) => (!best || a.slot < best.slot ? a : best), null);
     // 액자를 따로 배치한 전시관(version 2)은 작품마다 배치를 내보낸다. 지금의 작품 목록과 벽 구조에 맞춰 풀어서 준다
     const frames = currentFrames(stored, artworkDtos.map((a) => a.id), slots, wallFeaturesOf(gallery.theme));
     // 꾸미기 항목은 지금 목록에 있는 값만 내보낸다 (모르는 값은 테마 기본 모습으로 보인다)
@@ -106,8 +131,8 @@ export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[
   });
 }
 
-export async function loadGalleryDto(id: string): Promise<GalleryDto> {
-  const [dto] = await loadGalleries(eq(galleries.id, id));
+export async function loadGalleryDto(id: string, viewer: GalleryViewer = PUBLIC_VIEW): Promise<GalleryDto> {
+  const [dto] = await loadGalleries(eq(galleries.id, id), viewer);
   if (!dto) throw notFound('전시관을 찾을 수 없습니다.');
   return dto;
 }

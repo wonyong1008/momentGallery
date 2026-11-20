@@ -1,7 +1,7 @@
 // 데이터베이스 스키마. drizzle-kit 이 이 파일을 직접 읽으므로 런타임 import 는 drizzle 만 쓴다
 // (공용 패키지는 타입만 가져온다).
 import { sql } from 'drizzle-orm';
-import { check, date, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, bigserial, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { AvatarCustomization, GalleryLayoutData, StreetAssignmentPlan } from '@gallery-town/shared';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -131,9 +131,20 @@ export const artworks = pgTable(
     /** `/` 로 시작하면 웹 앱이 제공하는 정적 경로, 아니면 업로드 파일의 Storage 키 */
     imagePath: text('image_path').notNull(),
     sortOrder: integer('sort_order').notNull().default(0),
+    /** 주인이 다른 사람에게 보이지 않게 한 작품 (사용자 비공개) */
+    ownerHidden: boolean('owner_hidden').notNull().default(false),
+    /** 관리자 조치: none · hidden(관리자 숨김) · removed(삭제 처리). 주인은 바꿀 수 없다 (D-106) */
+    moderation: text('moderation').$type<'none' | 'hidden' | 'removed'>().notNull().default('none'),
+    /** 조치 사유 (주인에게 안내로 보인다) */
+    moderationReason: text('moderation_reason'),
+    moderatedAt: timestamp('moderated_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index('artworks_gallery_sort_idx').on(t.galleryId, t.sortOrder), index('artworks_image_path_idx').on(t.imagePath)],
+  (t) => [
+    index('artworks_gallery_sort_idx').on(t.galleryId, t.sortOrder),
+    index('artworks_image_path_idx').on(t.imagePath),
+    check('artworks_moderation_check', sql`${t.moderation} in ('none', 'hidden', 'removed')`),
+  ],
 );
 
 export const galleryLayouts = pgTable('gallery_layouts', {
@@ -155,6 +166,9 @@ export const galleryDailyStats = pgTable(
     day: date('day').notNull(),
     impressions: integer('impressions').notNull().default(0),
     visits: integer('visits').notNull().default(0),
+    /** 집계된 입장에 이어진 이탈 수와 그 체류 시간의 합(초). 평균 체류 = dwellSeconds ÷ exits */
+    exits: integer('exits').notNull().default(0),
+    dwellSeconds: bigint('dwell_seconds', { mode: 'number' }).notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.galleryId, t.day] }), index('gallery_daily_stats_day_idx').on(t.day)],
 );
@@ -171,6 +185,119 @@ export const streetAssignments = pgTable('street_assignments', {
   plan: jsonb('plan').$type<StreetAssignmentPlan>().notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * 행동 이벤트 원본 (D-107). 집계에 들어간 이벤트만 남긴다 — 걸러진 중복·주인·운영 계정의 이벤트는 저장하지 않는다.
+ * 그래서 일별 집계는 언제든 이 표에서 다시 만들 수 있다 (보존 기간 안에서). 직접 식별 정보(IP·이메일·회원 ID)는 넣지 않고,
+ * 방문자는 날마다 바뀌는 소금으로 만든 해시(visitor)로만 구분한다. 보존 기간이 지나면 지운다 (ANALYTICS_RULES.rawRetentionDays).
+ * 외래 키를 두지 않는다 — 전시관·작품이 지워져도 원본은 보존 기간까지 남고, 나중에 날짜 기준 파티션으로 바꾸기 쉽다.
+ */
+export const analyticsEvents = pgTable(
+  'analytics_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 통계의 날짜 (한국 시간). 파티션·보존 기간의 기준 */
+    day: date('day').notNull(),
+    type: text('type').notNull(),
+    galleryId: text('gallery_id'),
+    artworkId: text('artwork_id'),
+    /** 날마다 바뀌는 소금으로 만든 방문자 해시 (같은 날 같은 사람만 같은 값) */
+    visitor: text('visitor').notNull(),
+    /** member(로그인한 회원) · guest */
+    actor: text('actor').$type<'member' | 'guest'>().notNull(),
+    /** 이벤트별 부가 정보 (체류 초, 검색어, 거리 배정 ID, 조회 경로 등) */
+    props: jsonb('props').$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [
+    // 중복 확인: 같은 방문자·종류·전시관의 최근 이벤트
+    index('analytics_events_dedupe_idx').on(t.visitor, t.type, t.galleryId, t.occurredAt),
+    index('analytics_events_day_type_idx').on(t.day, t.type),
+    index('analytics_events_artwork_idx').on(t.artworkId, t.occurredAt),
+    check('analytics_events_type_check', sql`${t.type} in ('gallery_impression', 'gallery_enter', 'gallery_exit', 'artwork_view', 'artwork_expand', 'gallery_search')`),
+    check('analytics_events_actor_check', sql`${t.actor} in ('member', 'guest')`),
+  ],
+);
+
+/** 방문자 해시의 날짜별 소금. 이틀이 지나면 지워 그 날의 해시를 다시 만들 수 없게 한다 */
+export const analyticsSalts = pgTable('analytics_salts', {
+  day: date('day').primaryKey(),
+  salt: text('salt').notNull(),
+});
+
+/** 작품별·날짜별 유효 조회와 확대 수 */
+export const artworkDailyStats = pgTable(
+  'artwork_daily_stats',
+  {
+    artworkId: text('artwork_id')
+      .notNull()
+      .references(() => artworks.id, { onDelete: 'cascade' }),
+    galleryId: text('gallery_id').notNull(),
+    day: date('day').notNull(),
+    views: integer('views').notNull().default(0),
+    expands: integer('expands').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.artworkId, t.day] }), index('artwork_daily_stats_day_idx').on(t.day), index('artwork_daily_stats_gallery_idx').on(t.galleryId, t.day)],
+);
+
+/** 날짜별 사이트 전체 활동: 방문자 수(회원·비회원)와 검색 수 */
+export const siteDailyStats = pgTable('site_daily_stats', {
+  day: date('day').primaryKey(),
+  memberVisitors: integer('member_visitors').notNull().default(0),
+  guestVisitors: integer('guest_visitors').notNull().default(0),
+  searches: integer('searches').notNull().default(0),
+});
+
+/** 작품 신고 (D-109). 신고만으로는 아무것도 숨기지 않는다 — 관리자가 보고 조치한다 */
+export const artworkReports = pgTable(
+  'artwork_reports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** 작품이 지워지면 null (제목·전시관은 아래에 남긴다) */
+    artworkId: text('artwork_id').references(() => artworks.id, { onDelete: 'set null' }),
+    galleryId: text('gallery_id'),
+    artworkTitle: text('artwork_title').notNull(),
+    reporterId: uuid('reporter_id').references(() => users.id, { onDelete: 'set null' }),
+    reason: text('reason').notNull(),
+    detail: text('detail').notNull().default(''),
+    status: text('status').$type<'received' | 'reviewing' | 'resolved' | 'rejected'>().notNull().default('received'),
+    handledBy: uuid('handled_by').references(() => users.id, { onDelete: 'set null' }),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+    resolutionNote: text('resolution_note'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('artwork_reports_status_idx').on(t.status, t.createdAt),
+    index('artwork_reports_artwork_idx').on(t.artworkId),
+    // 같은 사람이 같은 작품을 처리 전에 두 번 신고할 수 없다
+    uniqueIndex('artwork_reports_open_unique').on(t.artworkId, t.reporterId).where(sql`${t.status} in ('received', 'reviewing')`),
+    check('artwork_reports_reason_check', sql`${t.reason} in ('copyright', 'inappropriate', 'privacy', 'spam', 'other')`),
+    check('artwork_reports_status_check', sql`${t.status} in ('received', 'reviewing', 'resolved', 'rejected')`),
+  ],
+);
+
+/**
+ * 관리자 조치 이력 (D-110). 추가만 한다 — 고치거나 지우는 API 가 없고, DB 트리거가 UPDATE·DELETE 를 거절한다.
+ * 관리자 계정이 지워져도 남도록 외래 키 대신 ID 와 그때의 이름을 적는다.
+ */
+export const adminActions = pgTable(
+  'admin_actions',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    adminId: uuid('admin_id').notNull(),
+    adminName: text('admin_name').notNull(),
+    targetType: text('target_type').$type<'artwork' | 'report'>().notNull(),
+    targetId: text('target_id').notNull(),
+    /** 조치할 때의 대상 이름 (작품 제목 등) */
+    targetLabel: text('target_label').notNull().default(''),
+    action: text('action').notNull(),
+    before: jsonb('before').$type<Record<string, unknown>>().notNull(),
+    after: jsonb('after').$type<Record<string, unknown>>().notNull(),
+    reason: text('reason').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('admin_actions_created_idx').on(t.createdAt), index('admin_actions_target_idx').on(t.targetType, t.targetId)],
+);
 
 export type UserRow = typeof users.$inferSelect;
 export type GalleryRow = typeof galleries.$inferSelect;

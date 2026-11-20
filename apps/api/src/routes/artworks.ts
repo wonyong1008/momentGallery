@@ -3,13 +3,15 @@ import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { db } from '../db/client';
-import { artworks, galleryLayouts } from '../db/schema';
-import { artworkOrder, requireOwnedArtwork, toArtworkDtos } from '../galleryData';
-import { notFound } from '../lib/errors';
+import { artworkStatusOf, REPORT_DETAIL_MAX, REPORT_REASONS } from '@gallery-town/shared';
+import { artworkReports, artworks, galleries, galleryLayouts } from '../db/schema';
+import { artworkOrder, canView, requireOwnedArtwork, toArtworkDtos } from '../galleryData';
+import { badRequest, conflict, isUniqueViolation, notFound } from '../lib/errors';
+import { rateLimit } from '../lib/rateLimit';
 import { resolveSlots } from '../lib/slots';
 import type { Storage } from '../lib/storage';
 import { currentUser, requireVerified, type AppEnv } from '../session';
-import { artworkFields, onInvalid } from '../validation';
+import { artworkFields, isIdLike, onInvalid } from '../validation';
 import { lockGallery, touchGallery } from './galleries';
 
 const patchSchema = z.object({
@@ -17,7 +19,17 @@ const patchSchema = z.object({
   description: artworkFields.description.optional(),
   sortOrder: z.number().int().min(0).max(10_000).optional(),
   slot: artworkFields.slot.optional(),
+  /** 사용자 비공개: true 면 나만 본다. 관리자가 숨긴 작품은 이 값으로 풀리지 않는다 (D-106) */
+  hidden: z.boolean().optional(),
 });
+
+const reportSchema = z.object({
+  reason: z.enum(REPORT_REASONS, { error: '신고 사유를 골라 주세요.' }),
+  detail: z.string().trim().max(REPORT_DETAIL_MAX, { error: `설명은 ${REPORT_DETAIL_MAX}자까지 쓸 수 있습니다.` }).default(''),
+});
+/** 신고 남용 제한: 한 사람이 한 시간에 10건, 하루에 30건 */
+const REPORTS_PER_HOUR = 10;
+const REPORTS_PER_DAY = 30;
 
 export function artworkRoutes(deps: { storage: Storage }) {
   const app = new Hono<AppEnv>();
@@ -32,6 +44,7 @@ export function artworkRoutes(deps: { storage: Storage }) {
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+        ...(input.hidden !== undefined ? { ownerHidden: input.hidden } : {}),
       };
       if (Object.keys(fields).length > 0) await tx.update(artworks).set(fields).where(eq(artworks.id, artwork.id));
 
@@ -55,9 +68,42 @@ export function artworkRoutes(deps: { storage: Storage }) {
           .onConflictDoUpdate({ target: galleryLayouts.galleryId, set: { layoutData, updatedAt: new Date() } });
       }
       await touchGallery(tx, gallery.id);
-      return toArtworkDtos(rows, slots).artworks.find((a) => a.id === self.id)!;
+      return toArtworkDtos(rows, slots, { withStatus: true }).artworks.find((a) => a.id === self.id)!;
     });
     return c.json(dto);
+  });
+
+  /**
+   * 작품 신고 (D-109). 이메일 인증을 마친 회원만, 볼 수 있는 남의 작품만. 처리 전인 같은 신고는 다시 받지 않는다 (409).
+   * 신고만으로는 작품을 숨기지 않는다 — 관리자가 검토하고 조치한다.
+   */
+  app.post('/:id/reports', zValidator('json', reportSchema, onInvalid), async (c) => {
+    const user = currentUser(c);
+    const id = c.req.param('id');
+    const artworkNotFound = () => notFound('작품을 찾을 수 없습니다.');
+    if (!isIdLike(id)) throw artworkNotFound();
+    const [row] = await db
+      .select({ artwork: artworks, gallery: galleries })
+      .from(artworks)
+      .innerJoin(galleries, eq(galleries.id, artworks.galleryId))
+      .where(eq(artworks.id, id))
+      .limit(1);
+    // 볼 수 없는 작품(비공개 전시관, 숨긴 작품)은 없는 것처럼
+    if (!row || !canView(row.gallery, user) || (row.gallery.ownerId !== user.id && artworkStatusOf(row.artwork) !== 'active')) throw artworkNotFound();
+    if (row.gallery.ownerId === user.id) throw badRequest('내 작품은 신고할 수 없습니다. 고치거나 내리려면 내 전시관에서 하세요.');
+    rateLimit.hit(`report-hour:${user.id}`, REPORTS_PER_HOUR, 3600_000);
+    rateLimit.hit(`report-day:${user.id}`, REPORTS_PER_DAY, 86_400_000);
+    const input = c.req.valid('json');
+    try {
+      const [created] = await db
+        .insert(artworkReports)
+        .values({ artworkId: row.artwork.id, galleryId: row.gallery.id, artworkTitle: row.artwork.title, reporterId: user.id, reason: input.reason, detail: input.detail })
+        .returning({ id: artworkReports.id, status: artworkReports.status, createdAt: artworkReports.createdAt });
+      return c.json({ id: created!.id, status: created!.status, createdAt: created!.createdAt.toISOString() }, 201);
+    } catch (err) {
+      if (isUniqueViolation(err)) throw conflict('ALREADY_REPORTED', '이미 신고한 작품입니다. 운영팀이 검토하고 있습니다.');
+      throw err;
+    }
   });
 
   app.delete('/:id', async (c) => {

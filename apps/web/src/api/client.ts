@@ -1,6 +1,6 @@
 // 백엔드(apps/api) 호출. 개발 서버가 /api 를 API 서버로 넘겨주므로 브라우저에는 같은 출처로 보이고,
 // 로그인 세션은 HttpOnly 쿠키로 오간다 (자바스크립트에서 토큰을 다루지 않는다).
-import type { ArtworkDto, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
+import type { AdminActionRow, AdminArtworkRow, AdminGalleryRow, AdminOverviewDto, AdminPage, AdminReportRow, AdminUserRow, ArtworkDto, ClientEventType, ModerationAction, ReportReason, ReportStatus, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
 import { useGame } from '../store';
 
 export class ApiError extends Error {
@@ -116,6 +116,44 @@ export const api = {
     form.append('description', input.description);
     return request<ArtworkDto>('POST', `/galleries/${encodeURIComponent(galleryId)}/artworks`, form);
   },
-  updateArtwork: (id: string, input: { title?: string; description?: string; slot?: number }) => request<ArtworkDto>('PATCH', `/artworks/${encodeURIComponent(id)}`, input),
+  /** 행동 이벤트 (D-107). 서버가 중복·주인·운영 계정을 거른다. 결과를 기다리지 않아도 된다 */
+  event: (input: { type: ClientEventType; galleryId: string; artworkId?: string }) => request<{ counted: boolean }>('POST', '/events', input),
+  reportArtwork: (id: string, input: { reason: ReportReason; detail: string }) => request<{ id: string }>('POST', `/artworks/${encodeURIComponent(id)}/reports`, input),
+  updateArtwork: (id: string, input: { title?: string; description?: string; slot?: number; hidden?: boolean }) => request<ArtworkDto>('PATCH', `/artworks/${encodeURIComponent(id)}`, input),
   deleteArtwork: (id: string) => request<void>('DELETE', `/artworks/${encodeURIComponent(id)}`),
+
+  // ── 관리자 (/admin). 서버가 모든 요청에서 관리자인지 다시 확인한다 ──
+  admin: {
+    overview: () => request<AdminOverviewDto>('GET', '/admin/overview'),
+    users: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminUserRow>>('GET', `/admin/users${query(q)}`),
+    galleries: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminGalleryRow>>('GET', `/admin/galleries${query(q)}`),
+    artworks: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminArtworkRow>>('GET', `/admin/artworks${query(q)}`),
+    reports: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminReportRow>>('GET', `/admin/reports${query(q)}`),
+    actions: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminActionRow>>('GET', `/admin/actions${query(q)}`),
+    moderate: (id: string, input: { action: ModerationAction; reason: string; resolveReports?: boolean }) =>
+      request<{ id: string; status: string; resolvedReportIds: string[] }>('POST', `/admin/artworks/${encodeURIComponent(id)}/moderation`, input),
+    updateReport: (id: string, input: { status: Exclude<ReportStatus, 'received'>; note?: string }) => request<{ id: string }>('PATCH', `/admin/reports/${encodeURIComponent(id)}`, input),
+  },
 };
+
+/** 비어 있지 않은 값만 쿼리 문자열로 */
+function query(q: Record<string, string | number | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') params.set(k, String(v));
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+/**
+ * 페이지를 떠날 때(탭 닫기·새로 고침) 보내는 이벤트. 요청이 끝나기 전에 문서가 사라져도 브라우저가 보내 준다.
+ * 같은 출처라 쿠키가 함께 간다. 보내지 못하면 그냥 둔다 (이탈은 집계에서 빠질 뿐이다).
+ */
+export function sendEventOnUnload(input: { type: ClientEventType; galleryId: string; artworkId?: string }): void {
+  try {
+    const body = new Blob([JSON.stringify(input)], { type: 'application/json' });
+    if (navigator.sendBeacon?.('/api/events', body)) return;
+  } catch {
+    // 아래로
+  }
+  void fetch('/api/events', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }).catch(() => {});
+}

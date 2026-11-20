@@ -1,5 +1,32 @@
 # 변경 내역
 
+## 0.11.0 — 2026-11-20
+
+운영 도구. 관리자 화면(`/admin`), 사용자 행동 이벤트와 일별 통계, 작품 숨김·삭제 처리·복원, 작품 신고, 관리자 조치 이력. 결정은 D-105~D-111, 이벤트와 집계 기준은 `docs/ANALYTICS.md`.
+
+### 추가
+
+- **관리자 화면** `/admin` (3D 없이 따로 받는 화면, PC·모바일): 대시보드(회원·오늘 가입·전시관(회원/큐레이터, 공개 범위별)·작품(회원 업로드/큐레이터, 상태별)·오늘 방문·처리 전 신고, 7일·30일 추이 차트(지표 고르기, 표로 보기), 많이 방문한 전시관·많이 조회된 작품, 집계 기준), 회원·전시관·작품·신고·조치 이력 목록(검색·필터·쪽 나누기, 좁은 화면에서는 카드). 자동으로 다시 불러오지 않음.
+- **관리자 권한** (D-105): `users.role = 'admin'` 만. 모든 `/api/admin/*` 를 서버가 확인(401·403). 관리자 지정은 API 없이 `npm run admin:grant -- <이메일>` / `admin:revoke`.
+- **행동 이벤트** (D-107, D-108): `POST /api/events`(방문·이탈·작품 유효 조회·상세 확대). 거리 노출과 제목 검색은 서버가 직접 남김. 원본 `analytics_events`(집계된 것만, 방문자는 날마다 바뀌는 해시, 90일 보존) + 일별 집계 `gallery_daily_stats`(이탈·체류 추가)·`artwork_daily_stats`·`site_daily_stats`. 웹이 전시관 입장·나가기(탭 닫기 포함)·작품 앞 3초 감상·확대 보기를 알림.
+- **작품 상태** (D-106): 주인의 "숨기기/다시 공개"(내 전시관 패널), 관리자의 숨김·삭제 처리·다시 공개(사유 필수, 삭제 처리는 확인 문구 입력). 숨긴 작품은 다른 사람의 전시관·확대 보기·검색·추천·대표 이미지·작품 수에서 빠지고, 주인에게는 상태와 사유가 보임. 관리자 숨김은 주인이 풀 수 없음.
+- **작품 신고** (D-109): 확대 보기의 "신고"(인증 회원, 사유 5가지 + 설명), 처리 전 중복 409, 한 시간 10건·하루 30건. 관리자는 검토 중·조치 완료·기각, 작품을 숨기면서 신고를 함께 닫기.
+- **관리자 조치 이력** (D-110): 숨김·삭제 처리·복원·신고 상태 변경마다 관리자·대상·이전·이후·사유·시각. 고치거나 지우는 API 없음, DB 트리거가 UPDATE·DELETE 거절.
+- **API**: `GET /api/admin/overview·users·galleries·artworks·reports·actions`, `POST /api/admin/artworks/:id/moderation`, `PATCH /api/admin/reports/:id`, `POST /api/events`, `POST /api/artworks/:id/reports`, `PATCH /api/artworks/:id` 의 `hidden`. `UserDto.isAdmin`, 주인에게 주는 `ArtworkDto.status`·`moderationReason`.
+- 스크립트: `npm run admin:grant`, `admin:revoke`, `analytics:prune`.
+
+### 변경
+
+- **업로드 이미지 캐시** (D-111): 공개 이미지의 1년 캐시(`immutable`)를 `public, no-cache` + ETag 로 바꿈 — 숨기면 바로 막힘. 요청마다 작품 상태까지 확인.
+- 노출·방문의 중복 거르기를 서버 메모리에서 DB 원본으로 옮김 (서버를 다시 켜도 유지, 동시 요청도 한 번). 운영 계정(관리자·운영팀)의 행동도 세지 않음.
+- 통계의 날짜를 한국 시간으로 (0.10.0 은 UTC 날짜).
+- 발견 후보·작품 수·대표 이미지가 정상 공개 작품만 셈 (숨긴 작품만 있는 전시관은 거리·탐색에서 빠짐).
+- 확대 보기에서 신고 양식을 펼치면 그림을 줄여 버튼이 화면 안에 남게 함. 목록 상자(select)에 초점이 있을 때 Space·Enter 가 확대 보기를 닫지 않게 함.
+
+### 마이그레이션
+
+- `0004_admin_analytics`: `artworks.owner_hidden`·`moderation`(CHECK)·`moderation_reason`·`moderated_at`, `gallery_daily_stats.exits`·`dwell_seconds`, 테이블 `analytics_events`·`analytics_salts`·`artwork_daily_stats`·`site_daily_stats`·`artwork_reports`(처리 전 신고 부분 유일 인덱스)·`admin_actions`(추가만 하는 트리거). 기존 행은 모두 정상 공개·0 으로 시작. `0002_discovery`·`0003_user_handles` 위에 그대로 적용됨.
+
 ## 0.10.1 — 2026-11-20
 
 큐레이터 전시 처음 12곳의 작품 교체.

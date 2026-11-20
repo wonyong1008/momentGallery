@@ -11,7 +11,10 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
-    "seed:photos": "node scripts/build-seed-photos.mjs"
+    "seed:photos": "node scripts/build-seed-photos.mjs",
+    "admin:grant": "tsx src/db/setRole.ts grant",
+    "admin:revoke": "tsx src/db/setRole.ts revoke",
+    "analytics:prune": "tsx src/db/pruneAnalytics.ts"
   },
   "dependencies": {
     "@gallery-town/shared": "*",

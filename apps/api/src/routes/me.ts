@@ -70,7 +70,7 @@ export function meRoutes() {
     },
   );
 
-  app.get('/galleries', async (c) => c.json({ galleries: await loadGalleries(eq(galleries.ownerId, currentUser(c).id)) }));
+  app.get('/galleries', async (c) => c.json({ galleries: await loadGalleries(eq(galleries.ownerId, currentUser(c).id), { userId: currentUser(c).id }) }));
 
   return app;
 }

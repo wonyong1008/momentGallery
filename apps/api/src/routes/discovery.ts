@@ -3,6 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { CATEGORY_SLUGS, type CategoryId } from '@gallery-town/shared';
+import { recordSearch, type Viewer } from '../analytics';
 import { browseGalleries, currentStreetAssignment, discoverySections, plazaGalleries, recordStreetView, streetAssignment } from '../discovery';
 import { clientIp } from '../lib/clientIp';
 import { rateLimit } from '../lib/rateLimit';
@@ -11,10 +12,13 @@ import { onInvalid } from '../validation';
 
 /** 같은 사람을 알아보는 키: 로그인했으면 회원 ID, 아니면 접속 주소 (메모리에서 중복을 거르는 데만 쓴다) */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const viewerOf = (c: Context<AppEnv, any, any>) => {
+export const viewerOf = (c: Context<AppEnv, any, any>): Viewer => {
   const user = c.get('user');
-  return { key: user ? `u:${user.id}` : `ip:${clientIp(c)}`, userId: user?.id ?? null };
+  return { key: user ? `u:${user.id}` : `ip:${clientIp(c)}`, userId: user?.id ?? null, staff: user ? user.role !== 'user' : false };
 };
+/** 전시관 응답을 받는 사람 (주인이면 숨긴 작품까지) */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const viewerIdOf = (c: Context<AppEnv, any, any>) => ({ userId: c.get('user')?.id ?? null });
 
 const categoryParam = z.object({ category: z.enum(CATEGORY_SLUGS) });
 const topicsQuery = z.object({
@@ -44,7 +48,7 @@ export function discoveryRoutes() {
   /** 거리에 들어가 건물들을 본 것을 센다 (실제 노출). 같은 사람이 같은 배정을 다시 봐도 한 번만 */
   app.post('/streets/assignments/:id/views', async (c) => {
     const viewer = viewerOf(c);
-    rateLimit.hit(`street-view:${viewer.key}`, 60);
+    rateLimit.hit(`events:${viewer.key}`, 300);
     await recordStreetView(c.req.param('id'), viewer);
     return c.body(null, 204);
   });
@@ -58,7 +62,10 @@ export function discoveryRoutes() {
   /** 공개 전시관 목록·제목 검색 (최신 공개순, 다음 쪽 커서) */
   app.get('/explore', zValidator('query', exploreQuery, onInvalid), async (c) => {
     const { category, q, cursor, limit } = c.req.valid('query');
-    return c.json(await browseGalleries({ category, q, cursor, limit }));
+    const page = await browseGalleries({ category, q, cursor, limit });
+    // 검색어로 첫 쪽을 받은 것을 검색 1번으로 센다 (다음 쪽은 세지 않는다, gallery_search). 기록에 실패해도 목록은 준다
+    if (q?.trim() && !cursor) await recordSearch(q, { category, results: page.items.length }, viewerOf(c)).catch((err: unknown) => console.error('[analytics] 검색 기록 실패:', err));
+    return c.json(page);
   });
 
   return app;
