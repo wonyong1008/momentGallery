@@ -14,6 +14,7 @@ import type { Storage } from './lib/storage';
 import { artworkRoutes } from './routes/artworks';
 import { authRoutes } from './routes/auth';
 import { discoveryRoutes } from './routes/discovery';
+import { userRoutes } from './routes/users';
 import { fileRoutes } from './routes/files';
 import { galleryRoutes } from './routes/galleries';
 import { meRoutes } from './routes/me';
@@ -71,6 +72,7 @@ export function createApp(deps: AppDeps) {
     return c.json({ categories: rows });
   });
   app.route('/api/galleries', galleryRoutes(deps));
+  app.route('/api/users', userRoutes());
   app.route('/api', discoveryRoutes());
   app.route('/api/artworks', artworkRoutes(deps));
   app.route('/api/files', fileRoutes(deps));

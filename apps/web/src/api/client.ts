@@ -1,6 +1,6 @@
 // 백엔드(apps/api) 호출. 개발 서버가 /api 를 API 서버로 넘겨주므로 브라우저에는 같은 출처로 보이고,
 // 로그인 세션은 HttpOnly 쿠키로 오간다 (자바스크립트에서 토큰을 다루지 않는다).
-import type { ArtworkDto, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
+import type { ArtworkDto, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
 import { useGame } from '../store';
 
 export class ApiError extends Error {
@@ -71,7 +71,7 @@ export const api = {
     request<{ user: UserDto } | UserDto>('POST', '/auth/signup', input).then(unwrapUser),
   login: (input: { email: string; password: string }) => request<{ user: UserDto } | UserDto>('POST', '/auth/login', input).then(unwrapUser),
   logout: () => request<void>('POST', '/auth/logout'),
-  updateMe: (input: { nickname?: string; avatar?: AvatarCustomization }) => request<{ user: UserDto } | UserDto>('PATCH', '/me', input).then(unwrapUser),
+  updateMe: (input: { nickname?: string; avatar?: AvatarCustomization; handle?: string | null }) => request<{ user: UserDto } | UserDto>('PATCH', '/me', input).then(unwrapUser),
   changePassword: (input: { currentPassword: string; newPassword: string }) => request<void>('POST', '/me/password', input),
   requestPasswordReset: (email: string) => request<void>('POST', '/auth/password-reset/request', { email }),
   confirmPasswordReset: (token: string, newPassword: string) => request<void>('POST', '/auth/password-reset/confirm', { token, newPassword }),
@@ -90,6 +90,9 @@ export const api = {
   visited: (galleryId: string) => request<void>('POST', `/galleries/${encodeURIComponent(galleryId)}/visits`),
   related: (galleryId: string, limit = 3) => request<{ items: GallerySummaryDto[] }>('GET', `/galleries/${encodeURIComponent(galleryId)}/related?limit=${limit}`).then((r) => r.items),
   discovery: (topics: readonly string[]) => request<DiscoveryDto>('GET', `/discovery${topics.length ? `?topics=${encodeURIComponent(topics.join(','))}` : ''}`),
+  // ── 공개 사용자 (D-103) ──
+  searchUsers: (q: string) => request<{ users: PublicUserDto[] }>('GET', `/users?q=${encodeURIComponent(q)}`).then((r) => r.users),
+  userProfile: (handle: string) => request<PublicProfileDto>('GET', `/users/${encodeURIComponent(handle)}`),
   explore: (opts: { category?: CategoryId; q?: string; cursor?: string | null; limit?: number }) => {
     const params = new URLSearchParams();
     if (opts.category) params.set('category', opts.category);

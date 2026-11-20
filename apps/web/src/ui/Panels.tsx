@@ -16,7 +16,7 @@ import { saveAvatarToAccount, useAuth } from '../api/auth';
 import { useGame, type PanelId } from '../store';
 import { AccountPanel } from './AccountPanel';
 import { AvatarPreview } from './AvatarPreview';
-import { ExplorePanel, useCategoryCounts } from './ExplorePanel';
+import { ExplorePanel, ProfilePanel, useCategoryCounts } from './ExplorePanel';
 
 const TITLES: Record<PanelId, string> = {
   my: '내 전시관',
@@ -24,6 +24,7 @@ const TITLES: Record<PanelId, string> = {
   topics: '주제 선택',
   character: '캐릭터 꾸미기',
   settings: '화면 설정',
+  profile: '공개 프로필',
 };
 
 export function Panels() {
@@ -36,6 +37,7 @@ export function Panels() {
   else if (panel === 'topics') body = <TopicsPanel />;
   else if (panel === 'character') body = <CharacterPanel />;
   else if (panel === 'settings') body = <SettingsPanel />;
+  else if (panel === 'profile') body = <ProfilePanel />;
   else body = <AccountPanel />;
 
   return (

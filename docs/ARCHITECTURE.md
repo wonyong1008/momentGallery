@@ -36,6 +36,8 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
 
 `src/framing.ts` 는 **액자 배치 규칙**입니다 (D-073~D-076). 전시관 방의 크기와 벽, 액자 크기 4종의 치수, 배치 하나가 벽에서 차지하는 사각형(`frameRect`), 걸 수 있는지의 판단(`checkPlacement` — 겹침·간격·벽 끝·높이·문·이름표·창), 가까운 빈 자리(`findSpot`), 걸 수 있는 자리 안내(`suggestSpots`), 저장된 배치를 지금의 작품·벽 구조에 맞춰 푸는 것(`resolveFrames` — 이전 형식 호환 포함)을 순수 함수로 둡니다. 웹은 꾸미기 화면과 3D 장면에서, API 는 저장할 때의 검증과 읽을 때의 풀기에 같은 함수를 씁니다.
 
+`src/handle.ts` 는 **공개 사용자 ID(@handle) 규칙**입니다 (D-103): 정리(`normalizeHandle`), 저장할 수 없는 이유(`handleIssue` — 길이·글자·예약어), 검색어 정리(`handleQuery`). 웹의 입력 안내와 API 의 검증이 같은 함수를 씁니다.
+
 `src/discovery.ts` 는 **전시관 발견 규칙**입니다 (D-099~D-102): 거리 부지 배정(`assignStreet`, 유형별 몫 `STREET_MIX`), 저장된 배정을 지금 볼 수 있는 전시관에 맞추기(`settleAssignment`), 탐색 목록(`discoverySectionsOf`), 기간·배정 ID, 관심 주제. 서버가 결과를 정하고, 서버에 닿지 않을 때 웹이 예시 데이터로 같은 함수를 돌립니다.
 
 `src/furniture.ts` 는 **가구·소품의 카탈로그와 배치 규칙**입니다 (D-092~D-094). 종류 8종의 치수·색·앉는 자리(`FURNITURE_SPECS`), 저장 값 읽기(`normalizeFurniture`), 방에 원래 있는 기본 벤치·화분(`ROOM_FIXTURES`)과 출입구 통로, 둘 수 있는지(`checkFurniture` — 벽·기본 가구·출입구·작품 앞 감상 공간·겹침·통로), 전체 검증(`validateFurniture`), 가까운 빈 자리(`findFurnitureSpot`), 액자 규칙에 가구를 알려 주는 `featuresWithFurniture` 입니다. 회전된 사각형의 계산은 `src/geometry2d.ts` 에 있습니다.
@@ -80,7 +82,7 @@ street_assignments                id = <주제>:<기간>, plan(JSONB) — 거리
 
 | 테이블 | 주요 열 | 제약·인덱스 |
 | --- | --- | --- |
-| `users` | id(uuid), email, nickname, avatar(JSONB), role, email_verified_at | role ∈ user·operator·admin. **email 은 유일하지 않음** |
+| `users` | id(uuid), email, nickname, handle, avatar(JSONB), role, email_verified_at | role ∈ user·operator·admin. **email 은 유일하지 않음**. handle(공개 ID, D-103) UNIQUE·소문자 CHECK, 기존 회원은 null |
 | `auth_identities` | user_id, provider, provider_user_id, password_hash | UNIQUE(provider, provider_user_id), 인덱스(user_id) |
 | `sessions` | id(토큰 해시), user_id, expires_at, last_seen_at, user_agent | 인덱스(user_id) |
 | `password_reset_tokens` | token_hash, user_id, expires_at, used_at | — |
@@ -153,6 +155,7 @@ src/
 ### 5.1 데이터 흐름
 
 - 시작할 때 `data/galleries.ts` 는 번들된 운영자 시드로 채워져 있고, 서버에서는 **광장의 대표 전시관(`GET /api/plaza`)과 거리 배정 6개(`GET /api/streets/:category`, `data/streets.ts`)만** 받아 더합니다. 모든 공개 전시관을 한꺼번에 받지 않습니다 (D-102). 탐색 패널(`ui/ExplorePanel.tsx`)은 `GET /api/discovery`·`GET /api/explore` 로 한 쪽씩 받고, 전시관 안의 추천은 `GET /api/galleries/:id/related`. API 가 없으면 시드로 같은 규칙(`assignStreet`, `discoverySectionsOf`)을 돌려 계속 동작합니다 (D-033).
+- **공개 사용자** (D-103): 탐색 → 검색의 "사용자 @아이디"가 `GET /api/users?q=`, 결과나 `/u/<공개 ID>` 주소가 공개 프로필 패널(`ui/ExplorePanel.tsx` 의 `ProfilePanel`, store 의 `profileHandle`)을 열고 `GET /api/users/:handle` 로 그 사람의 전체 공개 전시관을 받습니다. 공개 ID 는 "내 프로필"에서 정합니다.
 - **발견** (D-099~D-102): 고르는 규칙은 `packages/shared/src/discovery.ts` 의 순수 함수, 후보·수 모으기와 배정 저장은 `apps/api/src/discovery.ts`. 거리 배정은 (주제, 6시간) 마다 서버가 한 번 정해 `street_assignments` 에 저장하고, 웹은 받은 배정을 기간이 끝날 때까지 쓴다(거리에 있는 동안 건물이 바뀌지 않음). 거리에 들어가면 `POST /streets/assignments/:id/views`(실제 노출), 남의 전시관에 들어가면 `POST /galleries/:id/visits`(실제 방문). 관심 주제는 `data/interests.ts`(localStorage)에만 두고 탐색 목록 요청에만 붙인다 — 거리·광장 배정은 모두에게 같다.
 - 목록에 없는 전시관 주소(방금 만든 것, 내 비공개 전시관)는 `GET /api/galleries/:id` 로 따로 받습니다. 없으면 "찾을 수 없음".
 - 전시관을 만들거나 고치면 캐시에 반영하고 `dataVersion` 을 올립니다. 거리의 부지, 건물 간판, 전시관 내부가 이 값을 보고 다시 그려집니다.

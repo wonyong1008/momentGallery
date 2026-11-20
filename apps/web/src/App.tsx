@@ -48,6 +48,8 @@ function parseRoute(pathname: string, missing: ReadonlySet<string>): Route {
   const parts = pathname.split('/').filter(Boolean);
   // 메일의 링크(비밀번호 재설정, 이메일 인증)는 광장 위에 패널을 띄운다.
   if (parts.length === 0 || pathname === '/reset-password' || pathname === '/verify-email') return { scene: 'plaza' };
+  // 공개 프로필 주소(/u/<공개 ID>)는 광장 위에 프로필 패널을 띄운다
+  if (parts.length === 2 && parts[0] === 'u') return { scene: 'plaza' };
   if (parts.length === 2 && parts[0] === 'street') {
     const category = getCategory(parts[1]);
     if (category) return { scene: 'street', category };

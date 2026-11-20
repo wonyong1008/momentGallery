@@ -14,13 +14,15 @@ export const users = pgTable(
     /** 연락용 이메일. 로그인 식별자는 auth_identities 에 있으므로 여기서는 유일하지 않아도 된다. */
     email: text('email').notNull(),
     nickname: text('nickname').notNull(),
+    /** 공개 사용자 ID (@ 없이, 소문자로 저장). 정하지 않으면 null. 중복 불가 (D-103) */
+    handle: text('handle'),
     avatar: jsonb('avatar').$type<AvatarCustomization>().notNull(),
     role: text('role').$type<'user' | 'operator' | 'admin'>().notNull().default('user'),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [check('users_role_check', sql`${t.role} in ('user', 'operator', 'admin')`)],
+  (t) => [check('users_role_check', sql`${t.role} in ('user', 'operator', 'admin')`), unique('users_handle_unique').on(t.handle), check('users_handle_lowercase', sql`${t.handle} = lower(${t.handle})`)],
 );
 
 /**

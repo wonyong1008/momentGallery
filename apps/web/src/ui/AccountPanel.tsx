@@ -1,6 +1,6 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, VISIBILITIES, VISIBILITY_NAMES } from '@gallery-town/shared';
+import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, VISIBILITIES, VISIBILITY_NAMES, HANDLE_MAX, HANDLE_MIN, handleIssue, normalizeHandle } from '@gallery-town/shared';
 import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
@@ -322,6 +322,10 @@ function AuthForms() {
 // ── 프로필 ───────────────────────────────────────────────
 function Profile({ user }: { user: UserDto }) {
   const [nickname, setNickname] = useState(user.nickname);
+  const [handle, setHandle] = useState(user.handle ?? '');
+  const handleSave = useSubmit();
+  const normalized = normalizeHandle(handle);
+  const handleProblem = normalized ? handleIssue(normalized) : null;
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const profile = useSubmit();
@@ -332,6 +336,30 @@ function Profile({ user }: { user: UserDto }) {
       <summary>
         내 프로필 <em>{user.email}</em>
       </summary>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSave.run(async () => {
+            const saved = await api.updateMe({ handle: normalized || null });
+            useAuth.getState().setUser(saved);
+            setHandle(saved.handle ?? '');
+            return saved.handle ? `공개 ID 를 @${saved.handle} 로 정했습니다. 친구가 탐색 → 검색에서 찾을 수 있습니다.` : '공개 ID 를 지웠습니다. 이제 @아이디로 찾을 수 없습니다.';
+          });
+        }}
+      >
+        <Field label="공개 ID (@아이디)" hint={`친구가 @아이디로 나를 찾아 전체 공개 전시관을 볼 수 있습니다. 영문 소문자로 시작, ${HANDLE_MIN}~${HANDLE_MAX}자(소문자·숫자·_). 이메일은 보이지 않습니다.`}>
+          <input value={handle} maxLength={HANDLE_MAX + 1} placeholder="예: mina_photo" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setHandle(e.target.value)} />
+        </Field>
+        {handleProblem && <p className="form-error">{handleProblem}</p>}
+        {handleSave.status}
+        <div className="row">
+          <button type="submit" disabled={handleSave.busy || Boolean(handleProblem) || normalized === (user.handle ?? '')}>
+            {user.handle ? '공개 ID 바꾸기' : '공개 ID 정하기'}
+          </button>
+          {user.handle && <CopyProfileLink handle={user.handle} />}
+        </div>
+      </form>
       <form
         className="form"
         onSubmit={(e) => {
@@ -472,6 +500,28 @@ function MyGallery({ user }: { user: UserDto }) {
         />
       </details>
     </>
+  );
+}
+
+/** 내 공개 프로필 주소 복사 (/u/<공개 ID>) */
+function CopyProfileLink({ handle }: { handle: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = `${window.location.origin}/u/${handle}`;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard
+          .writeText(url)
+          .then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1800);
+          })
+          .catch(() => window.prompt('이 주소를 복사해 공유하세요', url));
+      }}
+    >
+      {copied ? '복사됨' : '프로필 주소 복사'}
+    </button>
   );
 }
 
@@ -774,5 +824,8 @@ function ArtworkRow({
 export function useMailLinks(): void {
   useEffect(() => {
     if (window.location.pathname === '/reset-password' || window.location.pathname === '/verify-email') useGame.getState().setPanel('my');
+    // 공개 프로필 주소 (/u/<공개 ID>)
+    const profile = /^\/u\/([^/]+)\/?$/.exec(window.location.pathname);
+    if (profile) useGame.getState().openProfile(decodeURIComponent(profile[1]!));
   }, []);
 }

@@ -100,6 +100,7 @@ export const toUserDto = (user: UserRow): UserDto => ({
   id: user.id,
   email: user.email,
   nickname: user.nickname,
+  handle: user.handle ?? null,
   avatar: normalizeAvatar(user.avatar),
   emailVerified: user.emailVerifiedAt !== null,
   createdAt: user.createdAt.toISOString(),

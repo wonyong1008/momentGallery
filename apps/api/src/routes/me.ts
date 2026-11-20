@@ -6,10 +6,10 @@ import { db } from '../db/client';
 import { authIdentities, galleries, sessions, users } from '../db/schema';
 import { loadGalleries } from '../galleryData';
 import { verifyPassword } from '../lib/crypto';
-import { badRequest } from '../lib/errors';
+import { badRequest, conflict, isUniqueViolation } from '../lib/errors';
 import { rateLimit } from '../lib/rateLimit';
 import { currentUser, requireAuth, toUserDto, type AppEnv } from '../session';
-import { avatarSchema, nicknameSchema, onInvalid, passwordSchema } from '../validation';
+import { avatarSchema, handleSchema, nicknameSchema, onInvalid, passwordSchema } from '../validation';
 import { PER_IP_PER_MINUTE, setPassword } from './auth';
 
 export function meRoutes() {
@@ -18,17 +18,33 @@ export function meRoutes() {
 
   app.get('/', (c) => c.json(toUserDto(currentUser(c))));
 
-  app.patch('/', zValidator('json', z.object({ nickname: nicknameSchema.optional(), avatar: avatarSchema.optional() }), onInvalid), async (c) => {
-    const user = currentUser(c);
-    const input = c.req.valid('json');
-    if (input.nickname === undefined && input.avatar === undefined) return c.json(toUserDto(user));
-    const [updated] = await db
-      .update(users)
-      .set({ ...(input.nickname !== undefined ? { nickname: input.nickname } : {}), ...(input.avatar ? { avatar: input.avatar } : {}), updatedAt: new Date() })
-      .where(eq(users.id, user.id))
-      .returning();
-    return c.json(toUserDto(updated!));
-  });
+  app.patch(
+    '/',
+    zValidator('json', z.object({ nickname: nicknameSchema.optional(), avatar: avatarSchema.optional(), handle: handleSchema.nullable().optional() }), onInvalid),
+    async (c) => {
+      const user = currentUser(c);
+      const input = c.req.valid('json');
+      if (input.nickname === undefined && input.avatar === undefined && input.handle === undefined) return c.json(toUserDto(user));
+      // 공개 ID 는 자주 바꾸지 못하게 한다 (다른 사람이 찾던 주소가 계속 바뀌지 않게, 빈 ID 를 훑지 못하게)
+      if (input.handle !== undefined && input.handle !== user.handle) rateLimit.hit(`handle-change:user:${user.id}`, 10, 60 * 60 * 1000);
+      try {
+        const [updated] = await db
+          .update(users)
+          .set({
+            ...(input.nickname !== undefined ? { nickname: input.nickname } : {}),
+            ...(input.avatar ? { avatar: input.avatar } : {}),
+            ...(input.handle !== undefined ? { handle: input.handle } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, user.id))
+          .returning();
+        return c.json(toUserDto(updated!));
+      } catch (err) {
+        if (isUniqueViolation(err)) throw conflict('HANDLE_TAKEN', '이미 다른 사람이 쓰는 공개 ID 입니다. 다른 ID 를 골라 주세요.');
+        throw err;
+      }
+    },
+  );
 
   // 현재 비밀번호를 확인하고 바꾼 뒤, 이 세션을 뺀 나머지 세션을 모두 끊는다.
   app.post(

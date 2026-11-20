@@ -11,6 +11,8 @@ export * from './furniture';
 export * from './geometry2d';
 // 전시관 발견: 거리 부지 배정, 추천 목록, 관심 주제 (D-099~D-102)
 export * from './discovery';
+// 공개 사용자 ID (@handle) 규칙 (D-103)
+export * from './handle';
 // 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소
 export * from './seed';
 
@@ -150,6 +152,8 @@ export interface UserDto {
   id: string;
   email: string;
   nickname: string;
+  /** 공개 사용자 ID (@ 없이). 정하지 않았으면 null — 다른 사람이 @아이디로 찾을 수 없다 */
+  handle: string | null;
   avatar: AvatarCustomization;
   /** 이메일 주소 소유를 확인했는지. false 면 전시관 만들기·사진 올리기를 할 수 없다 */
   emailVerified: boolean;
@@ -249,6 +253,19 @@ export interface GallerySummaryDto {
   artworkCount: number;
   publishedAt: string | null;
   createdAt: string;
+}
+
+/** 다른 사람에게 보이는 사용자 정보. 이메일·내부 ID·인증 상태는 담지 않는다 (D-103) */
+export interface PublicUserDto {
+  handle: string;
+  nickname: string;
+  /** 전체 공개 전시관 수 */
+  publicGalleryCount: number;
+}
+
+/** 공개 프로필: 그 사람의 전체 공개 전시관 (링크 공개·비공개는 빠진다) */
+export interface PublicProfileDto extends PublicUserDto {
+  galleries: GallerySummaryDto[];
 }
 
 /** 다음 쪽을 받을 때 넘기는 값이 있는 목록 */

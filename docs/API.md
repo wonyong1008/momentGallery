@@ -63,9 +63,21 @@
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
 | `GET /me` | — | `UserDto` |
-| `PATCH /me` | `{nickname?, avatar?}` | `UserDto` |
+| `PATCH /me` | `{nickname?, avatar?, handle?}` | `UserDto` (`handle`: 공개 ID, 위 "공개 사용자". 409 `HANDLE_TAKEN`) |
 | `POST /me/password` | `{currentPassword, newPassword}` | 204. 이 브라우저를 뺀 다른 세션이 모두 끊김 |
 | `GET /me/galleries` | — | `{galleries: GalleryDto[]}` (공개·비공개 모두) |
+
+## 공개 사용자 (0.10.0, D-103)
+
+로그인하지 않아도 쓸 수 있습니다. 응답에는 공개 ID·별명·전시관 요약만 들어 있고 이메일·내부 ID·인증 상태는 없습니다. 공개 ID 가 없는 회원과 운영팀 계정은 나오지 않습니다.
+
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `GET /users?q=<검색어>` | `q`: @아이디 앞부분 (맨 앞 @ 는 떼고 소문자로, 소문자·숫자·_ 가 아닌 글자가 있으면 빈 결과) | `{users: PublicUserDto[]}` 최대 10명, 정확히 같은 ID 가 먼저. `PublicUserDto = {handle, nickname, publicGalleryCount}` |
+| `GET /users/:handle` | — | `PublicProfileDto = {handle, nickname, publicGalleryCount, galleries: GallerySummaryDto[]}` 그 사람의 **전체 공개** 전시관 (최근에 공개한 것부터, 작품이 없는 것도 포함). 링크 공개·비공개는 빠짐. 없으면 404 |
+
+- 공개 ID 는 `PATCH /me` 의 `handle` 로 정합니다 (위 "내 정보"). 영문 소문자로 시작하는 3~20자(소문자·숫자·_), 앞의 `@`·공백은 떼고 소문자로 저장합니다. 예약어(`admin`, `gallerytown`, `curator` 등)·형식 오류는 400, 이미 쓰는 ID(대소문자 무관)는 409 `HANDLE_TAKEN`, `null` 이면 지웁니다. 한 시간에 10번까지 바꿀 수 있습니다.
+- 웹 주소 `/u/<공개 ID>` 는 광장 위에 그 사람의 공개 프로필을 띄웁니다.
 
 ## 주제
 

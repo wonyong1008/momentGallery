@@ -25,7 +25,7 @@
 | 시간대·계절 설정 분리 (낮·봄이 기본, 나머지는 설정값만) | 🟡 고르는 화면 없음 |
 | 전시관 꾸미기 모드 (위에서 보기·둘러보기 카메라, 액자 스타일·벽 색·바닥 선택, 저장·복원) | ✅ |
 | 가구·소품 배치 (8종, 미리 보기·옮기기·회전·색·치우기, 벽·출입구·감상 공간·겹침·통로 규칙, 서버 검증, 캐릭터·NPC 충돌과 앉기) | ✅ PC·모바일 크기에서 확인 (FPS·NPC 가 소파에 앉는 모습은 세션 12 에서). 실기기 터치는 미확인 |
-| 전시관 발견 (공개 범위 3가지, 서버가 정해 나눠 쓰는 거리 배정, 추천·새로 공개·새롭게 발견·큐레이터 섞기, 탐색·제목 검색·페이지, 실제 노출·방문 수, 가벼운 개인화) | ✅ PC·모바일 크기에서 확인. "더 보기"는 API 테스트로만 |
+| 전시관 발견 (공개 범위 3가지, 공개 사용자 ID(@아이디) 검색과 공개 프로필, 서버가 정해 나눠 쓰는 거리 배정, 추천·새로 공개·새롭게 발견·큐레이터 섞기, 탐색·제목 검색·페이지, 실제 노출·방문 수, 가벼운 개인화) | ✅ PC·모바일 크기에서 확인. "더 보기"는 API 테스트로만 |
 | 액자 배치 (크기 4종, 벽 위의 자유 위치, 겹침·문·창 규칙, 끌어서 옮기기, 작품별 액자 스타일, 저장하지 않은 변경 보호) | ✅ PC·모바일 크기에서 확인. 실기기 터치 끌기는 미확인 |
 | 3D 글자(안내판·간판·이름표·명패)가 잘리거나 가리지 않음, 점검 도구 `__audit()` | ✅ 광장·거리·내부 테마 7종을 PC·모바일 크기에서 확인 |
 | 실시간 멀티플레이어 | ⬜ |
@@ -59,7 +59,7 @@
 
 ### 검증
 
-자동 테스트: 웹 192개(15개 늘어남, `game/discovery.test.ts`), API 136개(17개, `test/discovery.test.ts`) 통과. 타입 검사·빌드 통과. 마이그레이션을 개발 DB 에 적용(전시관 31곳 모두 전체 공개 그대로, `published_at` 채워짐). 브라우저는 이미 떠 있던 웹(5173)·API(8787)에서, 이번에는 미리보기 창이 화면에 보이는 상태였습니다 (requestAnimationFrame 초당 61). 화면 캡처는 `docs/screenshots/0.10.0/`.
+자동 테스트: 웹 195개(18개 늘어남, `game/discovery.test.ts`·`game/handle.test.ts`), API 143개(24개, `test/discovery.test.ts`·`test/users.test.ts`) 통과. 타입 검사·빌드 통과. 마이그레이션을 개발 DB 에 적용(전시관 31곳 모두 전체 공개 그대로, `published_at` 채워짐). 브라우저는 이미 떠 있던 웹(5173)·API(8787)에서, 이번에는 미리보기 창이 화면에 보이는 상태였습니다 (requestAnimationFrame 초당 61). 화면 캡처는 `docs/screenshots/0.10.0/`.
 
 | # | 완료 기준 | 결과 |
 | --- | --- | --- |
@@ -79,6 +79,18 @@
 | 14 | 기존 기능 유지 | 기존 테스트 전부 통과. 가구 9개 전시관이 그대로 열리고 NPC 가 가구에 앉음, 꾸미기 패널은 이번에 바꾸지 않음 |
 
 시작할 때 네트워크: `/api/plaza`, `/api/streets/<주제>` 6개만 (전체 목록 요청 없음). 개발 모드의 React StrictMode 때문에 일부 요청이 두 번씩 나가지만 서버가 같은 사람의 노출·방문을 한 번만 셉니다.
+
+### 공개 사용자 ID(@아이디)와 공개 프로필 (0.10.0 에 더함, D-103)
+
+0.10.0 을 커밋·푸시(`31e531c`)한 뒤, 합의했던 "친구 @아이디 검색"이 빠져 있다는 확인 요청을 받았습니다. 구현되어 있지 않아 같은 버전에 더했습니다.
+
+- **데이터**: `users.handle`(마이그레이션 `0003_user_handles`: null 허용, UNIQUE, 소문자 CHECK). 기존 회원은 null 그대로이고 서버가 자동으로 만들지 않습니다 — "내 프로필"에서 직접 정합니다 (안전한 설정 방법). 규칙은 `packages/shared/src/handle.ts`(3~20자, 영문 소문자로 시작, 소문자·숫자·_, 예약어 불가, 앞의 @ 와 공백은 떼고 소문자로).
+- **API**: `PATCH /api/me` 의 `handle`(중복 409 `HANDLE_TAKEN`, null 이면 지움, 한 시간에 10번), 비로그인도 쓰는 `GET /api/users?q=`(앞부분, 10명)·`GET /api/users/:handle`(전체 공개 전시관만). 응답은 공개 ID·별명·전시관 요약뿐이고 운영팀 계정은 나오지 않습니다.
+- **웹**: 탐색 → 검색의 "전시관 제목 / 사용자 @아이디", 공개 프로필 패널(전시관을 누르면 바로 입장), `/u/<공개 ID>` 주소, "내 프로필"의 공개 ID 입력(규칙 안내를 바로 보여 줌)·"프로필 주소 복사".
+- **검증**: API 테스트 7개(`test/users.test.ts`), 웹 단위 테스트 3개(`game/handle.test.ts`). 화면: 잘못된 ID 의 안내(`pc-handle-invalid`) → `@QA_Tester` 가 `qa_tester` 로 저장(`pc-handle-saved`) → 로그아웃 상태에서 `@qa` 로 찾기(`pc-user-search-anon`, 이메일 없음) → 공개 프로필(`pc-public-profile`) → 전시관 입장, 꾸미기 버튼 없음(`pc-visit-from-profile-no-decor`) → 모바일 크기에서 `/u/qa_tester` 주소로 바로 열기(`mobile-profile-link`), `/u/nobody_here` 는 "찾을 수 없습니다".
+- **검증하다 본 것**: 한 테이블만 고르는 질의에서 drizzle 이 하위 질의의 열 이름에 테이블을 붙이지 않아 공개 전시관 수가 틀린 열을 보았습니다(테스트가 잡음) → 하위 질의의 이름을 직접 적었습니다. 공개 ID 입력에서 오류 문구가 사라질 때 버튼 위치가 바뀝니다(동작에는 문제 없음).
+- **검증용 데이터 정리**: 의존 관계(세션 2, 로그인 수단 2, 인증 토큰 2, 노출·방문 1행, 작품 4·업로드 파일 4, 거리 배정 1곳의 언급)를 먼저 확인하고, 주인 계정으로 전시관 삭제 API(업로드 파일까지 지움) → 회원 2명을 ID·이메일·역할로 한정해 삭제. 남은 것: 운영팀 1명, 큐레이터 전시관 30곳, 회원 0명. 거리 배정에 남은 언급은 읽을 때 빈 자리로 처리됩니다.
+- 한 사람이 만들 수 있는 전시관은 여전히 1개(`LIMITS.galleriesPerUser`)라 프로필 목록은 지금 많아야 한 곳이지만, 한도를 올리면 그대로 여러 곳이 나옵니다.
 
 ### 검증하다 찾아 고친 것
 
@@ -101,7 +113,7 @@
 
 | 구분 | 파일 |
 | --- | --- |
-| 새로 만듦 | `packages/shared/src/discovery.ts`, `apps/api/src/discovery.ts`, `apps/api/src/routes/discovery.ts`, `apps/api/src/lib/clientIp.ts`, `apps/api/drizzle/0002_discovery.sql`(+meta), `apps/api/test/discovery.test.ts`, `apps/web/src/data/streets.ts`, `data/interests.ts`, `ui/ExplorePanel.tsx`, `game/discovery.test.ts`, `docs/screenshots/0.10.0/*` |
+| 새로 만듦 | `packages/shared/src/discovery.ts`, `handle.ts`, `apps/api/src/discovery.ts`, `routes/users.ts`, `drizzle/0003_user_handles.sql`, `test/users.test.ts`, `apps/web/src/game/handle.test.ts`, `apps/api/src/routes/discovery.ts`, `apps/api/src/lib/clientIp.ts`, `apps/api/drizzle/0002_discovery.sql`(+meta), `apps/api/test/discovery.test.ts`, `apps/web/src/data/streets.ts`, `data/interests.ts`, `ui/ExplorePanel.tsx`, `game/discovery.test.ts`, `docs/screenshots/0.10.0/*` |
 | 공용 | `packages/shared/src/index.ts` (공개 범위, 요약·배정·탐색 DTO) |
 | API | `db/schema.ts`, `db/seed.ts`, `galleryData.ts`(`canView`, DTO), `routes/galleries.ts`(공개 범위, 방문, 같은 주제 추천), `routes/files.ts`, `routes/auth.ts`(주소 함수 이동), `validation.ts`, `app.ts`, `test/helpers.ts`, `test/galleries.test.ts`(DTO 모양) |
 | 웹 | `data/galleries.ts`, `api/client.ts`, `game/layouts/streetLayout.ts`, `plazaLayout.ts`, `scenes/StreetScene.tsx`, `PlazaScene.tsx`, `GalleryScene.tsx`(방문·관심 주제), `ui/Panels.tsx`, `Hud.tsx`, `AccountPanel.tsx`, `App.tsx`, `styles.css`, 테스트의 전시관 모양 |
@@ -190,7 +202,7 @@ Claude 데스크톱 앱 내장 Chromium. **이번 측정 동안 미리보기 창
 - **실제 휴대폰·태블릿의 손가락 끌기** (모바일 크기 에뮬레이션에서 마우스로만), 품질 "보통". — 아직 미확인 (TODO)
 - ~~**NPC 가 사용자가 놓은 소파에 앉는 모습**~~ → **세션 12 에서 확인**: 가구 9개 전시관을 지켜보다 105초 만에 NPC 가 연두색 소파(`f_9RhGiNYEQl`)에 앉음 (`docs/screenshots/0.9.0/pc-npc-sits-on-sofa.jpg`). 가구 15개를 모두 놓은 상태, 다크·클래식 등 다른 테마에서의 가구 색감은 아직 미확인.
 - 저장 중 서버가 꺼졌을 때의 실패 표시 (기존 꾸미기 저장과 같은 경로라 다시 보지 않음).
-- 검증용 계정 정리: 로컬 DB 에 `qa-furniture-…@example.test` 계정 두 개(하나는 인증 전)와 전시관 하나가 남아 있습니다. 지우는 명령은 실행 권한 확인에서 막혀 실행하지 않았습니다 (TEST_PLAN F 의 정리 명령으로 지울 수 있음).
+- ~~검증용 계정 정리~~ → **세션 12 에서 정리**: 사용자 허락을 받아 `qa-furniture-…@example.test` 계정 두 개와 "가구 시험 전시관"(업로드 파일 4개 포함)을 지웠습니다. 운영팀 계정과 큐레이터 전시관 30곳은 그대로입니다.
 
 ### 알려진 한계
 

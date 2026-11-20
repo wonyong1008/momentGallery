@@ -10,8 +10,11 @@ import {
   type DiscoveryDto,
   type DiscoverySection,
   type GallerySummaryDto,
+  type PublicProfileDto,
+  type PublicUserDto,
+  handleQuery,
 } from '@gallery-town/shared';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { CATEGORIES, getCategory } from '../data/categories';
 import { exampleGalleries } from '../data/galleries';
 import { myInterests } from '../data/interests';
@@ -78,7 +81,7 @@ function exampleBrowse(opts: { category?: CategoryId; q?: string; cursor?: strin
 
 const isFresh = (g: GallerySummaryDto) => !g.isOperator && g.publishedAt !== null && Date.now() - Date.parse(g.publishedAt) < DISCOVERY_SETTINGS.newWindowDays * 86_400_000;
 
-function GalleryRow({ g }: { g: GallerySummaryDto }) {
+export function GalleryRow({ g }: { g: GallerySummaryDto }) {
   const category = getCategory(g.category);
   return (
     <button type="button" className="gallery-row" onClick={() => goTo(`/gallery/${g.id}`)}>
@@ -218,7 +221,73 @@ export function galleryIdFrom(text: string): string | null {
   return /^[A-Za-z0-9_-]{1,80}$/.test(t) ? t : null;
 }
 
+/** @아이디로 사용자를 찾는다 (D-103). 결과를 누르면 공개 프로필 */
+function UserSearch() {
+  const source = useGame((s) => s.gallerySource);
+  const [text, setText] = useState('');
+  const [result, setResult] = useState<PublicUserDto[] | null>(null);
+  const [error, setError] = useState('');
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const q = handleQuery(text);
+    if (!q) {
+      setResult([]);
+      return;
+    }
+    setError('');
+    try {
+      setResult(await api.searchUsers(q));
+    } catch {
+      setError(source === 'server' ? '사용자를 찾지 못했습니다. 잠시 후 다시 시도해 주세요.' : '서버에 연결되어 있지 않아 사용자를 찾을 수 없습니다.');
+    }
+  };
+  return (
+    <>
+      <form className="search-row" onSubmit={(e) => void submit(e)} role="search">
+        <input type="search" maxLength={21} placeholder="@아이디" aria-label="사용자 공개 ID 검색" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+        <button type="submit" className="primary">
+          찾기
+        </button>
+      </form>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      {result && result.length === 0 && <p className="panel-note">그 @아이디로 시작하는 사용자가 없습니다.</p>}
+      {result?.map((u) => (
+        <button type="button" key={u.handle} className="user-row" onClick={() => useGame.getState().openProfile(u.handle)}>
+          <i aria-hidden>{u.nickname.slice(0, 1)}</i>
+          <span>
+            <strong>@{u.handle}</strong>
+            <em>
+              {u.nickname} · 공개 전시관 {u.publicGalleryCount}곳
+            </em>
+          </span>
+        </button>
+      ))}
+    </>
+  );
+}
+
 function Search() {
+  const [mode, setMode] = useState<'gallery' | 'user'>('gallery');
+  return (
+    <>
+      <div className="chip-row" role="radiogroup" aria-label="무엇을 찾을까요">
+        <button type="button" role="radio" aria-checked={mode === 'gallery'} className={mode === 'gallery' ? 'chip selected' : 'chip'} onClick={() => setMode('gallery')}>
+          전시관 제목
+        </button>
+        <button type="button" role="radio" aria-checked={mode === 'user'} className={mode === 'user' ? 'chip selected' : 'chip'} onClick={() => setMode('user')}>
+          사용자 @아이디
+        </button>
+      </div>
+      {mode === 'gallery' ? <GallerySearch /> : <UserSearch />}
+    </>
+  );
+}
+
+function GallerySearch() {
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   const [address, setAddress] = useState('');
@@ -306,4 +375,57 @@ export function useCategoryCounts(): Record<CategoryId, number> | null {
     };
   }, [key, source]);
   return counts;
+}
+
+
+/**
+ * 공개 프로필 패널: 그 사람의 @아이디·별명과 전체 공개 전시관 (D-103). 링크 공개·비공개 전시관은 서버가 뺀다.
+ * 친구 추가·팔로우는 없다.
+ */
+export function ProfilePanel() {
+  const handle = useGame((s) => s.profileHandle);
+  const [state, setState] = useState<{ handle: string; profile: PublicProfileDto | null; error: string } | null>(null);
+  useEffect(() => {
+    if (!handle) return;
+    let alive = true;
+    setState(null);
+    api
+      .userProfile(handle)
+      .then((profile) => alive && setState({ handle, profile, error: '' }))
+      .catch((e: unknown) => alive && setState({ handle, profile: null, error: e instanceof ApiError && e.status === 404 ? `@${handle} 사용자를 찾을 수 없습니다.` : '프로필을 받지 못했습니다. 잠시 후 다시 시도해 주세요.' }));
+    return () => {
+      alive = false;
+    };
+  }, [handle]);
+  if (!handle) return <p className="panel-note">찾을 사용자를 고르세요.</p>;
+  if (!state) return <p className="panel-note">불러오는 중…</p>;
+  const back = (
+    <button type="button" className="link" onClick={() => useGame.getState().setPanel('explore')}>
+      ← 탐색으로
+    </button>
+  );
+  if (!state.profile)
+    return (
+      <>
+        <p className="form-error" role="alert">
+          {state.error}
+        </p>
+        {back}
+      </>
+    );
+  const p = state.profile;
+  return (
+    <>
+      <div className="profile-head">
+        <i aria-hidden>{p.nickname.slice(0, 1)}</i>
+        <span>
+          <strong>{p.nickname}</strong>
+          <em>@{p.handle}</em>
+        </span>
+      </div>
+      <h3>전체 공개 전시관 {p.publicGalleryCount}곳</h3>
+      {p.galleries.length === 0 ? <p className="panel-note">아직 전체 공개한 전시관이 없습니다.</p> : p.galleries.map((g) => <GalleryRow key={g.id} g={g} />)}
+      {back}
+    </>
+  );
 }

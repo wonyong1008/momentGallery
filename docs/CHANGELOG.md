@@ -13,17 +13,19 @@
 - **API**: `GET /api/discovery`, `GET /api/explore`(keyset 커서), `GET /api/streets/assignments/:id`, `POST /api/streets/assignments/:id/views`, `POST /api/galleries/:id/visits`, `GET /api/galleries/:id/related`.
 - **실제 노출·방문 수** (`gallery_daily_stats`): 거리에서 본 것과 다른 사람이 들어온 것만, 같은 사람의 되풀이는 거름. 화면·응답에는 내보내지 않음.
 - **가벼운 개인화**: 이 브라우저에서 들어가 본 주제만 기억해 탐색 목록에만 반영 (서버 저장 없음, 거리 배정에는 쓰지 않음).
+- **공개 사용자 ID(@아이디)와 공개 프로필** (D-103): "내 프로필"에서 이메일과 별개의 공개 ID 를 정하고(중복 불가, 기존 회원은 비어 있다가 직접 정함), 탐색 → 검색의 "사용자 @아이디"로 찾아 그 사람의 전체 공개 전시관을 보고 바로 입장. `/u/<공개 ID>` 주소, `GET /api/users?q=`, `GET /api/users/:handle`, `PATCH /api/me` 의 `handle`. 이메일·내부 ID 는 내보내지 않음. 친구 추가·팔로우는 없음.
 
 ### 변경
 
 - 웹이 시작할 때 공개 전시관 전체(`GET /api/galleries`)를 받지 않고 광장 6곳과 거리 배정 6개만 받습니다. `GET /api/galleries` 는 호환용으로 남깁니다.
 - 전시관 안의 "다른 전시관 추천"을 서버가 같은 주제에서 고릅니다.
-- DTO 에 `visibility`·`publishedAt` 추가 (`isPublic` 은 그대로). 요청은 `visibility` 와 이전의 `isPublic` 을 모두 받습니다.
+- DTO 에 `visibility`·`publishedAt` 추가 (`isPublic` 은 그대로). `UserDto` 에 `handle` 추가. 요청은 `visibility` 와 이전의 `isPublic` 을 모두 받습니다.
 - 처음 공개한 시각(`published_at`)은 수정하거나 내렸다 다시 공개해도 바뀌지 않습니다.
 - 라디오 버튼이 일반 입력창 스타일을 받지 않게 고쳤습니다 (공개 범위 선택지).
 
 ### 마이그레이션
 
+- `0003_user_handles`: `users.handle`(null 허용, UNIQUE, 소문자 CHECK). 기존 회원은 null 그대로.
 - `0002_discovery`: `galleries.visibility` 에 `unlisted` 허용, `galleries.published_at`(기존 전체 공개 전시관은 만든 시각으로 채움), 인덱스 `(visibility, published_at, id)`, 테이블 `gallery_daily_stats`·`street_assignments`. 기존 공개·비공개 값은 바꾸지 않습니다.
 
 ## 0.9.0 — 2026-11-20
