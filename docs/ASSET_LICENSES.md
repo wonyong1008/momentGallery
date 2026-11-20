@@ -1,6 +1,6 @@
 # 에셋 출처와 라이선스
 
-최종 확인: 2026-11-19
+최종 확인: 2026-11-20 (0.5.0 — 새로 들여온 외부 에셋 없음)
 
 ## 원칙
 
@@ -18,8 +18,8 @@
 
 | 파일 | 용도 | 원본 | 용량 |
 | --- | --- | --- | --- |
-| `wood_floor.jpg` | 우드·다크·브릭 테마 바닥 | <https://polyhaven.com/a/wood_floor> | 268 KB |
-| `laminate_floor_02.jpg` | 화이트·세이지 테마 바닥 | <https://polyhaven.com/a/laminate_floor_02> | 289 KB |
+| `wood_floor.jpg` | 클래식·다크·브릭 테마 바닥, 꾸미기의 "짙은 원목" 바닥 | <https://polyhaven.com/a/wood_floor> | 268 KB |
+| `laminate_floor_02.jpg` | 화이트·우드·세이지 테마 바닥, 꾸미기의 "밝은 원목" 바닥 | <https://polyhaven.com/a/laminate_floor_02> | 289 KB |
 | `grey_plaster.jpg` | 다크 테마 벽 | <https://polyhaven.com/a/grey_plaster> | 593 KB |
 | `red_brick_03.jpg` | 브릭 테마 벽 | <https://polyhaven.com/a/red_brick_03> | 583 KB |
 
@@ -32,7 +32,7 @@
 | 운영자 전시관 작품 72점 (SVG) | 시드 기반 스크립트가 도형으로 그림 | `apps/web/scripts/generate-seed-art.mjs` → `apps/web/public/seed/` |
 | 3D 모델 전부 (캐릭터와 머리카락·옷·신발, 건물, 게이트, 분수, 나무, 꽃, 화분, 가구, 조명, 산, 구름) | three.js 기본 도형을 코드로 변형·조합 | `apps/web/src/three/` (`avatarGeometry.ts`, `Fountain.tsx`, `Scenery.tsx`, `GalleryBuilding.tsx`), `apps/web/src/scenes/` |
 | 그림 텍스처 (Gallery Town 깃발, 줄무늬 차양, 분수 물막, 전시관 창밖 풍경) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
-| 무늬 텍스처 (돌바닥, 타일, 잔디, 마루, 기와, 회벽, 벽돌, 콘크리트) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
+| 무늬 텍스처 (돌바닥, 타일, 잔디, 마루, 기와, 회벽, 벽돌, 콘크리트, 카펫) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
 | 간판·명패 글자 | 캔버스 + 시스템 글꼴 (폰트 파일 없음) | `apps/web/src/three/textTexture.ts` |
 | 아이콘, 파비콘 | 직접 그린 SVG | `apps/web/src/ui/Hud.tsx`, `apps/web/public/favicon.svg` |
 

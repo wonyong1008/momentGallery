@@ -38,6 +38,9 @@ export const FRAME_SLOTS: FrameSlot[] = [
   slot(4.5, ROOM.halfD, 0, -1),
 ];
 
+/** 액자 슬롯의 이름 (FRAME_SLOTS 와 같은 순서). 자리를 고르는 화면에 쓴다 */
+export const SLOT_NAMES = ['안쪽 벽 왼쪽', '안쪽 벽 오른쪽', '왼쪽 벽 안쪽', '오른쪽 벽 안쪽', '왼쪽 벽 가운데', '오른쪽 벽 가운데', '왼쪽 벽 문 쪽', '오른쪽 벽 문 쪽', '문 옆 왼쪽', '문 옆 오른쪽'];
+
 /** 방 가운데에 나란히 놓인 벤치 두 개 */
 export const BENCH_SIZE = { hw: 1.4, hd: 0.5 };
 export const BENCHES = [

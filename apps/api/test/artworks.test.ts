@@ -279,6 +279,78 @@ describe('슬롯과 배치', () => {
     expect(partial.status).toBe(200);
     expect(((await partial.json()) as GalleryDto).layout).toEqual({ version: 1, slots: { [c.id]: 0, [a.id]: 1, [b.id]: 2 }, frameStyle: 'gold' });
   });
+
+  it('PUT layout 으로 액자·벽·바닥 꾸미기를 저장하고, 다시 읽어도 그대로다', async () => {
+    const { owner, gallery } = await setup();
+    const a = await uploadOk(owner, gallery.id);
+    const b = await uploadOk(owner, gallery.id);
+    const url = `/api/galleries/${gallery.id}/layout`;
+    const slots = { [a.id]: 4, [b.id]: 7 };
+
+    const saved = await owner.put(url, { slots, frameStyle: 'white', wallColor: '#2f3a5f', floorStyle: 'walnut' });
+    expect(saved.status).toBe(200);
+    const layout = { version: 1, slots, frameStyle: 'white', wallColor: '#2f3a5f', floorStyle: 'walnut' };
+    expect(((await saved.json()) as GalleryDto).layout).toEqual(layout);
+    // DB 의 JSONB 에 그대로 들어 있고, 로그인하지 않은 방문자에게도 같은 모습으로 내려간다
+    const [row] = await db.select().from(galleryLayouts).where(eq(galleryLayouts.galleryId, gallery.id));
+    expect(row!.layoutData).toEqual(layout);
+    expect((await getGallery(new Client(app), gallery.id)).layout).toEqual(layout);
+    const listed = ((await (await new Client(app).get('/api/galleries')).json()) as { galleries: GalleryDto[] }).galleries.find((g) => g.id === gallery.id);
+    expect(listed!.layout).toEqual(layout);
+
+    // 꾸미기 항목만 보내면 배치는 그대로 두고 보낸 항목만 바뀐다
+    const wallOnly = await owner.put(url, { wallColor: '#a5403c' });
+    expect(wallOnly.status).toBe(200);
+    expect(((await wallOnly.json()) as GalleryDto).layout).toEqual({ ...layout, wallColor: '#a5403c' });
+
+    // null 은 그 항목을 지워 내부 테마의 기본 모습으로 되돌린다
+    const reset = await owner.put(url, { frameStyle: null, floorStyle: null });
+    expect(reset.status).toBe(200);
+    expect(((await reset.json()) as GalleryDto).layout).toEqual({ version: 1, slots, wallColor: '#a5403c' });
+
+    // 목록에 없는 값은 저장하지 않는다
+    for (const body of [{ wallColor: '#123456' }, { wallColor: 'red' }, { floorStyle: 'lava' }, { frameStyle: 'neon' }, { wallColor: 7 }, { unknown: true }]) {
+      const res = await owner.put(url, body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await getGallery(owner, gallery.id)).layout).toEqual({ version: 1, slots, wallColor: '#a5403c' });
+  });
+
+  it('작품을 올리고·옮기고·내려도 꾸미기 설정은 남는다', async () => {
+    const { owner, gallery } = await setup();
+    const a = await uploadOk(owner, gallery.id);
+    const decor = { frameStyle: 'gold', wallColor: '#3f6b57', floorStyle: 'tile' };
+    expect((await owner.put(`/api/galleries/${gallery.id}/layout`, decor)).status).toBe(200);
+
+    const b = await uploadOk(owner, gallery.id);
+    expect((await getGallery(owner, gallery.id)).layout).toEqual({ version: 1, slots: { [a.id]: 0, [b.id]: 1 }, ...decor });
+    expect((await owner.patch(`/api/artworks/${b.id}`, { slot: 6 })).status).toBe(200);
+    expect((await getGallery(owner, gallery.id)).layout).toEqual({ version: 1, slots: { [a.id]: 0, [b.id]: 6 }, ...decor });
+    expect((await owner.delete(`/api/artworks/${a.id}`)).status).toBe(204);
+    expect((await getGallery(owner, gallery.id)).layout).toEqual({ version: 1, slots: { [b.id]: 6 }, ...decor });
+  });
+
+  it('꾸미기는 주인만 저장할 수 있다 (남의 전시관 403·비공개 404, 로그인 전 401, 이메일 인증 전 403)', async () => {
+    const { owner, gallery } = await setup();
+    const url = `/api/galleries/${gallery.id}/layout`;
+    const decor = { wallColor: '#2f3a5f', floorStyle: 'carpet', frameStyle: 'gold' };
+    const stranger = (await signUp(app)).client;
+    const unverified = (await signUp(app, {}, { verified: false })).client;
+
+    const forbidden = await stranger.put(url, decor);
+    expect(forbidden.status).toBe(403);
+    expect(await errorCode(forbidden)).toBe('FORBIDDEN');
+    const anon = await new Client(app).put(url, decor);
+    expect(anon.status).toBe(401);
+    const notVerified = await unverified.put(url, decor);
+    expect(notVerified.status).toBe(403);
+    expect(await errorCode(notVerified)).toBe('EMAIL_NOT_VERIFIED');
+
+    await owner.patch(`/api/galleries/${gallery.id}`, { isPublic: false });
+    expect((await stranger.put(url, decor)).status).toBe(404);
+    // 아무것도 바뀌지 않았다
+    expect((await getGallery(owner, gallery.id)).layout).toEqual({ version: 1, slots: {} });
+  });
 });
 
 describe('작품 고치기·지우기', () => {

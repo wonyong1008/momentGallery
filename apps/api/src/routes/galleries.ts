@@ -3,7 +3,7 @@ import { count, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { CATEGORY_SLUGS, LIMITS } from '@gallery-town/shared';
+import { CATEGORY_SLUGS, DECOR_KEYS, FLOOR_STYLES, FRAME_STYLES, LIMITS, WALL_COLORS, type GalleryLayoutData } from '@gallery-town/shared';
 import { db, type Tx } from '../db/client';
 import { artworks, categories, galleries, galleryLayouts, users } from '../db/schema';
 import { artworkOrder, loadGalleries, loadGalleryDto, publicGalleries, requireOwnedGallery, requireViewableGallery, storageKeysOf, toArtworkDtos } from '../galleryData';
@@ -13,12 +13,22 @@ import { processUploadedImage } from '../lib/images';
 import { lowestFreeSlot, resolveSlots } from '../lib/slots';
 import type { Storage } from '../lib/storage';
 import { currentUser, requireVerified, type AppEnv } from '../session';
-import { FRAME_STYLES } from '@gallery-town/shared';
 import { artworkFields, galleryFields, onInvalid } from '../validation';
 
 const createSchema = z.object({ ...galleryFields, description: galleryFields.description.default(''), isPublic: galleryFields.isPublic.default(true) });
 const patchSchema = z.object(galleryFields).partial();
-const layoutSchema = z.object({ slots: z.record(z.string(), artworkFields.slot), frameStyle: z.enum(FRAME_STYLES).optional() });
+/**
+ * 전시관 꾸미기 저장. 보낸 항목만 바뀐다: slots 를 빼면 지금 배치를 그대로 두고,
+ * 꾸미기 항목은 값을 주면 바꾸고 null 을 주면 지워서 내부 테마의 기본 모습으로 되돌린다.
+ */
+const layoutSchema = z
+  .object({
+    slots: z.record(z.string(), artworkFields.slot).optional(),
+    frameStyle: z.enum(FRAME_STYLES).nullable().optional(),
+    wallColor: z.enum(WALL_COLORS).nullable().optional(),
+    floorStyle: z.enum(FLOOR_STYLES).nullable().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { error: '바꿀 항목을 하나 이상 보내 주세요.' });
 
 const uploadTooLarge = () => payloadTooLarge(`이미지는 ${Math.floor(LIMITS.uploadMaxBytes / 1024 / 1024)}MB 이하만 올릴 수 있습니다.`);
 const artworkLimit = () => conflict('ARTWORK_LIMIT', `작품은 전시관마다 ${LIMITS.artworksPerGallery}개까지 올릴 수 있습니다.`);
@@ -119,15 +129,21 @@ export function galleryRoutes(deps: { storage: Storage }) {
       await lockGallery(tx, gallery.id);
       const rows = await tx.select({ id: artworks.id }).from(artworks).where(eq(artworks.galleryId, gallery.id)).orderBy(...artworkOrder);
       const ids = rows.map((r) => r.id);
-      const known = new Set(ids);
-      const entries = Object.entries(input.slots);
-      if (entries.some(([artworkId]) => !known.has(artworkId))) throw badRequest('이 전시관에 없는 작품이 배치에 들어 있습니다.');
-      if (new Set(entries.map(([, slot]) => slot)).size !== entries.length) throw badRequest('한 액자에는 작품을 하나만 걸 수 있습니다.');
+      if (input.slots) {
+        const known = new Set(ids);
+        const entries = Object.entries(input.slots);
+        if (entries.some(([artworkId]) => !known.has(artworkId))) throw badRequest('이 전시관에 없는 작품이 배치에 들어 있습니다.');
+        if (new Set(entries.map(([, slot]) => slot)).size !== entries.length) throw badRequest('한 액자에는 작품을 하나만 걸 수 있습니다.');
+      }
 
       const [current] = await tx.select({ data: galleryLayouts.layoutData }).from(galleryLayouts).where(eq(galleryLayouts.galleryId, gallery.id));
-      const frameStyle = input.frameStyle ?? current?.data.frameStyle;
       // 요청에 빠진 작품은 남은 슬롯 중 낮은 번호부터 채운다
-      const layoutData = { version: 1 as const, slots: resolveSlots(ids, input.slots), ...(frameStyle ? { frameStyle } : {}) };
+      const layoutData: GalleryLayoutData = { ...current?.data, version: 1, slots: resolveSlots(ids, input.slots ?? current?.data.slots ?? {}) };
+      for (const key of DECOR_KEYS) {
+        const value = input[key];
+        if (value === null) delete layoutData[key];
+        else if (value !== undefined) Object.assign(layoutData, { [key]: value });
+      }
       await tx
         .insert(galleryLayouts)
         .values({ galleryId: gallery.id, layoutData })
@@ -194,7 +210,8 @@ export function galleryRoutes(deps: { storage: Storage }) {
 
           const sortOrder = rows.reduce((max, r) => Math.max(max, r.sortOrder), -1) + 1;
           const [created] = await tx.insert(artworks).values({ id, galleryId: gallery.id, title: input.title, description: input.description, imagePath: key, sortOrder }).returning();
-          const layoutData = { version: 1 as const, ...(layout?.data.frameStyle ? { frameStyle: layout.data.frameStyle } : {}), slots: { ...slots, [id]: slot } };
+          // 배치만 바꾸고 꾸미기 항목(액자·벽·바닥)은 그대로 둔다
+          const layoutData = { ...layout?.data, version: 1 as const, slots: { ...slots, [id]: slot } };
           await tx
             .insert(galleryLayouts)
             .values({ galleryId: gallery.id, layoutData })

@@ -1,6 +1,6 @@
 // 전시관 조회와 GalleryDto 조립, 소유권 확인.
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import type { ArtworkDto, CategoryId, ExteriorStyle, GalleryDto, GalleryLayoutData, InteriorTheme } from '@gallery-town/shared';
+import { normalizeDecor, type ArtworkDto, type CategoryId, type ExteriorStyle, type GalleryDto, type GalleryLayoutData, type InteriorTheme } from '@gallery-town/shared';
 import { db } from './db/client';
 import { artworks, categories, galleries, galleryLayouts, users, type ArtworkRow, type GalleryRow, type UserRow } from './db/schema';
 import { forbidden, notFound } from './lib/errors';
@@ -59,7 +59,8 @@ export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[
     const stored = layoutByGallery.get(gallery.id);
     const { artworks: artworkDtos, slots } = toArtworkDtos(artworksByGallery.get(gallery.id) ?? [], stored?.slots ?? {});
     const cover = artworkDtos.reduce<ArtworkDto | null>((best, a) => (!best || a.slot < best.slot ? a : best), null);
-    const layout: GalleryLayoutData = { version: 1, slots, ...(stored?.frameStyle ? { frameStyle: stored.frameStyle } : {}) };
+    // 꾸미기 항목은 지금 목록에 있는 값만 내보낸다 (모르는 값은 테마 기본 모습으로 보인다)
+    const layout: GalleryLayoutData = { version: 1, slots, ...normalizeDecor(stored) };
     return {
       id: gallery.id,
       ownerId: gallery.ownerId,

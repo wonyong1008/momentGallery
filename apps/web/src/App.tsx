@@ -18,6 +18,7 @@ import { Hud } from './ui/Hud';
 import { Joystick } from './ui/Joystick';
 import { Lightbox } from './ui/Lightbox';
 import { useMailLinks } from './ui/AccountPanel';
+import { useDecorMode } from './ui/DecoratePanel';
 import { Panels } from './ui/Panels';
 
 /** 세로로 긴 화면(휴대폰)에서는 좌우가 좁게 보이므로 시야각을 넓힌다. */
@@ -83,6 +84,9 @@ export function App() {
   useKeyboard();
   useLookControls(stage);
   useMailLinks();
+  useDecorMode(route.scene === 'gallery' ? route.gallery : null);
+  const decorating = useGame((s) => s.decor !== null);
+  const decorView = useGame((s) => s.decor?.view ?? null);
 
   // 시작할 때 로그인 상태와 전시관 목록을 서버에서 받는다. 서버가 없으면 번들된 운영자 전시관만 보인다.
   useEffect(() => {
@@ -140,7 +144,7 @@ export function App() {
   }, [route.scene, label]);
 
   return (
-    <div className="app">
+    <div className={decorating ? 'app decorating' : 'app'}>
       <div className="stage" ref={stage}>
         {/* 안티앨리어싱은 렌더러를 만들 때만 정할 수 있어 바뀌면 캔버스를 새로 만든다. */}
         <Canvas
@@ -169,7 +173,8 @@ export function App() {
       </div>
 
       <Hud locationLabel={label} gallery={route.scene === 'gallery' ? route.gallery : null} touch={touch} />
-      {touch && route.scene !== 'notFound' && <Joystick />}
+      {/* 위에서 보기에서는 화면을 끌어서 옮기므로 조이스틱을 치운다 */}
+      {touch && route.scene !== 'notFound' && decorView !== 'top' && <Joystick />}
       <Panels />
       <Lightbox />
 

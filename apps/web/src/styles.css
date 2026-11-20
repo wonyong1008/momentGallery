@@ -954,3 +954,257 @@ button.danger {
   border-radius: 50%;
   background: #ffb347;
 }
+
+/* ── 전시관 꾸미기 ─────────────────────────── */
+.decor-enter {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 30px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  font-size: 15px;
+  box-shadow: var(--shadow);
+}
+.decor-enter svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 넓은 화면: 오른쪽에 세로로, 좁은 화면: 아래에 낮게 (3D 화면을 최대한 남긴다) */
+.decor-panel {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 66px);
+  right: max(12px, env(safe-area-inset-right));
+  width: 316px;
+  max-height: calc(100% - max(12px, env(safe-area-inset-top)) - 90px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--glass-strong);
+  user-select: none;
+}
+.decor-panel header {
+  display: grid;
+  gap: 10px;
+}
+.decor-panel header strong {
+  font-size: 16px;
+}
+.decor-panel .tabs button {
+  padding: 8px 6px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.decor-body {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  /* 선택 표시(바깥 테두리)가 잘리지 않게 */
+  padding: 3px;
+  margin: -3px;
+}
+.decor-body .panel-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.decor-works {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.decor-work {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+.decor-work img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.decor-work i {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: rgba(18, 24, 32, 0.82);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.decor-work.selected {
+  box-shadow: 0 0 0 3px #ffb020;
+  border-color: transparent;
+}
+.decor-slots {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.decor-slots button {
+  padding: 8px 0;
+  border-radius: 10px;
+  border-style: dashed;
+  font-weight: 700;
+  font-size: 14px;
+}
+.decor-slots button.taken {
+  border-style: solid;
+  background: rgba(255, 255, 255, 0.16);
+}
+.decor-slots button.selected {
+  border-style: solid;
+  border-color: transparent;
+  background: #ffb020;
+  color: #2a2118;
+}
+.decor-slots button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.decor-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.decor-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.decor-option.selected {
+  background: var(--warm);
+  border-color: transparent;
+  color: #2a2118;
+}
+.decor-option i {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.decor-option .frame-chip {
+  border: 5px solid;
+  border-radius: 4px;
+}
+.decor-panel .swatches {
+  gap: 9px;
+}
+.decor-panel .swatch {
+  width: 38px;
+  height: 38px;
+  border-width: 2px;
+}
+.decor-panel footer {
+  display: grid;
+  gap: 8px;
+}
+.decor-panel footer p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.decor-hint {
+  color: var(--muted);
+}
+.decor-panel footer .row {
+  flex-wrap: wrap;
+}
+.decor-panel footer .row button {
+  flex: 1 1 auto;
+  padding: 10px 12px;
+  white-space: nowrap;
+}
+.decor-panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* 꾸미기 중에는 이동 안내를 치우고, 조이스틱은 아래 패널 위로 올린다 */
+.app.decorating .help,
+.app.decorating .prompt {
+  display: none;
+}
+.app.decorating .joystick {
+  bottom: calc(var(--decor-sheet, 0px) + 14px);
+}
+
+@media (max-width: 720px) {
+  .decor-enter {
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 8px);
+    padding: 11px 16px;
+  }
+  .decor-panel {
+    top: auto;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 46%;
+    gap: 9px;
+    padding: 11px 12px;
+  }
+  .decor-panel header {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+  }
+  .decor-panel header strong {
+    font-size: 14px;
+  }
+  .decor-panel .tabs button {
+    padding: 6px 4px;
+    font-size: 13px;
+  }
+  .decor-hint {
+    display: none;
+  }
+  .decor-options {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .decor-option {
+    padding: 7px 8px;
+    gap: 7px;
+    font-size: 13px;
+  }
+  .decor-work {
+    width: 44px;
+    height: 44px;
+  }
+  .decor-slots {
+    grid-template-columns: repeat(10, 1fr);
+    gap: 4px;
+  }
+  .decor-slots button {
+    padding: 6px 0;
+    font-size: 13px;
+  }
+  .decor-panel footer .row button {
+    padding: 9px 10px;
+  }
+}

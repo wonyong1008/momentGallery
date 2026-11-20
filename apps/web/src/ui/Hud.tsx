@@ -4,6 +4,7 @@ import type { Gallery } from '../data/types';
 import { exitGallery } from '../game/galleryExit';
 import { goTo } from '../game/nav';
 import { useGame, type PanelId } from '../store';
+import { DecorateButton, DecoratePanel } from './DecoratePanel';
 
 /** 메뉴 아이콘 (24x24 선 아이콘의 path) */
 const MENU: { id: PanelId; label: string; icon: string }[] = [
@@ -24,6 +25,23 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
   const setPanel = useGame((s) => s.setPanel);
   const prompt = useGame((s) => s.prompt);
   const blocked = useGame((s) => Boolean(s.lightbox || s.panel));
+  // 꾸미기 모드에서는 메뉴·안내·전시관 카드를 치우고 꾸미기 패널만 둔다 (다른 곳으로 가다가 저장하지 않은 변경을 잃지 않게).
+  const decorating = useGame((s) => Boolean(gallery && s.decor?.galleryId === gallery.id));
+
+  if (gallery && decorating) {
+    return (
+      <>
+        <header className="hud-top">
+          <div className="brand glass">
+            <strong>Gallery Town</strong>
+            <span>{locationLabel}</span>
+          </div>
+        </header>
+        <DataNotice />
+        <DecoratePanel gallery={gallery} />
+      </>
+    );
+  }
 
   return (
     <>
@@ -48,6 +66,7 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 
       {/* 좁은 화면에서는 작품을 가리지 않도록 접어 둔다 */}
       {gallery && <GalleryCard key={gallery.id} gallery={gallery} startOpen={!touch && window.innerWidth >= 1100} />}
+      {gallery && <DecorateButton gallery={gallery} />}
 
       {prompt && !blocked && (
         <button type="button" className="prompt" onClick={prompt.action}>

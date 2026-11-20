@@ -3,20 +3,23 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { ThreeEvent } from '@react-three/fiber';
 import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
+import { normalizeDecor } from '@gallery-town/shared';
 import type { Artwork, Gallery } from '../data/types';
+import { applyDraft, syncDraft, type DecorView } from '../game/decorate';
 import { exitGallery } from '../game/galleryExit';
 import { spawnFor } from '../game/nav';
-import { BENCH_SIZE, BENCHES, buildGalleryLayout, EXIT_DOOR, FRAME, FRAME_SLOTS, PLANTS, ROOM, viewPoint, WINDOW, type FrameSlot } from '../game/layouts/galleryLayout';
+import { BENCH_SIZE, BENCHES, buildGalleryLayout, EXIT_DOOR, FRAME, FRAME_SLOTS, PLANTS, ROOM, SLOT_NAMES, viewPoint, WINDOW, type FrameSlot } from '../game/layouts/galleryLayout';
 import { hashString } from '../game/rng';
 import { useGame, useQuality } from '../store';
 import { Instanced, type InstanceItem } from '../three/Instanced';
+import { DecorCamera } from '../three/DecorCamera';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { glowTexture, patternTexture, windowViewTexture } from '../three/proceduralTextures';
 import { TextPlane } from '../three/TextPlane';
-import { useImageTexture } from '../three/useImageTexture';
+import { useImageTexture, type ImageTexture } from '../three/useImageTexture';
 import { useSurface } from '../three/useSurface';
-import { GALLERY_THEMES, type GalleryTheme } from './galleryThemes';
+import { applyDecor, GALLERY_THEMES, type GalleryTheme } from './galleryThemes';
 
 const NPC_COUNT = 3;
 const W = ROOM.halfW * 2;
@@ -27,12 +30,50 @@ const METAL = { roughness: 0.45, metalness: 0.7 } as const;
 const BAY_Z = [-3, 3];
 const BAY_BACK_X = 0;
 const PENDANT_Z = [-6, 0, 6];
+/** 꾸미기 모드에서 고른 작품과 옮길 수 있는 자리를 나타내는 색 */
+const PICKED = '#ffb020';
+const TARGET = '#7fe0c3';
+const pickCursor = {
+  onPointerOver: () => {
+    document.body.style.cursor = 'pointer';
+  },
+  onPointerOut: () => {
+    document.body.style.cursor = '';
+  },
+};
 
+/** 꾸미기 모드에서 바닥을 누르면 고른 작품을 놓는다 (화면을 끌다가 뗀 것은 누른 것으로 보지 않는다). */
+function dropSelection(e: ThreeEvent<MouseEvent>): void {
+  if (e.delta > 6) return;
+  useGame.getState().selectDecorArtwork(null);
+}
+
+/**
+ * 전시관 내부. 저장된 모습(gallery)을 그리고, 주인이 꾸미기 모드에 들어가면 저장 전 임시 상태(store 의 decor.draft)를 입혀 미리 보여 준다.
+ * 꾸미기 모드에서는 캐릭터가 멈추고 카메라가 위에서 보기·둘러보기로 바뀌며, 액자와 빈 자리를 눌러 작품을 옮긴다.
+ */
 export function GalleryScene({ gallery }: { gallery: Gallery }) {
   const path = `/gallery/${gallery.id}`;
-  const theme = GALLERY_THEMES[gallery.interiorTheme] ?? GALLERY_THEMES.white;
+  const decor = useGame((s) => (s.decor?.galleryId === gallery.id ? s.decor : null));
+  const draft = decor?.draft;
+  const view: DecorView | null = decor?.view ?? null;
+  const selected = decor?.selected ?? null;
+  const pickSlot = useGame((s) => s.pickDecorSlot);
+  /** 화면에 그리는 모습: 꾸미는 중이면 draft 를 입힌 것 */
+  const shown = useMemo(() => (draft ? applyDraft(gallery, draft) : gallery), [gallery, draft]);
+  const { frameStyle, wallColor, floorStyle } = normalizeDecor(shown.layout);
+  const theme = useMemo(
+    () => applyDecor(GALLERY_THEMES[gallery.interiorTheme] ?? GALLERY_THEMES.white, { frameStyle, wallColor, floorStyle }),
+    [gallery.interiorTheme, frameStyle, wallColor, floorStyle],
+  );
   const quality = useQuality();
+  // 충돌체와 NPC 경로는 저장된 배치를 따른다 (꾸미는 동안 관람객이 자리를 옮길 때마다 튀지 않게).
   const layout = useMemo(() => buildGalleryLayout(gallery.artworks), [gallery]);
+  // 꾸미는 사이 작품을 올리거나 내렸으면 draft 를 새 작품 목록에 맞춘다.
+  useEffect(() => {
+    const current = useGame.getState().decor;
+    if (current?.galleryId === gallery.id) useGame.getState().setDecorDraft(syncDraft(current.draft, gallery));
+  }, [gallery]);
   // 시작 위치는 입장할 때 한 번만 정한다 (작품을 올려 전시관 데이터가 바뀌어도 캐릭터가 문 앞으로 돌아가지 않게).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const spawn = useMemo(() => spawnFor(path, layout.defaultSpawn), [path]);
@@ -55,7 +96,14 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
     ],
     [gallery, openLightbox],
   );
-  const slots = useMemo(() => gallery.artworks.map((a) => FRAME_SLOTS[a.slot]).filter((s): s is FrameSlot => Boolean(s)), [gallery]);
+  const slots = useMemo(() => shown.artworks.map((a) => FRAME_SLOTS[a.slot]).filter((s): s is FrameSlot => Boolean(s)), [shown]);
+  const emptySlots = useMemo(() => {
+    if (!view) return [];
+    const used = new Set(shown.artworks.map((a) => a.slot));
+    return FRAME_SLOTS.map((_, i) => i).filter((i) => !used.has(i));
+  }, [view, shown]);
+  // 위에서 볼 때는 천장에 달린 것(보·레일·조명 기구)이 방을 가리므로 숨긴다. 조명 자체는 그대로 켜 둔다.
+  const hideCeiling = view === 'top';
 
   return (
     <>
@@ -80,7 +128,7 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
         shadow-radius={4}
       />
 
-      <Floor theme={theme} />
+      <Floor theme={theme} onClick={view ? dropSelection : walkToClick} />
       <mesh rotation-x={Math.PI / 2} position-y={H}>
         <planeGeometry args={[W, D]} />
         <meshStandardMaterial key={theme.ceilingPlanks ? 'planks' : 'plain'} color={theme.ceiling} map={theme.ceilingPlanks ? patternTexture('planks', 5, 7) : null} roughness={1} />
@@ -90,8 +138,8 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
       <Wall theme={theme} position={[-ROOM.halfW, H / 2, 0]} rotY={Math.PI / 2} width={D} />
       <Wall theme={theme} position={[ROOM.halfW, H / 2, 0]} rotY={-Math.PI / 2} width={D} />
 
-      <Structure theme={theme} />
-      <Lighting theme={theme} slots={slots} realLights={quality.shadowMapSize > 0} />
+      <Structure theme={theme} hideCeiling={hideCeiling} />
+      <Lighting theme={theme} slots={slots} realLights={quality.shadowMapSize > 0} hideCeiling={hideCeiling} />
 
       {/* 출구 문과 전시관 이름 */}
       <group position={[0, 0, ROOM.halfD - 0.02]} rotation-y={Math.PI}>
@@ -134,26 +182,44 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
       <PottedPlants />
       {theme.window && <ArchWindow theme={theme} />}
 
-      {gallery.artworks.map((a) => {
+      {shown.artworks.map((a) => {
         const slot = FRAME_SLOTS[a.slot];
-        return slot ? <ArtFrame key={a.id} artwork={a} slot={slot} theme={theme} onOpen={() => openLightbox(gallery, a)} /> : null;
+        if (!slot) return null;
+        return (
+          <ArtFrame
+            key={a.id}
+            artwork={a}
+            slot={slot}
+            slotIndex={a.slot}
+            theme={theme}
+            view={view}
+            picked={selected === a.id}
+            target={selected !== null && selected !== a.id}
+            // 관람 모드에서는 크게 보기, 꾸미기 모드에서는 고르기·자리 바꾸기
+            onOpen={view ? () => pickSlot(a.slot) : () => openLightbox(gallery, a)}
+          />
+        );
       })}
+      {emptySlots.map((i) => (
+        <EmptySlot key={i} slot={FRAME_SLOTS[i]} slotIndex={i} top={view === 'top'} target={selected !== null} onPick={() => pickSlot(i)} />
+      ))}
 
       <NpcCrowd waypoints={layout.waypoints} count={NPC_COUNT} seed={hashString(gallery.id) % 1000} />
-      <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} indoorCeiling={H - 0.45} />
+      <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} indoorCeiling={H - 0.45} paused={view !== null} hideWhilePaused={view === 'free'} />
+      {view && <DecorCamera view={view} room={ROOM} bounds={layout.bounds} />}
     </>
   );
 }
 
 /** 바닥. 품질 '높음'에서는 은은하게 반사된다. */
-function Floor({ theme }: { theme: GalleryTheme }) {
+function Floor({ theme, onClick }: { theme: GalleryTheme; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
   const { map, isPhoto } = useSurface(theme.floor.surface, W, D);
   const color = isPhoto ? (theme.floor.photoColor ?? '#ffffff') : theme.floor.color;
   // 사진 재질이 어두울 때 같은 무늬를 발광으로 한 번 더 더해 밝힌다.
   const glow = isPhoto ? (theme.floor.glow ?? 0) : 0;
   const reflect = useQuality().reflections && theme.floor.mirror > 0;
   return (
-    <mesh rotation-x={-Math.PI / 2} receiveShadow onClick={walkToClick}>
+    <mesh rotation-x={-Math.PI / 2} receiveShadow onClick={onClick}>
       <planeGeometry args={[W, D]} />
       {reflect ? (
         <MeshReflectorMaterial
@@ -207,7 +273,7 @@ const BAYS: { wall: 'left' | 'right' | 'back'; along: number }[] = [
 ];
 
 /** 천장 보, 벽 기둥, 목재 패널, 걸레받이·몰딩·허리 패널. 반복되는 부재는 InstancedMesh 로 그린다. */
-function Structure({ theme }: { theme: GalleryTheme }) {
+function Structure({ theme, hideCeiling }: { theme: GalleryTheme; hideCeiling: boolean }) {
   // 안쪽 벽 가운데에 창이 있는 테마는 그 자리에 기둥·패널을 세우지 않는다
   const bays = useMemo(() => (theme.window ? BAYS.filter((b) => b.wall !== 'back') : BAYS), [theme.window]);
   const beams = useMemo<InstanceItem[]>(() => {
@@ -282,7 +348,7 @@ function Structure({ theme }: { theme: GalleryTheme }) {
         <boxGeometry />
         <meshStandardMaterial color={theme.trim} roughness={0.8} />
       </Instanced>
-      {theme.beams && (
+      {theme.beams && !hideCeiling && (
         <Instanced items={beams} castShadow={false}>
           <boxGeometry />
           <meshStandardMaterial color={theme.beams.color} roughness={theme.beams.metal ? 0.5 : 0.8} metalness={theme.beams.metal ? 0.6 : 0} map={theme.beams.metal ? null : patternTexture('planks', 1, 1)} />
@@ -329,7 +395,7 @@ const RAIL_OUT = 1.7;
 const RAIL_Y = H - 0.36;
 
 /** 레일 조명(레일·스포트라이트), 바닥의 빛 웅덩이, 천장 조명, 벽등 */
-function Lighting({ theme, slots, realLights }: { theme: GalleryTheme; slots: FrameSlot[]; realLights: boolean }) {
+function Lighting({ theme, slots, realLights, hideCeiling }: { theme: GalleryTheme; slots: FrameSlot[]; realLights: boolean; hideCeiling: boolean }) {
   const { rails, stems, heads, pools } = useMemo(() => {
     const r: InstanceItem[] = [];
     const st: InstanceItem[] = [];
@@ -367,22 +433,25 @@ function Lighting({ theme, slots, realLights }: { theme: GalleryTheme; slots: Fr
 
   return (
     <>
-      <Instanced items={rails}>
-        <boxGeometry />
-        <meshStandardMaterial color={theme.track} roughness={0.5} metalness={0.4} />
-      </Instanced>
-      <Instanced items={stems}>
-        <cylinderGeometry args={[0.012, 0.012, 1, 5]} />
-        <meshStandardMaterial color={theme.track} roughness={0.5} metalness={0.4} />
-      </Instanced>
-      <Instanced items={heads}>
-        <primitive object={geo.body} attach="geometry" />
-        <meshStandardMaterial color={theme.track} roughness={0.45} metalness={0.5} />
-      </Instanced>
-      <Instanced items={heads}>
-        <primitive object={geo.lens} attach="geometry" />
-        <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
-      </Instanced>
+      {/* 천장에 달린 기구는 한 묶음으로 두어 위에서 볼 때 한꺼번에 숨긴다 (실제 조명은 묶음 밖에 있어 계속 켜져 있다) */}
+      <group visible={!hideCeiling}>
+        <Instanced items={rails}>
+          <boxGeometry />
+          <meshStandardMaterial color={theme.track} roughness={0.5} metalness={0.4} />
+        </Instanced>
+        <Instanced items={stems}>
+          <cylinderGeometry args={[0.012, 0.012, 1, 5]} />
+          <meshStandardMaterial color={theme.track} roughness={0.5} metalness={0.4} />
+        </Instanced>
+        <Instanced items={heads}>
+          <primitive object={geo.body} attach="geometry" />
+          <meshStandardMaterial color={theme.track} roughness={0.45} metalness={0.5} />
+        </Instanced>
+        <Instanced items={heads}>
+          <primitive object={geo.lens} attach="geometry" />
+          <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
+        </Instanced>
+      </group>
       {/* 바닥에 떨어지는 빛 웅덩이 */}
       <Instanced items={pools}>
         {/* 납작한 원판: 윗면에 빛 텍스처가 원형으로 입혀진다 */}
@@ -410,9 +479,18 @@ function Lighting({ theme, slots, realLights }: { theme: GalleryTheme; slots: Fr
         </>
       )}
 
-      {/* 천장등이 없는 테마도 보통 이상 품질에서는 천장 쪽에 은은한 실제 조명을 둔다 */}
-      {theme.pendant === 'none' && realLights && PENDANT_Z.map((z) => <pointLight key={z} position={[0, H - 0.9, z]} color={theme.lightColor} intensity={22} distance={14} decay={2} />)}
+      {/* 실제 조명 (보통 이상 품질): 천장등이 있으면 그 아래에서 바닥과 벽에 빛이 번지고, 없는 테마도 천장 쪽에 은은하게 둔다 */}
+      {realLights &&
+        theme.pendant !== 'panel' &&
+        PENDANT_Z.map((z) =>
+          theme.pendant === 'none' ? (
+            <pointLight key={z} position={[0, H - 0.9, z]} color={theme.lightColor} intensity={22} distance={14} decay={2} />
+          ) : (
+            <pointLight key={z} position={[0, H - 1.5, z]} color={theme.lightColor} intensity={26} distance={13} decay={2} />
+          ),
+        )}
       {theme.pendant !== 'none' &&
+        !hideCeiling &&
         PENDANT_Z.map((z) =>
           theme.pendant === 'panel' ? (
             <group key={z} position={[0, H - 0.03, z]}>
@@ -466,8 +544,6 @@ function Lighting({ theme, slots, realLights }: { theme: GalleryTheme; slots: Fr
               <sprite position-y={theme.pendant === 'chandelier' ? H - 1.0 : H - 1.35} scale={theme.pendant === 'chandelier' ? [3.4, 3.4, 1] : [2.6, 2.6, 1]}>
                 <spriteMaterial map={glow} color={theme.lightColor} transparent opacity={0.45} depthWrite={false} blending={THREE.AdditiveBlending} />
               </sprite>
-              {/* 보통 이상 품질에서는 실제 조명도 켜서 바닥과 벽에 빛이 번지게 한다 */}
-              {realLights && <pointLight position-y={H - 1.5} color={theme.lightColor} intensity={26} distance={13} decay={2} />}
             </group>
           ),
         )}
@@ -598,7 +674,21 @@ function ArchWindow({ theme }: { theme: GalleryTheme }) {
   );
 }
 
-function ArtFrame({ artwork, slot, theme, onOpen }: { artwork: Artwork; slot: FrameSlot; theme: GalleryTheme; onOpen: () => void }) {
+interface ArtFrameProps {
+  artwork: Artwork;
+  slot: FrameSlot;
+  slotIndex: number;
+  theme: GalleryTheme;
+  /** 꾸미기 모드의 카메라. 관람 모드면 null */
+  view: DecorView | null;
+  /** 꾸미기: 옮기려고 고른 작품 */
+  picked: boolean;
+  /** 꾸미기: 다른 작품을 고른 상태라 누르면 그 작품과 자리가 바뀐다 */
+  target: boolean;
+  onOpen: () => void;
+}
+
+function ArtFrame({ artwork, slot, slotIndex, theme, view, picked, target, onOpen }: ArtFrameProps) {
   const image = useImageTexture(artwork.imageUrl);
   const [hover, setHover] = useState(false);
   // 이미지 비율을 유지하면서 슬롯 최대 크기 안에 맞춘다.
@@ -606,6 +696,8 @@ function ArtFrame({ artwork, slot, theme, onOpen }: { artwork: Artwork; slot: Fr
   const w = Math.min(FRAME.maxW, FRAME.maxH * aspect);
   const h = w / aspect;
   const border = (theme.frame.border ?? 0.21) * 2;
+  // 고른 작품은 벽에서 조금 떠오른다.
+  const lift = picked ? 0.14 : 0.02;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -615,48 +707,132 @@ function ArtFrame({ artwork, slot, theme, onOpen }: { artwork: Artwork; slot: Fr
   };
 
   return (
-    <group position={[slot.x + slot.nx * 0.02, FRAME.centerY, slot.z + slot.nz * 0.02]} rotation-y={slot.rotY}>
-      {/* 작품을 비추는 벽 조명 */}
-      <mesh position={[0, 0.3, 0.005]}>
-        <planeGeometry args={[w + 3.2, h + 3.8]} />
-        <meshBasicMaterial map={glowTexture()} color={theme.lightColor} transparent opacity={theme.wash} depthWrite={false} blending={THREE.AdditiveBlending} />
+    <>
+      <group position={[slot.x + slot.nx * lift, FRAME.centerY, slot.z + slot.nz * lift]} rotation-y={slot.rotY}>
+        {/* 작품을 비추는 벽 조명 */}
+        <mesh position={[0, 0.3, 0.005]}>
+          <planeGeometry args={[w + 3.2, h + 3.8]} />
+          <meshBasicMaterial map={glowTexture()} color={theme.lightColor} transparent opacity={theme.wash} depthWrite={false} blending={THREE.AdditiveBlending} />
+        </mesh>
+        {/* 꾸미기: 고른 작품과 바꿀 수 있는 작품의 테두리 */}
+        {(picked || target) && (
+          <mesh position-z={0.04}>
+            <planeGeometry args={[w + border + 0.22, h + border + 0.22]} />
+            <meshBasicMaterial color={picked ? PICKED : TARGET} transparent opacity={picked ? 1 : 0.75} toneMapped={false} />
+          </mesh>
+        )}
+        <mesh
+          position-z={0.06}
+          castShadow
+          onClick={handleClick}
+          onPointerOver={() => {
+            setHover(true);
+            document.body.style.cursor = 'pointer';
+          }}
+          onPointerOut={() => {
+            setHover(false);
+            document.body.style.cursor = '';
+          }}
+        >
+          <boxGeometry args={[w + border, h + border, 0.1]} />
+          <meshStandardMaterial color={hover ? '#f0c060' : theme.frame.color} roughness={theme.frame.metal ? 0.35 : 0.55} metalness={theme.frame.metal ? 0.65 : 0.05} />
+        </mesh>
+        {/* 액자 안쪽 턱: 테두리에 깊이가 생긴다 */}
+        <mesh position-z={0.085}>
+          <boxGeometry args={[w + 0.36, h + 0.36, 0.07]} />
+          <meshStandardMaterial color={theme.frame.color} roughness={0.7} metalness={theme.frame.metal ? 0.4 : 0} />
+        </mesh>
+        {/* 넓은 흰 매트 */}
+        <mesh position-z={0.122}>
+          <planeGeometry args={[w + 0.3, h + 0.3]} />
+          <meshStandardMaterial color={theme.frame.mat} roughness={1} />
+        </mesh>
+        <mesh position-z={0.126}>
+          <planeGeometry args={[w, h]} />
+          {/* key 로 재질을 새로 만든다: 이미 만들어진 재질에 map 만 끼워 넣으면 셰이더가 다시 컴파일되지 않는다. */}
+          <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
+        </mesh>
+        <TextPlane
+          position={[0, -h / 2 - 0.34 - border / 2, 0.085]}
+          size={[1.5, 0.3]}
+          text={{ lines: [artwork.title || '제목 없음'], color: theme.plaque.text, bg: theme.plaque.bg, radius: 6, fontSize: 22, bold: false }}
+        />
+      </group>
+      {view === 'top' && <SlotCard slot={slot} slotIndex={slotIndex} image={image} title={artwork.title || '제목 없음'} state={picked ? 'picked' : target ? 'target' : 'idle'} onPick={onOpen} />}
+    </>
+  );
+}
+
+// ── 꾸미기 모드의 자리 표시 ─────────────────────────────
+/** 자리 카드: 벽에서 떨어진 거리, 카드와 그림의 크기(m) */
+const CARD = { out: 1.45, w: 2.4, h: 2.24, picW: 2.2, picH: 1.56, labelH: 0.36 };
+
+/**
+ * 위에서 보기용 자리 카드. 벽에 걸린 액자는 위에서 보면 비스듬해 잘 보이지 않으므로,
+ * 그 자리 앞 바닥에 작품과 자리 번호를 눕혀 보여 준다. 그림의 위쪽이 화면의 위쪽(방의 안쪽)을 향한다.
+ */
+function SlotCard({ slot, slotIndex, image, title, state, onPick }: { slot: FrameSlot; slotIndex: number; image: ImageTexture | null; title: string | null; state: 'idle' | 'picked' | 'target'; onPick: () => void }) {
+  const aspect = image?.aspect ?? CARD.picW / CARD.picH;
+  const w = Math.min(CARD.picW, CARD.picH * aspect);
+  const h = w / aspect;
+  const picY = (CARD.h - CARD.picH) / 2 - 0.1;
+  const labelY = -CARD.h / 2 + CARD.labelH / 2 + 0.1;
+  const empty = title === null;
+  const click = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (e.delta > 6) return;
+    onPick();
+  };
+  return (
+    <group position={[slot.x + slot.nx * CARD.out, 0.03, slot.z + slot.nz * CARD.out]} rotation-x={-Math.PI / 2}>
+      <mesh onClick={click} {...pickCursor}>
+        <planeGeometry args={[CARD.w, CARD.h]} />
+        <meshBasicMaterial color={state === 'picked' ? PICKED : state === 'target' ? TARGET : empty ? '#3a4350' : '#fffdf8'} transparent opacity={empty && state === 'idle' ? 0.55 : 0.96} toneMapped={false} />
       </mesh>
-      <mesh
-        position-z={0.06}
-        castShadow
-        onClick={handleClick}
-        onPointerOver={() => {
-          setHover(true);
-          document.body.style.cursor = 'pointer';
-        }}
-        onPointerOut={() => {
-          setHover(false);
-          document.body.style.cursor = '';
-        }}
-      >
-        <boxGeometry args={[w + border, h + border, 0.1]} />
-        <meshStandardMaterial color={hover ? '#f0c060' : theme.frame.color} roughness={theme.frame.metal ? 0.35 : 0.55} metalness={theme.frame.metal ? 0.65 : 0.05} />
-      </mesh>
-      {/* 액자 안쪽 턱: 테두리에 깊이가 생긴다 */}
-      <mesh position-z={0.085}>
-        <boxGeometry args={[w + 0.36, h + 0.36, 0.07]} />
-        <meshStandardMaterial color={theme.frame.color} roughness={0.7} metalness={theme.frame.metal ? 0.4 : 0} />
-      </mesh>
-      {/* 넓은 흰 매트 */}
-      <mesh position-z={0.122}>
-        <planeGeometry args={[w + 0.3, h + 0.3]} />
-        <meshStandardMaterial color={theme.frame.mat} roughness={1} />
-      </mesh>
-      <mesh position-z={0.126}>
-        <planeGeometry args={[w, h]} />
-        {/* key 로 재질을 새로 만든다: 이미 만들어진 재질에 map 만 끼워 넣으면 셰이더가 다시 컴파일되지 않는다. */}
-        <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
-      </mesh>
+      {empty ? (
+        <TextPlane position={[0, picY, 0.01]} size={[CARD.picW, CARD.picH]} text={{ lines: ['＋'], color: '#ffffff', bg: 'rgba(20,26,34,0.5)', border: 'rgba(255,255,255,0.85)', radius: 18, fontSize: 84, bold: false }} />
+      ) : (
+        <mesh position={[0, picY, 0.01]}>
+          <planeGeometry args={[w, h]} />
+          <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
+        </mesh>
+      )}
       <TextPlane
-        position={[0, -h / 2 - 0.34 - border / 2, 0.085]}
-        size={[1.5, 0.3]}
-        text={{ lines: [artwork.title || '제목 없음'], color: theme.plaque.text, bg: theme.plaque.bg, radius: 6, fontSize: 22, bold: false }}
+        position={[0, labelY, 0.01]}
+        size={[CARD.picW, CARD.labelH]}
+        text={{ lines: [`${slotIndex + 1} · ${title ?? '빈 자리'}`], color: '#1f2630', bg: 'rgba(255,255,255,0.92)', radius: 12, fontSize: 30 }}
       />
     </group>
+  );
+}
+
+/** 꾸미기 모드에서만 보이는 빈 자리: 벽에는 점선 느낌의 빈 액자, 위에서 볼 때는 바닥 카드 */
+function EmptySlot({ slot, slotIndex, top, target, onPick }: { slot: FrameSlot; slotIndex: number; top: boolean; target: boolean; onPick: () => void }) {
+  const click = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (e.delta > 6) return;
+    onPick();
+  };
+  return (
+    <>
+      <TextPlane
+        position={[slot.x + slot.nx * 0.03, FRAME.centerY, slot.z + slot.nz * 0.03]}
+        rotation-y={slot.rotY}
+        size={[1.9, 1.42]}
+        onClick={click}
+        {...pickCursor}
+        text={{
+          lines: [target ? '여기에 걸기' : '빈 자리', `${slotIndex + 1} · ${SLOT_NAMES[slotIndex]}`],
+          color: '#ffffff',
+          subColor: '#ffffff',
+          bg: target ? 'rgba(46,150,120,0.6)' : 'rgba(20,26,34,0.4)',
+          border: target ? TARGET : 'rgba(255,255,255,0.8)',
+          radius: 16,
+          fontSize: 44,
+          subScale: 0.5,
+        }}
+      />
+      {top && <SlotCard slot={slot} slotIndex={slotIndex} image={null} title={null} state={target ? 'target' : 'idle'} onPick={onPick} />}
+    </>
   );
 }

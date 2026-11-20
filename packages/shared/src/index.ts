@@ -141,15 +141,41 @@ export interface ArtworkDto {
   sortOrder: number;
 }
 
+// ── 전시관 꾸미기 ───────────────────────────────────────
+// 주인이 내부 테마 위에 덧입히는 선택 항목. 고르지 않은 항목은 테마가 정한 대로 보인다.
+// 색·재질은 apps/web 의 scenes/galleryThemes.ts 가 정의한다.
 export const FRAME_STYLES = ['black', 'wood', 'gold', 'white'] as const;
 export type FrameStyle = (typeof FRAME_STYLES)[number];
 
+/** 고를 수 있는 벽 색. 서버도 이 목록으로 검증한다. (저장된 값이 남아 있으므로 색을 빼지 말고 더하기만 한다) */
+export const WALL_COLORS = ['#faf8f3', '#f8eedd', '#e4ddd0', '#f3d9d2', '#f4e3ae', '#cfe0c3', '#a9b99c', '#c9dcea', '#8fa6bd', '#c9856a', '#a5403c', '#3f6b57', '#2f3a5f', '#3a3a40'] as const;
+
+export const FLOOR_STYLES = ['oak', 'walnut', 'tile', 'concrete', 'carpet'] as const;
+export type FloorStyle = (typeof FLOOR_STYLES)[number];
+
+/** 꾸미기 항목. 값이 없으면 내부 테마의 기본 모습 */
+export interface GalleryDecor {
+  frameStyle?: FrameStyle;
+  wallColor?: string;
+  floorStyle?: FloorStyle;
+}
+export const DECOR_KEYS = ['frameStyle', 'wallColor', 'floorStyle'] as const satisfies readonly (keyof GalleryDecor)[];
+
 /** 전시관 내부 꾸미기 설정 (gallery_layouts.layout_data). 모르는 필드는 무시한다. */
-export interface GalleryLayoutData {
+export interface GalleryLayoutData extends GalleryDecor {
   version: 1;
   /** 작품 ID → 액자 슬롯 번호 */
   slots: Record<string, number>;
-  frameStyle?: FrameStyle;
+}
+
+/** 저장된 값에서 지금 목록에 있는 꾸미기 항목만 골라 낸다. 모르는 값·필드는 버린다 (테마 기본 모습으로 보인다). */
+export function normalizeDecor(value: unknown): GalleryDecor {
+  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const out: GalleryDecor = {};
+  if (inList(FRAME_STYLES, v.frameStyle)) out.frameStyle = v.frameStyle as FrameStyle;
+  if (inList(WALL_COLORS, v.wallColor)) out.wallColor = v.wallColor;
+  if (inList(FLOOR_STYLES, v.floorStyle)) out.floorStyle = v.floorStyle as FloorStyle;
+  return out;
 }
 
 export interface GalleryDto {

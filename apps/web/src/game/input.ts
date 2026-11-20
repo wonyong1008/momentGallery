@@ -1,5 +1,7 @@
 // 키보드·조이스틱·시점 입력을 한곳에 모아 두는 전역 상태.
 // 매 프레임 읽는 값이라 React state 가 아닌 일반 객체로 둔다.
+import { TOP_ZOOM_MAX, TOP_ZOOM_MIN } from './decorate';
+
 export const input = {
   keys: new Set<string>(),
   /** 가상 조이스틱: x = 오른쪽(+), y = 앞(+). 각각 -1~1 */
@@ -15,6 +17,17 @@ export const input = {
   dragging: false,
   /** 바닥을 클릭·탭해서 지정한 목적지 (키보드·조이스틱을 쓰면 취소된다) */
   moveTarget: null as { x: number; z: number } | null,
+  /**
+   * 화면을 끌고 확대할 때 무엇을 움직일지. orbit = 시점 회전과 거리(관람 모드, 꾸미기의 둘러보기),
+   * pan = 꾸미기 모드의 위에서 보기(화면 이동과 확대 배율)
+   */
+  lookMode: 'orbit' as 'orbit' | 'pan',
+  /** 위에서 보기: 아직 카메라에 반영하지 않은 드래그 양(픽셀)과 확대 배율 */
+  panDX: 0,
+  panDY: 0,
+  topZoom: 1,
+  /** 꾸미기 패널·상단 바가 화면을 가리는 비율 (ui/DecoratePanel 이 잰다) */
+  insets: { top: 0, right: 0, bottom: 0 },
 };
 
 export const CAM_PITCH_MIN = 0.04;
@@ -22,12 +35,23 @@ export const CAM_PITCH_MAX = 1.2;
 export const CAM_DIST_MIN = 3.5;
 export const CAM_DIST_MAX = 10;
 
+/** 화면을 끈 만큼 시점을 돌린다. 위에서 보기에서는 화면 이동으로 쌓아 둔다 (three/DecorCamera 가 가져간다). */
 export function rotateCamera(dxPixels: number, dyPixels: number): void {
+  if (input.lookMode === 'pan') {
+    input.panDX += dxPixels;
+    input.panDY += dyPixels;
+    return;
+  }
   input.camYaw -= dxPixels * 0.0055;
   input.camPitch = Math.max(CAM_PITCH_MIN, Math.min(CAM_PITCH_MAX, input.camPitch + dyPixels * 0.004));
 }
 
+/** 휠·두 손가락 확대/축소. delta 가 양수면 멀어진다. */
 export function zoomCamera(delta: number): void {
+  if (input.lookMode === 'pan') {
+    input.topZoom = Math.max(TOP_ZOOM_MIN, Math.min(TOP_ZOOM_MAX, input.topZoom * Math.exp(-delta * 0.22)));
+    return;
+  }
   input.camDist = Math.max(CAM_DIST_MIN, Math.min(CAM_DIST_MAX, input.camDist + delta));
 }
 

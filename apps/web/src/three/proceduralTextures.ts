@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../game/rng';
 
-export type PatternKind = 'speckle' | 'grass' | 'tiles' | 'cobble' | 'planks' | 'shingles' | 'fabric' | 'plaster' | 'brick' | 'concrete' | 'stripes';
+export type PatternKind = 'speckle' | 'grass' | 'tiles' | 'cobble' | 'planks' | 'shingles' | 'fabric' | 'plaster' | 'brick' | 'concrete' | 'stripes' | 'carpet';
 
 const sources = new Map<PatternKind, HTMLCanvasElement>();
 const textures = new Map<string, THREE.Texture>();
@@ -141,6 +141,18 @@ function draw(kind: PatternKind): HTMLCanvasElement {
       ctx.arc(hx, hy, 5, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (kind === 'carpet') {
+    // 짧은 털 카펫: 가로세로로 촘촘히 짠 결 위에 잔 얼룩
+    ctx.fillStyle = gray(226);
+    ctx.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y += 4) {
+      for (let x = 0; x < size; x += 4) {
+        ctx.fillStyle = gray(Math.round(r(196, 255)), 0.7);
+        if ((x + y) % 8 === 0) ctx.fillRect(x, y, 4, 2);
+        else ctx.fillRect(x, y, 2, 4);
+      }
+    }
+    speckle(3200, 170, 255, 2, 0.35);
   } else if (kind === 'stripes') {
     // 엮은 조명 갓: 어두운 띠
     for (let i = 0; i < 8; i++) {

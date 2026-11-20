@@ -3,6 +3,8 @@ import { useEffect, type RefObject } from 'react';
 import { useGame } from '../store';
 import { input, rotateCamera, zoomCamera } from './input';
 
+/** 두 손가락 사이가 1픽셀 벌어질 때의 확대량 (휠 한 칸이 약 0.8) */
+const PINCH_ZOOM_PER_PIXEL = 0.025;
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 
 function isTyping(target: EventTarget | null): boolean {
@@ -27,6 +29,8 @@ export function useKeyboard(): void {
       if (e.code === 'Escape') {
         if (game.lightbox) game.closeLightbox();
         else if (game.panel) game.setPanel(null);
+        // 꾸미기 모드: 고른 작품을 놓는다 (모드를 끝내지는 않는다 — 저장하지 않은 변경을 실수로 버리지 않게)
+        else if (game.decor?.selected) game.selectDecorArtwork(null);
         return;
       }
       if (game.lightbox && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
@@ -73,28 +77,40 @@ export function useLookControls(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let pointerId: number | null = null;
-    let lastX = 0;
-    let lastY = 0;
+    // 화면을 누르고 있는 포인터들. 하나면 끌어서 시점을 돌리고(위에서 보기에서는 화면 이동), 둘이면 벌리고 오므려 확대/축소한다.
+    const pointers = new Map<number, { x: number; y: number }>();
+    let pinch = 0;
+    const spread = () => {
+      const [a, b] = [...pointers.values()];
+      return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    };
 
     const onDown = (e: PointerEvent) => {
-      if (pointerId !== null) return;
-      pointerId = e.pointerId;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      if (pointers.size >= 2) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pinch = spread();
     };
     const onMove = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return;
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      const dx = e.clientX - p.x;
+      const dy = e.clientY - p.y;
+      p.x = e.clientX;
+      p.y = e.clientY;
       // 살짝 누른 것(클릭)은 드래그로 보지 않는다.
-      if (Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY) > 0) input.dragging = true;
-      rotateCamera(e.clientX - lastX, e.clientY - lastY);
-      lastX = e.clientX;
-      lastY = e.clientY;
+      if (Math.abs(dx) + Math.abs(dy) > 0) input.dragging = true;
+      if (pointers.size === 2) {
+        const d = spread();
+        if (pinch > 0) zoomCamera((pinch - d) * PINCH_ZOOM_PER_PIXEL);
+        pinch = d;
+        return;
+      }
+      rotateCamera(dx, dy);
     };
     const onUp = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return;
-      pointerId = null;
-      input.dragging = false;
+      if (!pointers.delete(e.pointerId)) return;
+      pinch = 0;
+      if (pointers.size === 0) input.dragging = false;
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -113,6 +129,7 @@ export function useLookControls(ref: RefObject<HTMLElement | null>): void {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      pointers.clear();
       input.dragging = false;
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('contextmenu', onContext);

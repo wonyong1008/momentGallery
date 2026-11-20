@@ -1,7 +1,7 @@
 // 전시관 내부 템플릿 7종. 방의 구조(크기·액자 슬롯)는 같고 재질·조명·장식만 다르다.
 // 분위기 참고: docs/design-references/gallery-town-environment-reference.png (기본형·모던·클래식 전시관),
 //              docs/design-references/gallery-interior.jpeg (어두운 회벽, 목재 천장보, 빛나는 목재 패널, 윤기 있는 나무 바닥)
-import type { InteriorTheme } from '@gallery-town/shared';
+import type { FloorStyle, FrameStyle, GalleryDecor, InteriorTheme } from '@gallery-town/shared';
 import type { Surface } from '../three/useSurface';
 
 export interface GalleryTheme {
@@ -214,3 +214,40 @@ export const GALLERY_THEMES: Record<InteriorTheme, GalleryTheme> = {
     pool: 0.42,
   },
 };
+
+// ── 꾸미기 ───────────────────────────────────────────
+// 전시관 주인이 테마 위에 덧입히는 항목. 값의 목록은 packages/shared 에 있고(서버가 같은 목록으로 검증), 모습은 여기서 정한다.
+
+/** 액자 스타일. 고르지 않으면 테마의 액자를 쓴다 */
+export const FRAME_STYLE_SETTINGS: Record<FrameStyle, { name: string; frame: GalleryTheme['frame'] }> = {
+  black: { name: '블랙', frame: { color: '#1f1c1a', mat: '#fbfaf6' } },
+  wood: { name: '원목', frame: { color: '#b57d48', mat: '#fffaf0', border: 0.24 } },
+  gold: { name: '골드', frame: { color: '#d8ad52', metal: true, mat: '#f8efdc', border: 0.32 } },
+  white: { name: '화이트', frame: { color: '#f1ede4', mat: '#ffffff', border: 0.24 } },
+};
+
+/** 바닥 스타일. swatch 는 고르는 화면에 보여 주는 색 */
+export const FLOOR_STYLE_SETTINGS: Record<FloorStyle, { name: string; swatch: string; floor: GalleryTheme['floor'] }> = {
+  oak: { name: '밝은 원목', swatch: '#e8c594', floor: { color: '#e8c594', photoColor: '#fff4e2', surface: wood('laminate_floor_02'), roughness: 0.42, mirror: 0.5, glow: 0.8 } },
+  walnut: { name: '짙은 원목', swatch: '#8a5a3a', floor: { color: '#8a5a3a', photoColor: '#d2a680', surface: wood('wood_floor'), roughness: 0.4, mirror: 0.6, glow: 0.12 } },
+  tile: { name: '타일', swatch: '#e3ddd0', floor: { color: '#e3ddd0', surface: { pattern: 'tiles', patternTile: 2.4 }, roughness: 0.35, mirror: 0.6 } },
+  concrete: { name: '콘크리트', swatch: '#b9bbbd', floor: { color: '#b9bbbd', surface: { pattern: 'speckle', patternTile: 5 }, roughness: 0.3, mirror: 0.7 } },
+  carpet: { name: '카펫', swatch: '#7f8fa6', floor: { color: '#7f8fa6', surface: { pattern: 'carpet', patternTile: 1.6 }, roughness: 1, mirror: 0 } },
+};
+
+/**
+ * 테마에 꾸미기 항목을 입힌 설정을 돌려준다. 고르지 않은 항목은 테마 그대로다.
+ * 벽 색을 고르면 벽돌·회벽 같은 테마의 벽 재질 대신 그 색으로 칠한 매끈한 벽이 된다.
+ */
+export function applyDecor(theme: GalleryTheme, decor: GalleryDecor): GalleryTheme {
+  if (!decor.frameStyle && !decor.wallColor && !decor.floorStyle) return theme;
+  const out = { ...theme };
+  if (decor.frameStyle) out.frame = FRAME_STYLE_SETTINGS[decor.frameStyle].frame;
+  if (decor.wallColor) out.wall = { color: decor.wallColor, surface: smooth };
+  if (decor.floorStyle) {
+    const floor = FLOOR_STYLE_SETTINGS[decor.floorStyle].floor;
+    // 바닥을 밝게 띄우는 정도는 방의 밝기를 따른다 (어두운 테마에서 바닥만 빛나지 않게).
+    out.floor = { ...floor, glow: (floor.glow ?? 0) * Math.min(1, theme.ambient / 1.5) };
+  }
+  return out;
+}

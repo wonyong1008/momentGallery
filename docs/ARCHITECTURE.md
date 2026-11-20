@@ -86,7 +86,7 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 
 - **사용자와 로그인 수단 분리** (D-027): 이메일 가입은 `provider='email'`, `provider_user_id=정규화한 이메일`. 나중에 Google·Kakao·Naver 를 같은 테이블에 추가합니다. 이메일이 같아도 계정을 자동으로 합치지 않습니다.
 - **전시관 수 제한** (D-028): DB 제약이 아니라 트랜잭션 안에서 사용자 행을 잠그고 개수를 셉니다. `LIMITS.galleriesPerUser` 만 올리면 여러 개를 허용할 수 있습니다.
-- **배치 데이터** (D-029): `layout_data = { version: 1, slots: { 작품ID: 자리 }, frameStyle? }`. 응답의 `artworks[].slot` 은 여기서 풀어 줍니다.
+- **배치·꾸미기 데이터** (D-029, D-064): `layout_data = { version: 1, slots: { 작품ID: 자리 }, frameStyle?, wallColor?, floorStyle? }`. 응답의 `artworks[].slot` 은 여기서 풀어 줍니다. 꾸미기 항목은 선택 필드라 없으면 내부 테마의 기본 모습이고, 읽을 때 공용 목록에 있는 값만 내보냅니다(`normalizeDecor`). `layout_data` 를 다시 쓰는 경로는 모두 기존 값을 보존합니다 (D-065).
 - **image_path**: `/` 로 시작하면 웹의 정적 파일(운영자 시드), 아니면 저장소 키.
 - theme·exterior 는 CHECK 제약 없이 API 경계에서 검증합니다 (테마 추가에 마이그레이션이 필요 없도록).
 
@@ -121,16 +121,16 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 ```
 src/
   main.tsx, App.tsx    진입점. 경로 → 장면, Canvas, HUD, 시작 시 세션·전시관 로딩
-  store.ts             UI·설정 상태(zustand): 안내, 확대 보기, 패널, 캐릭터 외형, 품질, dataVersion
+  store.ts             UI·설정 상태(zustand): 안내, 확대 보기, 패널, 캐릭터 외형, 품질, dataVersion, 꾸미기 모드(decor)
   api/                 client(fetch 래퍼) · auth(로그인 상태)
   data/                types · categories · galleries(전시관 캐시) · seed/galleries.json
-  game/                collision · input · controls · nav · galleryExit · quality · playerState · rng
+  game/                collision · input · controls · nav · galleryExit · quality · playerState · rng · decorate(꾸미기 임시 상태·위에서 보기 카메라 계산)
     layouts/           plaza / street / gallery 의 좌표·충돌체·NPC 경로
     npc/npcSim.ts      NPC 유한 상태 머신
-  three/               Player · CharacterCrowd · NpcCrowd · GalleryBuilding · Gate · Scenery · Instanced
+  three/               Player · DecorCamera · CharacterCrowd · NpcCrowd · GalleryBuilding · Gate · Scenery · Instanced
                        TextPlane · textTexture · proceduralTextures · useSurface · useImageTexture
   scenes/              PlazaScene · StreetScene · GalleryScene · galleryThemes
-  ui/                  Hud · Panels · AccountPanel · Lightbox · Joystick
+  ui/                  Hud · Panels · AccountPanel · DecoratePanel · Lightbox · Joystick
 ```
 
 ### 5.1 데이터 흐름
@@ -159,7 +159,26 @@ Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layo
 
 물리 엔진 없이 2D 원/회전 사각형 충돌. 이동은 카메라 기준이고 걷는 동안 카메라가 캐릭터 방향으로 따라 돕니다(뒤로 걸을 때 제외). 카메라는 벽·건물에 가리면 당겨 오고, 세로로 긴 화면에서는 시야각을 넓힙니다.
 
-### 5.5 캐릭터
+### 5.5 전시관 꾸미기 모드 (D-062~D-067)
+
+주인이 자기 전시관 안에서 켜는 모드입니다. 관람 모드의 장면(`GalleryScene`)을 그대로 쓰고 그 위에 임시 상태를 입혀 미리 보여 줍니다.
+
+```
+ui/DecoratePanel ──(고르기·바꾸기)──▶ store.decor { galleryId, draft, selected, view }
+        │                                      │
+        │ 저장: PUT /galleries/:id/layout       ▼
+        ▼                              GalleryScene: applyDraft(gallery, draft) → 액자 자리
+  upsertGallery(응답) → dataVersion ↑           applyDecor(테마, 꾸미기 항목) → 벽·바닥·액자
+```
+
+- **임시 상태** `draft = { slots, frameStyle?, wallColor?, floorStyle? }` 는 `game/decorate.ts` 의 순수 함수로만 만들고 바꿉니다 (`draftOf`, `moveToSlot`, `setDecorItem`, `syncDraft`, `isDirty`, `applyDraft`, `layoutRequestOf`). 저장하면 서버 응답으로 전시관 캐시를 바꾸고 draft 를 그 값으로 다시 맞춥니다. 실패하면 draft 는 그대로 두고 오류를 보여 줍니다.
+- **테마에 덧입히기**: `scenes/galleryThemes.ts` 의 `applyDecor(theme, decor)` 가 고른 항목만 바꾼 테마 설정을 돌려줍니다 (`FRAME_STYLE_SETTINGS`, `FLOOR_STYLE_SETTINGS`). 장면 코드는 꾸미기 여부를 모르고 테마 설정만 읽습니다.
+- **카메라**: 꾸미기 중에는 `Player` 가 멈추고(`paused`) `three/DecorCamera` 가 카메라를 맡습니다. 위에서 보기의 높이·중심은 `topViewCamera()` 가 시야각·화면 비율·패널이 가리는 비율(`input.insets`, 패널이 잼)로 계산해 방 전체가 가려지지 않는 영역에 들어오게 합니다. 화면을 끌고 확대하는 입력은 `input.lookMode` 에 따라 시점 회전(orbit) 또는 화면 이동(pan)이 됩니다.
+- **자리 표시**: 위에서 보기에서는 자리마다 바닥 카드(`SlotCard`)를, 꾸미기 모드 전체에서 빈 자리에는 벽 표시(`EmptySlot`)를 그립니다. 카드의 그림은 벽 액자와 같은 텍스처를 씁니다.
+- **모드의 시작과 끝**: `ui/DecoratePanel.tsx` 의 `useDecorMode` 가 지금 있는 전시관에 맞춰 모드를 열고(패널에서 요청한 경우) 다른 곳으로 가면 끝냅니다. 버튼은 주인(이메일 인증 완료)에게만 보이고(`canDecorate`), 권한은 서버가 저장할 때 다시 확인합니다.
+- 충돌체와 NPC 경로는 저장된 배치를 따르므로 꾸미는 동안 NPC 는 계속 돌아다닙니다.
+
+### 5.6 캐릭터
 
 플레이어와 NPC 모두 `CharacterCrowd` 가 같은 모델과 같은 애니메이션으로 그립니다.
 
@@ -170,7 +189,7 @@ Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layo
 - **비용 줄이기** (D-046): 화면 밖은 계산 생략, 먼 캐릭터는 팔다리 애니메이션 생략, 쓰지 않는 헤어스타일·속눈썹은 그리지 않음, 그림자 조각 제한, 품질에 따라 NPC 그림자 단순화와 NPC 수 축소.
 - 꾸미기 화면의 미리보기(`ui/AvatarPreview.tsx`)는 작은 캔버스에 같은 `CharacterCrowd` 를 그립니다.
 
-### 5.6 그래픽
+### 5.7 그래픽
 
 | 공간 | 방향 |
 | --- | --- |
@@ -183,7 +202,7 @@ Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layo
 
 건물 정면의 세부는 재질별로 합친 지오메트리 5개로 그리고 건물 양식별로 한 번만 만들어 공유합니다 (D-050).
 
-### 5.7 품질 단계와 성능
+### 5.8 품질 단계와 성능
 
 | | 낮음 | 보통 | 높음 |
 | --- | --- | --- | --- |

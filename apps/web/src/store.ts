@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { AVATAR_PALETTE, DEFAULT_AVATAR, normalizeAvatar, type AvatarCustomization } from '@gallery-town/shared';
 import type { Artwork, Gallery } from './data/types';
+import { artworkAt, draftOf, moveToSlot, type DecorDraft, type DecorView } from './game/decorate';
 import { DEFAULT_SEASON, DEFAULT_TIME, isSeason, isTimeOfDay, SEASON_SETTINGS, TIME_SETTINGS, type Season, type SeasonSettings, type TimeOfDay, type TimeSettings } from './game/environment';
 import { detectDefaultQuality, QUALITY_LEVELS, type QualityLevel, type QualitySettings } from './game/quality';
 
@@ -55,6 +56,15 @@ function devParam<T>(name: string, check: (v: unknown) => v is T, fallback: T): 
   return check(value) ? value : fallback;
 }
 
+/** 꾸미기 모드의 상태. draft 는 저장하기 전까지 이 브라우저의 화면에만 있다 */
+export interface DecorState {
+  galleryId: string;
+  draft: DecorDraft;
+  /** 옮기려고 고른 작품 */
+  selected: string | null;
+  view: DecorView;
+}
+
 interface GameState {
   /** 가까이 있는 상호작용 대상 (입장·작품 보기 등) */
   prompt: Prompt | null;
@@ -75,6 +85,18 @@ interface GameState {
   time: TimeOfDay;
   season: Season;
   setEnvironment: (env: { time?: TimeOfDay; season?: Season }) => void;
+  /** 내 전시관 꾸미기 모드. null 이면 관람 모드(캐릭터로 돌아다니기) */
+  decor: DecorState | null;
+  startDecor: (gallery: Gallery) => void;
+  endDecor: () => void;
+  setDecorDraft: (draft: DecorDraft) => void;
+  setDecorView: (view: DecorView) => void;
+  selectDecorArtwork: (artworkId: string | null) => void;
+  /** 액자 자리를 눌렀을 때: 고른 작품이 없으면 그 자리의 작품을 고르고, 있으면 그 자리로 옮긴다(작품이 있으면 서로 바꾼다) */
+  pickDecorSlot: (slot: number) => void;
+  /** 이 전시관에 들어가면 바로 꾸미기 모드를 연다 ("내 전시관" 패널에서 꾸미기를 누른 경우) */
+  decorRequest: string | null;
+  setDecorRequest: (galleryId: string | null) => void;
   /** 전시관 데이터가 바뀔 때마다 올라가는 번호 (목록·거리·전시관 장면이 다시 그려진다) */
   dataVersion: number;
   bumpData: () => void;
@@ -102,6 +124,24 @@ export const useGame = create<GameState>((set) => ({
     write(AVATAR_KEY, avatar);
     set({ avatar });
   },
+  decor: null,
+  // 위에서 보기로 시작한다: 방 전체와 액자 자리 10곳이 한눈에 들어온다.
+  startDecor: (gallery) => set({ decor: { galleryId: gallery.id, draft: draftOf(gallery), selected: null, view: 'top' }, decorRequest: null, prompt: null, lightbox: null, panel: null }),
+  endDecor: () => set((s) => (s.decor ? { decor: null } : s)),
+  setDecorDraft: (draft) => set((s) => (s.decor && s.decor.draft !== draft ? { decor: { ...s.decor, draft } } : s)),
+  setDecorView: (view) => set((s) => (s.decor && s.decor.view !== view ? { decor: { ...s.decor, view } } : s)),
+  selectDecorArtwork: (selected) => set((s) => (s.decor && s.decor.selected !== selected ? { decor: { ...s.decor, selected } } : s)),
+  pickDecorSlot: (slot) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor) return s;
+      const occupant = artworkAt(decor.draft, slot);
+      if (!decor.selected) return occupant ? { decor: { ...decor, selected: occupant } } : s;
+      if (occupant === decor.selected) return { decor: { ...decor, selected: null } };
+      return { decor: { ...decor, draft: moveToSlot(decor.draft, decor.selected, slot), selected: null } };
+    }),
+  decorRequest: null,
+  setDecorRequest: (decorRequest) => set({ decorRequest }),
   dataVersion: 0,
   bumpData: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
   gallerySource: 'example',

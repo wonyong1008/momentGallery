@@ -46,7 +46,8 @@ export function artworkRoutes(deps: { storage: Storage }) {
         const occupant = Object.keys(slots).find((id) => slots[id] === input.slot);
         if (occupant) slots[occupant] = slots[self.id]!;
         slots[self.id] = input.slot;
-        const layoutData = { version: 1 as const, ...(layout?.data.frameStyle ? { frameStyle: layout.data.frameStyle } : {}), slots };
+        // 배치만 바꾸고 꾸미기 항목(액자·벽·바닥)은 그대로 둔다
+        const layoutData = { ...layout?.data, version: 1 as const, slots };
         await tx
           .insert(galleryLayouts)
           .values({ galleryId: gallery.id, layoutData })

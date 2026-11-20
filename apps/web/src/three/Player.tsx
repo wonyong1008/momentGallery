@@ -43,6 +43,13 @@ interface Props {
    * 야외에서는 카메라가 이동 경계 밖으로 나가도 되므로 건물 같은 장애물만 피한다.
    */
   indoorCeiling?: number;
+  /**
+   * 꾸미기 모드: 캐릭터는 그 자리에 서 있고 이동·상호작용·카메라를 멈춘다 (카메라는 three/DecorCamera 가 맡는다).
+   * 끝나면 서 있던 자리에서 그대로 이어서 움직인다.
+   */
+  paused?: boolean;
+  /** 멈춘 동안 캐릭터를 그리지 않는다 (꾸미기의 둘러보기: 카메라가 캐릭터 자리에서 출발하므로 화면을 가린다) */
+  hideWhilePaused?: boolean;
 }
 
 const OPEN_SKY: Bounds = { type: 'rect', minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 };
@@ -56,7 +63,7 @@ export function walkToClick(e: ThreeEvent<MouseEvent>): void {
   input.moveTarget = { x: e.point.x, z: e.point.z };
 }
 
-export function Player({ spawn, colliders, bounds, interactables, indoorCeiling }: Props) {
+export function Player({ spawn, colliders, bounds, interactables, indoorCeiling, paused = false, hideWhilePaused = false }: Props) {
   const avatar = useGame((s) => s.avatar);
   const marker = useRef<THREE.Mesh>(null);
   const me = useRef<CharacterState>({ x: spawn.x, z: spawn.z, yaw: spawn.yaw, phase: 0, stride: 0, gait: 0, bodyType: 'male', hairStyle: 'short', shirt: '', pants: '', skin: PLAYER_SKIN, hair: '', shoes: '' }).current;
@@ -87,7 +94,22 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling 
     };
   }, [spawn, me, state]);
 
+  // 꾸미기를 끝내고 돌아올 때: 카메라가 벽 너머에서 날아오지 않게 가까이에서 다시 물러나게 한다.
+  useEffect(() => {
+    if (paused) return;
+    state.clear = 0.5;
+    input.moveTarget = null;
+  }, [paused, state]);
+
   const step = (dt: number, camera: THREE.Camera) => {
+    if (paused) {
+      // 서 있는 자세로 가라앉히고, 카메라가 캐릭터에 바짝 붙으면 숨긴다.
+      me.stride += (0 - me.stride) * Math.min(1, dt * 10);
+      me.hidden = hideWhilePaused || Math.hypot(camera.position.x - me.x, camera.position.y - CHAR.eyeY, camera.position.z - me.z) <= HIDE_PLAYER_DISTANCE;
+      if (marker.current) marker.current.visible = false;
+      if (useGame.getState().prompt) useGame.getState().setPrompt(null);
+      return;
+    }
     const axes = getMoveAxes();
     const sin = Math.sin(input.camYaw);
     const cos = Math.cos(input.camYaw);

@@ -1,17 +1,16 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, type ExteriorStyle, type GalleryDto, type UserDto } from '@gallery-town/shared';
+import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type GalleryDto, type UserDto } from '@gallery-town/shared';
 import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
 import { loadGalleriesFromApi, removeGallery, upsertGallery } from '../data/galleries';
+import { SLOT_NAMES } from '../game/layouts/galleryLayout';
 import { goTo } from '../game/nav';
 import { GALLERY_THEMES } from '../scenes/galleryThemes';
 import { useGame } from '../store';
 
 const EXTERIOR_NAMES: Record<ExteriorStyle, string> = { classic: '클래식', modern: '모던', cottage: '코티지' };
-/** 액자 슬롯 이름 (game/layouts/galleryLayout.ts 의 FRAME_SLOTS 순서) */
-const SLOT_NAMES = ['안쪽 벽 왼쪽', '안쪽 벽 오른쪽', '왼쪽 벽 안쪽', '오른쪽 벽 안쪽', '왼쪽 벽 가운데', '오른쪽 벽 가운데', '왼쪽 벽 문 쪽', '오른쪽 벽 문 쪽', '문 옆 왼쪽', '문 옆 오른쪽'];
 const ACCEPT = 'image/jpeg,image/png,image/webp';
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : '문제가 생겼습니다. 다시 시도해 주세요.');
@@ -437,8 +436,21 @@ function MyGallery({ user }: { user: UserDto }) {
         <button type="button" className="primary" onClick={() => goTo(`/gallery/${gallery.id}`)}>
           내 전시관으로 가기
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            // 전시관 안으로 들어가 꾸미기 모드를 연다 (이미 안에 있으면 바로 연다).
+            const game = useGame.getState();
+            game.setDecorRequest(gallery.id);
+            if (window.location.pathname === `/gallery/${gallery.id}`) game.setPanel(null);
+            else goTo(`/gallery/${gallery.id}`);
+          }}
+        >
+          꾸미기
+        </button>
         <CopyLink id={gallery.id} />
       </div>
+      <p className="panel-note">꾸미기에서는 전시관 안을 위에서 내려다보며 작품 자리를 옮기고 액자·벽 색·바닥을 바꿀 수 있습니다.</p>
       {!gallery.isPublic && <p className="panel-note">비공개 상태입니다. 나만 들어갈 수 있고 거리와 탐색 목록에 나오지 않습니다.</p>}
       <Artworks gallery={gallery} onChanged={() => refresh(gallery.id)} />
       <details className="section">
@@ -518,6 +530,9 @@ function GalleryForm({ gallery, onSaved }: { gallery?: GalleryDto; onSaved: (g: 
       </Field>
       <fieldset className="choice">
         <legend>내부 분위기</legend>
+        {gallery && Object.keys(normalizeDecor(gallery.layout)).length > 0 && (
+          <p className="panel-note">꾸미기에서 따로 고른 액자·벽 색·바닥은 분위기를 바꿔도 그대로입니다. 꾸미기에서 "테마 기본"을 고르면 분위기를 따릅니다.</p>
+        )}
         <div className="theme-grid">
           {INTERIOR_THEMES.map((id) => {
             const t = GALLERY_THEMES[id];

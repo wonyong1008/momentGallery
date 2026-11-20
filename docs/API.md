@@ -80,11 +80,28 @@
 | `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, isPublic}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT` |
 | `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto` |
 | `DELETE /galleries/:id` 🔒 | — | 204. 작품과 저장된 이미지 파일도 삭제 |
-| `PUT /galleries/:id/layout` 🔒 | `{slots: {작품ID: 자리}, frameStyle?}` | `GalleryDto`. 빠진 작품은 빈 자리 중 가장 앞에 배정. 모르는 작품·중복·범위 밖 자리는 400 |
+| `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 자리}, frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기") |
 
 - 전시관 ID 는 바뀌지 않습니다. 운영자 전시관은 `world-landscapes` 같은 이름, 사용자 전시관은 `g_` + 무작위 12자.
-- `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `white·wood·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
+- `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `wood·white·classic·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
 - 운영자 전시관은 시스템 계정 소유라 API 로 고칠 수 없습니다 (403).
+
+### 꾸미기 (`PUT /galleries/:id/layout`)
+
+주인이 전시관 안에서 바꾼 작품 자리와 액자·벽·바닥을 저장합니다. `gallery_layouts.layout_data`(JSONB)에 들어가고 `GalleryDto.layout` 으로 누구에게나 내려갑니다.
+
+| 필드 | 값 | 생략하면 | `null` 이면 |
+| --- | --- | --- | --- |
+| `slots` | `{작품ID: 0~9}` | 지금 배치 유지 | (허용 안 함) |
+| `frameStyle` | `black·wood·gold·white` | 그대로 | 지워서 테마의 액자로 |
+| `wallColor` | 정해진 14색 중 하나 (`WALL_COLORS`) | 그대로 | 지워서 테마의 벽으로 |
+| `floorStyle` | `oak·walnut·tile·concrete·carpet` | 그대로 | 지워서 테마의 바닥으로 |
+
+- 보낸 항목만 바뀝니다. 아무 항목도 없으면 400.
+- `slots` 를 보낼 때: 빠진 작품은 빈 자리 중 가장 앞에 배정합니다. 이 전시관에 없는 작품·중복된 자리·범위 밖 자리는 400.
+- 목록에 없는 색·스타일은 400 입니다 (임의의 문자열을 저장하지 않습니다).
+- 주인만 저장할 수 있습니다: 로그인 전 401, 이메일 인증 전 403 `EMAIL_NOT_VERIFIED`, 남의 공개 전시관 403 `FORBIDDEN`, 남의 비공개 전시관 404.
+- 응답의 `layout` 은 `{version: 1, slots, frameStyle?, wallColor?, floorStyle?}`. 고르지 않은 항목은 빠져 있고 화면은 내부 테마(`interiorTheme`)의 기본 모습을 씁니다.
 
 ## 작품
 

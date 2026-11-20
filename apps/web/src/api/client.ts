@@ -1,6 +1,6 @@
 // 백엔드(apps/api) 호출. 개발 서버가 /api 를 API 서버로 넘겨주므로 브라우저에는 같은 출처로 보이고,
 // 로그인 세션은 HttpOnly 쿠키로 오간다 (자바스크립트에서 토큰을 다루지 않는다).
-import type { ArtworkDto, AvatarCustomization, CategoryId, ExteriorStyle, GalleryDto, GalleryLayoutData, InteriorTheme, UserDto } from '@gallery-town/shared';
+import type { ArtworkDto, AvatarCustomization, CategoryId, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, InteriorTheme, UserDto } from '@gallery-town/shared';
 import { useGame } from '../store';
 
 export class ApiError extends Error {
@@ -84,7 +84,9 @@ export const api = {
   createGallery: (input: GalleryInput) => request<GalleryDto>('POST', '/galleries', input),
   updateGallery: (id: string, input: Partial<GalleryInput>) => request<GalleryDto>('PATCH', `/galleries/${encodeURIComponent(id)}`, input),
   deleteGallery: (id: string) => request<void>('DELETE', `/galleries/${encodeURIComponent(id)}`),
-  saveLayout: (id: string, layout: Pick<GalleryLayoutData, 'slots' | 'frameStyle'>) => request<unknown>('PUT', `/galleries/${encodeURIComponent(id)}/layout`, layout),
+  /** 꾸미기 저장. 보낸 항목만 바뀌고, 꾸미기 항목에 null 을 주면 내부 테마의 기본 모습으로 돌아간다 */
+  saveLayout: (id: string, layout: { slots?: GalleryLayoutData['slots'] } & { [K in keyof GalleryDecor]?: GalleryDecor[K] | null }) =>
+    request<GalleryDto>('PUT', `/galleries/${encodeURIComponent(id)}/layout`, layout),
 
   uploadArtwork: (galleryId: string, input: { image: File; title: string; description: string }) => {
     const form = new FormData();
