@@ -15,6 +15,7 @@ import {
   normalizeChatText,
   parseClientMessage,
   plazaSpace,
+  discoveryPeriod,
   previousPeriod,
   streetAssignmentId,
   type AdminChatReportRow,
@@ -517,14 +518,17 @@ describe('실시간: 접속 상태·따라가기·초대·채팅', () => {
   let wsBase: string;
   const open: WebSocket[] = [];
   let resumes = 0;
+  /** 실시간 서버의 시각을 앞으로 돌린다 (거리 배정의 기간). 테스트가 끝날 때마다 0 으로 */
+  let shiftMs = 0;
 
   beforeAll(async () => {
     server = createServer(getRequestListener(app.fetch));
-    rt = attachRealtime(server);
+    rt = attachRealtime(server, { now: () => new Date(Date.now() + shiftMs) });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     wsBase = `ws://127.0.0.1:${(server.address() as AddressInfo).port}${REALTIME_PATH}`;
   });
   afterEach(async () => {
+    shiftMs = 0;
     for (const ws of open.splice(0)) ws.terminate();
     for (let i = 0; i < 50 && rt.hub.stats().connections > 0; i++) await new Promise((r) => setTimeout(r, 10));
   });
@@ -1026,6 +1030,48 @@ describe('실시간: 접속 상태·따라가기·초대·채팅', () => {
     // 입장권을 지금 기간의 거리 Room 에 쓰려 하면 거절 (다른 Room 이다)
     const t3 = await follow(b.client, fid);
     expect(await cb.answer({ kind: 'street', assignmentId: current.id }, { ticket: t3.ticket, x: 0, z: 3, yaw: 0 })).toMatchObject({ t: 'denied', reason: 'expired', follow: true });
+  });
+
+  it('따라가기 ⑤′: 친구가 두 기간 넘게 같은 거리에 머물면 목록에서 따라갈 수 없다고 보이고(따라가기·초대 모두 거절), 거리에 다시 들어오면 풀린다 (D-158)', async () => {
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const fid = await befriend(a, b);
+    // 앞 기간의 배정(저장됨)에 친구가 들어가 있다 — 지금은 따라갈 수 있다
+    const current = (await (await a.client.get('/api/streets/photo')).json()) as { id: string };
+    const prev = streetAssignmentId('photo', previousPeriod(new Date()).key);
+    const [row] = await db.select().from(streetAssignments).where(eq(streetAssignments.id, current.id));
+    await db.insert(streetAssignments).values({ ...row!, id: prev, periodStart: previousPeriod(new Date()).start, periodEnd: previousPeriod(new Date()).end });
+    const ca = await connect(a.client);
+    const cb = await connect(b.client);
+    await ca.enter({ kind: 'street', assignmentId: prev }, { x: 0, z: 3, yaw: 0 });
+    await cb.enter(PLAZA);
+    expect((await friendsOf(b.client)).friends[0]!.place).toMatchObject({ kind: 'street', label: '사진 거리', followable: true, blocked: null });
+
+    // 한 기간(6시간)이 더 지났다: 친구는 그 Room 에 그대로 있지만(D-146) 그 배정으로는 새로 들어갈 수 없다
+    shiftMs = 6 * 3600_000;
+    const place = (await friendsOf(b.client)).friends[0]!.place;
+    expect(place).toMatchObject({ kind: 'street', label: '사진 거리', channel: 1, followable: false, blocked: 'stale', room: null });
+    const res = await b.client.post(`/api/friends/${fid}/follow`);
+    expect(res.status).toBe(409);
+    expect(await errorCode(res)).toBe('PLACE_EXPIRED');
+    // 그 친구가 나를 그 Room 으로 부를 수도 없다 (비공개 전시관이라는 엉뚱한 안내가 아니다)
+    const inv = await a.client.post(`/api/friends/${fid}/invite`);
+    expect(inv.status).toBe(409);
+    expect(await errorCode(inv)).toBe('INVITE_PLACE_EXPIRED');
+    // 나는 있던 곳에 그대로
+    expect(channelOf(b.id)).toBe('plaza#1');
+
+    // 친구가 지금 기간의 거리에 다시 들어오면 정상으로 따라간다
+    // (API 의 배정은 실제 시각으로 정해지므로 시험 시각의 지금 기간 배정을 저장해 둔다)
+    const period = discoveryPeriod(new Date(Date.now() + shiftMs));
+    const fresh = streetAssignmentId('photo', period.key);
+    await db.insert(streetAssignments).values({ ...row!, id: fresh, periodStart: period.start, periodEnd: period.end }).onConflictDoNothing();
+    await ca.enter({ kind: 'street', assignmentId: fresh }, { x: 0, z: 3, yaw: 0 });
+    expect((await friendsOf(b.client)).friends[0]!.place).toMatchObject({ followable: true, blocked: null, room: { kind: 'street', assignmentId: fresh } });
+    const t = await follow(b.client, fid);
+    const w = await cb.enter(t.room, { ticket: t.ticket, x: 0, z: 3, yaw: 0 });
+    expect(w.room).toBe(`street:${fresh}`);
+    expect(channelOf(b.id)).toBe(channelOf(a.id));
   });
 
   it('따라가기 ⑥: 전체 공개 전시관 — 채널이 나뉘어 있어도 친구가 있는 채널로', async () => {

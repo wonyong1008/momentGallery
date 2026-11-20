@@ -5,6 +5,7 @@
 ## 명령
 
 - 실행: `npm run db:up` → `npm run dev:api`(8787) + `npm run dev`(5173). 처음이면 `cp .env.example .env`, `npm run db:migrate`, `npm run db:seed`.
+- 웹 개발 서버는 127.0.0.1 에서만 열린다. 같은 Wi-Fi 의 휴대폰으로 확인할 때만 `npm run dev:lan`(사설 IP, `.env` 의 `WEB_ORIGIN` 에 그 주소를 더함) — 절차는 `docs/DEVICE_TESTING.md` (D-161). 베타 출시 전 남은 일의 기준은 `docs/BETA_READINESS.md`.
 - 작업 단위를 끝낼 때마다 `npm run typecheck:all && npm run test:all && npm run build` 를 모두 통과시킨다. API 테스트는 DB 컨테이너가 필요하다.
 - 관리 화면(`/admin`)을 쓰려면 가입한 계정을 `npm run admin:grant -- <로그인 이메일>`(거두기 `admin:revoke`). 행동 이벤트 원본의 보존 기간 정리는 `npm run analytics:prune`(서버도 하루 한 번 한다).
 - 스키마를 고치면 `npm run db:generate` 로 마이그레이션을 만들고 `npm run db:migrate`. 이미 커밋된 마이그레이션 파일은 고치지 않는다.

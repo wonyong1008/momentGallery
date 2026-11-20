@@ -417,6 +417,9 @@ export function galleryRoutes(deps: { storage: Storage; videos: VideoLookup }) {
       const gallery = await requireOwnedGallery(c.req.param('id'), currentUser(c));
       // 본문 형식이 유형을 가른다: JSON 은 영상(주소), multipart 는 사진(파일)
       if ((c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return createVideoArtwork(c, gallery);
+      // 사진 디코딩·다시 인코딩은 무겁다 — 올리고 지우기를 되풀이해 서버를 붙잡지 못하게 회원마다 분당 20장·시간당 200장
+      rateLimit.hit(`upload:${currentUser(c).id}`, 20);
+      rateLimit.hit(`upload-hour:${currentUser(c).id}`, 200, 3600_000);
 
       let form: Record<string, string | File>;
       try {

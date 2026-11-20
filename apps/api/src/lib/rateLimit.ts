@@ -30,6 +30,15 @@ export const rateLimit = {
     bucket.count += 1;
     if (bucket.count > limit) throw rateLimited();
   },
+  /** hit 과 같지만 던지지 않고 허용 여부만 돌려준다 (한도를 넘어도 같은 응답을 줘야 하는 곳 — 가입 여부를 드러내지 않게) */
+  allow(key: string, limit: number, windowMs = 60_000): boolean {
+    try {
+      rateLimit.hit(key, limit, windowMs);
+      return true;
+    } catch {
+      return false;
+    }
+  },
   reset(): void {
     buckets.clear();
   },

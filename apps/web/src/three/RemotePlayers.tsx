@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { REALTIME_RULES, followPose, type PresencePlayer } from '@gallery-town/shared';
+import { approachSeeThrough, seeThroughTarget } from '../game/cameraOcclusion';
 import { CHAR } from '../game/characterDims';
 import { gaitAmount, gaitPhaseRate } from '../game/gait';
 import { forgetRemote, presenceStats, remotePlayers, remotePoints, serverNow, usePresence, type RemotePlayer } from '../net/presence';
 import { useQuality } from '../store';
+import { playerPosition } from '../game/playerState';
 import { CharacterCrowd, type CharacterState } from './CharacterCrowd';
 import { PLAYER_SKIN } from './Player';
 import { makeTextTexture } from './textTexture';
@@ -149,6 +151,8 @@ export function RemotePlayers() {
       }
 
       dist[i] = Math.hypot(s.x - camera.position.x, s.z - camera.position.z);
+      // 내 캐릭터를 가리고 서 있으면 옅게 (위치는 그대로)
+      s.seeThrough = approachSeeThrough(s.seeThrough, seeThroughTarget(s.x, s.z, camera.position.x, camera.position.z, playerPosition.x, playerPosition.z), dt);
     }
     remotePoints.length = points;
 
@@ -171,7 +175,8 @@ export function RemotePlayers() {
       const sprite = sprites.current[i];
       if (!sprite) continue;
       const d = dist[i]!;
-      sprite.visible = shown[i]! && r.fade > 0.05 && d > LABEL_NEAR && d < labelFar;
+      // 내 캐릭터를 가리고 있어 옅게 그리는 동안에는 이름표도 내 캐릭터 위에 겹치므로 감춘다
+      sprite.visible = shown[i]! && r.fade > 0.05 && (s.seeThrough ?? 1) > 0.6 && d > LABEL_NEAR && d < labelFar;
       if (sprite.visible) {
         sprite.position.set(s.x, CHAR.labelY + labels[i]!.h / 2 - 0.1, s.z);
         (sprite.material as THREE.SpriteMaterial).opacity = r.fade;

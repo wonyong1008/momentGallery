@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type * as THREE from 'three';
+import { approachSeeThrough, seeThroughTarget } from '../game/cameraOcclusion';
 import { CHAR } from '../game/characterDims';
 import { NPC_LABEL_DISTANCE, NPC_VIEWING_LABEL_DISTANCE, npcCount } from '../game/npc/population';
 import { NpcSim, type NpcStage } from '../game/npc/npcSim';
@@ -94,6 +95,8 @@ export function NpcCrowd({ stage, count, seed }: Props) {
       const dz = npc.z - camera.position.z;
       const behind = dx * fx + dz * fz < -3;
       npc.far = behind || Math.hypot(npc.x - playerPosition.x, npc.z - playerPosition.z) > detailDistance;
+      // 내 캐릭터를 가리고 서 있으면 옅게 (그리는 값만 — 시뮬레이션의 fade 는 건드리지 않는다)
+      npc.seeThrough = behind ? 1 : approachSeeThrough(npc.seeThrough, seeThroughTarget(npc.x, npc.z, camera.position.x, camera.position.z, playerPosition.x, playerPosition.z), dt);
     }
     // 같은 전시관에 있는 다른 실제 사용자도 내 캐릭터처럼 비켜 걷는다 (전시관 밖에서는 빈 목록이다)
     sim.update(dt, playerPosition, remotePoints);

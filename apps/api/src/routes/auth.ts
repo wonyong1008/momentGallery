@@ -47,8 +47,8 @@ async function createVerificationToken(executor: Pick<typeof db, 'insert' | 'del
 }
 
 /** 인증 메일을 보낸다. 발송이 늦거나 실패해도 요청은 기다리지 않는다 (다시 보내기로 복구할 수 있다). */
-function sendVerificationMail(mailer: Mailer, email: string, token: string): void {
-  const link = `${env.primaryWebOrigin}/verify-email?token=${token}`;
+function sendVerificationMail(mailer: Mailer, email: string, token: string, origin: string): void {
+  const link = `${origin}/verify-email?token=${token}`;
   void mailer
     .send({
       to: email,
@@ -98,7 +98,7 @@ export function authRoutes(deps: { mailer: Mailer }) {
         throw err;
       }
       // 가입하면 바로 로그인되지만, 이메일을 확인하기 전에는 전시관을 만들 수 없다 (emailVerified: false)
-      sendVerificationMail(deps.mailer, user.email, verifyToken);
+      sendVerificationMail(deps.mailer, user.email, verifyToken, env.linkOrigin(c.req.header('origin')));
       await startSession(c, user.id);
       return c.json({ user: toUserDto(user) }, 201);
     },
@@ -172,7 +172,7 @@ export function authRoutes(deps: { mailer: Mailer }) {
     if (user.emailVerifiedAt) throw conflict('ALREADY_VERIFIED', '이미 인증된 이메일입니다.');
     rateLimit.hit(`verify-resend:user:${user.id}`, 1, VERIFY_RESEND_COOLDOWN_MS);
     rateLimit.hit(`verify-resend-hour:user:${user.id}`, VERIFY_RESEND_PER_HOUR, 60 * 60 * 1000);
-    sendVerificationMail(deps.mailer, user.email, await db.transaction((tx) => createVerificationToken(tx, user)));
+    sendVerificationMail(deps.mailer, user.email, await db.transaction((tx) => createVerificationToken(tx, user)), env.linkOrigin(c.req.header('origin')));
     return c.body(null, 204);
   });
 
@@ -181,12 +181,15 @@ export function authRoutes(deps: { mailer: Mailer }) {
     limitByIpAndEmail('reset', c, email);
 
     const [identity] = await db.select({ userId: authIdentities.userId }).from(authIdentities).where(emailIdentity(email)).limit(1);
-    if (identity) {
+    // 계정마다 시간당 3통·하루 10통 — 여러 주소에서 보내도 한 사람에게 메일이 쏟아지거나 받은 링크가 계속 무효가 되지 않게.
+    // 넘으면 메일을 보내지 않고(이전 링크도 그대로 둔다) 같은 204 를 준다
+    const withinLimit = identity && rateLimit.allow(`reset:account-hour:${identity.userId}`, 3, 3600_000) && rateLimit.allow(`reset:account-day:${identity.userId}`, 10, 86_400_000);
+    if (identity && withinLimit) {
       const token = randomToken();
       // 이전에 보낸 링크는 무효로 한다 (이미 쓴 것도 함께 정리)
       await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, identity.userId));
       await db.insert(passwordResetTokens).values({ tokenHash: sha256Hex(token), userId: identity.userId, expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS) });
-      const link = `${env.primaryWebOrigin}/reset-password?token=${token}`;
+      const link = `${env.linkOrigin(c.req.header('origin'))}/reset-password?token=${token}`;
       // 응답 시간으로 가입 여부가 드러나지 않도록 발송 완료를 기다리지 않는다
       void deps.mailer
         .send({

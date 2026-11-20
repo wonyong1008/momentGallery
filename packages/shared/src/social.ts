@@ -41,10 +41,24 @@ export function normalizeCommentBody(text: string): string {
     .replace(/\r\n?/g, '\n')
     .replace(/\t/g, ' ')
     // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/**
+ * 한 줄 글(별명·전시관·작품 제목)에서 줄바꿈·제어 문자를 빈칸으로, 보이지 않는 글자(0폭·방향 바꾸기)를 지운다.
+ * 이름표·채팅 이름·관리 화면에서 글자 순서를 뒤집거나 다른 이름처럼 꾸미지 못하게 (앞뒤 공백은 그대로 — 검증이 다듬는다)
+ */
+export function cleanSingleLine(text: string): string {
+  return (
+    text
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
+      .replace(/ {2,}/g, ' ')
+  );
 }
 
 /** 쓸 수 없는 글이면 이유(한국어), 괜찮으면 null. 다듬은 글(normalizeCommentBody)에 쓴다 */

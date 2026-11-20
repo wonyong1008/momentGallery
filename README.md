@@ -49,7 +49,8 @@ API 서버 없이 `npm run dev` 만 실행해도 광장과 운영자 전시관�
 
 | 명령 | 설명 |
 | --- | --- |
-| `npm run dev` | 웹 개발 서버 (Vite, 5173) |
+| `npm run dev` | 웹 개발 서버 (Vite, 5173 — 이 컴퓨터(127.0.0.1)에서만 열림) |
+| `npm run dev:lan` | 같은 Wi-Fi 의 휴대폰으로 확인할 때만: 웹 개발 서버를 사설 IP 에도 연다 (`docs/DEVICE_TESTING.md`) |
 | `npm run dev:api` | API 개발 서버 (Hono, 8787, 파일 변경 시 재시작) |
 | `npm run db:up` / `npm run db:down` | DB·Mailpit 컨테이너 시작 / 중지·삭제 (데이터는 Docker 볼륨에 남아 다시 올리면 그대로) |
 | `npm run db:migrate` | 마이그레이션 적용 |

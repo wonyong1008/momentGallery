@@ -94,6 +94,13 @@ export function discoveryPeriod(now: Date, hours: number = DISCOVERY_SETTINGS.pe
 /** 그 기간 바로 앞 기간 */
 export const previousPeriod = (now: Date, hours: number = DISCOVERY_SETTINGS.periodHours) => discoveryPeriod(new Date(discoveryPeriod(now, hours).start.getTime() - 1), hours);
 
+/**
+ * 그 기간의 거리 배정으로 지금 Room 에 들어갈 수 있는지 — 지금 기간이거나 바로 앞 기간이면 된다 (D-139, D-146).
+ * 실시간 서버의 입장 확인과 친구 목록의 "따라갈 수 있는지"가 같은 규칙을 쓴다 (D-158)
+ */
+export const streetPeriodOpen = (periodKey: string, now: Date, hours: number = DISCOVERY_SETTINGS.periodHours): boolean =>
+  periodKey === discoveryPeriod(now, hours).key || periodKey === previousPeriod(now, hours).key;
+
 /** 거리 배정 ID: `<주제>:<기간>`. 같은 ID 를 받은 사람은 같은 건물 구성을 본다 (나중의 Room 도 이 ID 를 나눠 가진다) */
 export const streetAssignmentId = (category: string, periodKey: string): string => `${category}:${periodKey}`;
 const ASSIGNMENT_ID = /^([a-z]+):(\d{8}T\d{2})$/;

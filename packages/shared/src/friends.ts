@@ -46,7 +46,11 @@ export interface FriendPlaceDto {
   channel: number;
   /** 지금 그 채널로 따라갈 수 있는지. 아니면 그 이유 */
   followable: boolean;
-  blocked: null | 'private' | 'full';
+  /**
+   * private: 링크 공개·비공개 전시관(D-154) · full: 그 채널이 가득 참 ·
+   * stale: 두 기간(12시간) 넘게 지난 거리 배정의 Room — 새로 들어갈 수 없다. 친구가 거리에 다시 들어오면 풀린다 (D-158)
+   */
+  blocked: null | 'private' | 'full' | 'stale';
   /** 들어갈 수 있는 곳이면 그 Room (채널이 가득 찼을 때 "그 장소의 다른 채널로 가기"에 쓴다). 들어갈 수 없는 곳이면 null */
   room: RoomTarget | null;
 }
@@ -129,6 +133,8 @@ export const JOIN_ERRORS = {
   NOT_IN_PLACE: '먼저 광장·거리·전시관에 들어가 있어야 친구를 초대할 수 있습니다.',
   CHANNEL_FULL: '친구가 있는 채널이 가득 찼습니다.',
   PLACE_PRIVATE: '친구가 있는 곳은 지금 들어갈 수 없는 곳입니다.',
+  PLACE_EXPIRED: '친구가 지난 배정의 거리에 오래 머물러 있어 따라갈 수 없습니다. 친구가 거리에 다시 들어오면 따라갈 수 있습니다.',
+  INVITE_PLACE_EXPIRED: '지금 있는 거리는 지난 배정이라 친구를 부를 수 없습니다. 거리에 다시 들어온 뒤 초대해 주세요.',
   INVITE_EXPIRED: '초대가 만료되었습니다.',
   INVITER_MOVED: '초대한 친구가 그 채널을 떠났습니다.',
 } as const;

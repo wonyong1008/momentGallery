@@ -16,7 +16,8 @@ export default defineConfig({
     env: {
       NODE_ENV: 'test',
       DATABASE_URL: testDatabaseUrl(),
-      WEB_ORIGIN: 'http://localhost:5173',
+      // 두 번째 주소는 같은 Wi-Fi 의 기기로 여는 경우 (메일 링크가 요청한 출처를 따르는지 본다)
+      WEB_ORIGIN: 'http://localhost:5173,http://192.168.0.10:5173',
       UPLOAD_DIR: path.join(tmpdir(), 'gallery-town-api-test-uploads'),
       SMTP_HOST: '',
     },

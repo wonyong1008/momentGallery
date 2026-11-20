@@ -18,12 +18,11 @@ import {
   CLOSE_CODES,
   REALTIME_PATH,
   REALTIME_RULES,
-  discoveryPeriod,
   gallerySpace,
   normalizeFurniture,
   parseStreetAssignmentId,
   plazaSpace,
-  previousPeriod,
+  streetPeriodOpen,
   roomBaseOf,
   streetSpace,
   type DeniedReason,
@@ -99,7 +98,7 @@ export async function authorize(target: RoomTarget, userId: string | null, now =
   if (target.kind === 'street') {
     const parsed = parseStreetAssignmentId(target.assignmentId);
     if (!parsed || !(CATEGORY_SLUGS as readonly string[]).includes(parsed.category)) return { ok: false, reason: 'gone' };
-    if (parsed.periodKey !== discoveryPeriod(now).key && parsed.periodKey !== previousPeriod(now).key) return { ok: false, reason: 'gone' };
+    if (!streetPeriodOpen(parsed.periodKey, now)) return { ok: false, reason: 'gone' };
     const [stored] = await db.select({ id: streetAssignments.id }).from(streetAssignments).where(eq(streetAssignments.id, target.assignmentId)).limit(1);
     return stored ? { ok: true, base: roomBaseOf(target), space: STREET_SPACE } : { ok: false, reason: 'gone' };
   }
@@ -113,6 +112,8 @@ export interface Realtime {
   hub: RealtimeHub;
   /** 맺어 둔 연결의 세션과 전시관 접근 권한을 다시 확인한다 (타이머가 1분마다 부른다) */
   revalidate(): Promise<void>;
+  /** 이 서버가 거리 배정의 기간을 정할 때 쓰는 시각 */
+  now(): Date;
   /** 연결이 살아 있는지 묻고, 지난번 물음에 답하지 않은 연결을 끊는다 (타이머가 20초마다 부른다) */
   heartbeat(): void;
   close(): Promise<void>;
@@ -126,6 +127,8 @@ export const realtime = {
   count: (base: string): number => current?.hub.count(base) ?? 0,
   /** 친구·초대·채팅 신고가 쓰는 허브 (실시간 서버가 붙기 전이면 null — 모두 오프라인으로 본다) */
   hub: (): RealtimeHub | null => current?.hub ?? null,
+  /** 실시간 서버의 시각 (거리 배정의 기간). 친구 목록이 입장 확인과 같은 시각으로 "따라갈 수 있는지"를 정한다 */
+  now: (): Date => current?.now() ?? new Date(),
 };
 
 export interface RealtimeOptions {
@@ -156,6 +159,8 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
     },
     Date.now,
     () => randomBytes(8).toString('hex'),
+    // 입장권·초대·글 ID 도 추측할 수 없는 값으로 (기본값은 테스트용 Math.random)
+    (kind) => `${kind}-${randomBytes(12).toString('base64url')}`,
   );
   // 압축은 끈다 (메시지가 작고, 연결마다 압축 상태를 두면 메모리가 든다)
   const wss = new WebSocketServer({ noServer: true, maxPayload: REALTIME_RULES.maxMessageBytes, perMessageDeflate: false });
@@ -168,6 +173,9 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
       // ① 출처. 브라우저는 WebSocket 연결에 Origin 을 반드시 붙인다 — 없거나 목록 밖이면 받지 않는다
       const origin = req.headers.origin;
       if (!origin || !env.webOrigins.includes(origin)) return reject(socket, 403, 'Forbidden');
+      // 주소별 연결 수를 DB 를 보기 전에 먼저 — 넘친 연결 요청이 세션 조회를 일으키지 않게 (아래에서 한 번 더 본다)
+      const address = req.socket.remoteAddress ?? 'unknown';
+      if (hub.admission(address)) return wss.handleUpgrade(req, socket, head, (ws) => ws.close(CLOSE_CODES.busy, 'busy'));
       // ② 누구인가: 세션 쿠키로만 정한다 (없거나 틀리면 손님)
       const session = await userOfSessionToken(cookieOf(req, SESSION_COOKIE));
       const identity: Identity = session
@@ -175,7 +183,6 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
         : { kind: 'guest' };
       const state = session ? await memberStateOf(session.user.id) : undefined;
       const userId = session?.user.id ?? null;
-      const address = req.socket.remoteAddress ?? 'unknown';
       wss.handleUpgrade(req, socket, head, (ws) => {
         // ③ 주소별 연결 수: 이유를 알 수 있게 연결을 받은 뒤 바로 닫는다 (HTTP 로 거절하면 브라우저는 이유를 볼 수 없다)
         if (hub.admission(address)) return ws.close(CLOSE_CODES.busy, 'busy');
@@ -296,6 +303,7 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
   const self: Realtime = {
     hub,
     revalidate,
+    now: clock,
     heartbeat: beat,
     async close() {
       clearInterval(ticker);

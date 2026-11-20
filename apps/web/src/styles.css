@@ -268,6 +268,11 @@ button.primary:hover {
   text-overflow: ellipsis;
   animation: rise 0.18s ease-out;
 }
+/* PC 의 채팅창(왼쪽 아래, 360px)이 열려 있으면 상호작용 안내를 그 오른쪽 빈 곳의 가운데로 옮긴다 — 좁은 창에서 채팅창이 안내 버튼을 덮었다 */
+.app:has(.chat-dock.glass) .prompt {
+  left: calc(388px + (100vw - 388px) / 2);
+  max-width: calc(100vw - 404px);
+}
 .prompt:hover {
   background: rgba(30, 38, 50, 0.92);
 }
@@ -2272,6 +2277,9 @@ strong > .curator-badge {
   font-style: normal;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.friend-name em.together {
+  color: var(--brand);
 }
 .friend-name em.warn {
   color: var(--warm);

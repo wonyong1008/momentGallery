@@ -50,7 +50,7 @@ export function friendRoutes() {
   });
 
   /** 공개 프로필에서 본 나와 그 사람의 관계 */
-  app.get('/friends/relation/:handle', requireAuth, async (c) => c.json(await relationTo(currentUser(c), decodeURIComponent(c.req.param('handle')))));
+  app.get('/friends/relation/:handle', requireAuth, async (c) => c.json(await relationTo(currentUser(c), c.req.param('handle'))));
 
   /** 친구 끊기 */
   app.delete('/friends/:id', requireAuth, async (c) => {

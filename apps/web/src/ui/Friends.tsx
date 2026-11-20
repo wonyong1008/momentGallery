@@ -1,7 +1,7 @@
 // 친구 패널·받은 초대 카드·따라가기 안내·공개 프로필의 친구 버튼 (D-147~D-156).
 // 다른 사람의 정보는 별명·@아이디만 보인다. 친구가 있는 곳은 상대가 위치 공유를 켰을 때만, 들어갈 수 있는 곳만 따라갈 수 있다.
 import { useEffect, useState } from 'react';
-import { JOIN_ERRORS, type BlockDto, type FriendDto, type FriendRelationDto, type InviteDto, type PrivacyDto, type PublicUserDto } from '@gallery-town/shared';
+import { JOIN_ERRORS, roomBaseOf, type BlockDto, type FriendDto, type FriendRelationDto, type InviteDto, type PrivacyDto, type PublicUserDto } from '@gallery-town/shared';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../api/auth';
 import { acceptInvite, declineInvite, followFriend, goToPlace, notify, refreshFriends, useFriends } from '../data/friends';
@@ -9,6 +9,8 @@ import { dismissFollowed, enterAnyChannel, usePresence } from '../net/presence';
 import { useGame } from '../store';
 
 const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+/** 장소와 채널: 긴 전시관 제목 뒤에 채널 번호가 붙어 제목의 일부처럼 읽히지 않게 가운뎃점으로 나눈다 */
+const channelOf = (label: string, channel: number) => `${label} · ${channel}채널`;
 const who = (u: { nickname: string; handle: string | null }) => (u.handle ? `${u.nickname} (@${u.handle})` : u.nickname);
 
 /** 친구 패널: @아이디로 찾아 요청, 받은·보낸 요청, 친구 목록(접속 상태·있는 곳·따라가기·초대), 차단 목록, 공개 설정 */
@@ -225,6 +227,8 @@ function Avatar({ name, online }: { name: string; online?: boolean }) {
 function FriendRow({ f }: { f: FriendDto }) {
   const joining = useFriends((s) => s.joining === f.id);
   const inRoom = usePresence((s) => s.status === 'online');
+  const myRoom = usePresence((s) => (s.status === 'online' ? s.room : null));
+  const myChannel = usePresence((s) => s.instance);
   const [err, setErr] = useState('');
   const [sent, setSent] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -252,6 +256,8 @@ function FriendRow({ f }: { f: FriendDto }) {
     }
   };
   const place = f.place;
+  // 이미 그 채널에 함께 있으면 따라가기는 같은 곳에 다시 들어가는 것뿐이다
+  const together = Boolean(place?.room && myRoom === roomBaseOf(place.room) && myChannel === place.channel);
   return (
     <div className="friend-row">
       <Avatar name={f.user.nickname} online={f.online} />
@@ -261,9 +267,11 @@ function FriendRow({ f }: { f: FriendDto }) {
         </button>
         <em>
           {f.user.handle ? `@${f.user.handle} · ` : ''}
-          {!f.online ? '오프라인' : place ? `${place.kind === 'gallery' ? '관람 중' : '온라인'} · ${place.label} ${place.channel}채널` : '온라인'}
+          {!f.online ? '오프라인' : place ? `${place.kind === 'gallery' ? '관람 중' : '온라인'} · ${channelOf(place.label, place.channel)}` : '온라인'}
         </em>
+        {together && <em className="together">지금 같은 채널에 함께 있습니다</em>}
         {place && place.blocked === 'full' && <em className="warn">그 채널이 가득 찼습니다</em>}
+        {place && place.blocked === 'stale' && <em className="warn">지난 배정의 거리라 따라갈 수 없습니다. 친구가 거리에 다시 들어오면 따라갈 수 있습니다</em>}
         {err && (
           <em className="form-error" role="alert">
             {err}
@@ -272,7 +280,7 @@ function FriendRow({ f }: { f: FriendDto }) {
         {sent && <em role="status">초대를 보냈습니다 (2분 동안 유효)</em>}
       </span>
       <span className="friend-actions">
-        {f.online && place?.followable && (
+        {f.online && place?.followable && !together && (
           <button type="button" className="primary" disabled={joining} onClick={() => void follow()}>
             따라가기
           </button>
@@ -289,7 +297,7 @@ function FriendRow({ f }: { f: FriendDto }) {
             )}
           </>
         )}
-        {f.online && inRoom && (
+        {f.online && inRoom && !together && (
           <button type="button" onClick={() => void invite()} title="지금 내가 있는 채널로 초대합니다">
             초대
           </button>
@@ -433,7 +441,7 @@ function InviteCard({ inv, busy }: { inv: InviteDto; busy: boolean }) {
   return (
     <div className="invite-card glass" role="alertdialog" aria-label={`${inv.from.nickname}님의 초대`}>
       <p>
-        <strong>{who(inv.from)}</strong>님이 <strong>{inv.place.label}</strong> {inv.place.channel}채널로 초대했습니다.
+        <strong>{who(inv.from)}</strong>님이 <strong>{inv.place.label}</strong> · {inv.place.channel}채널로 초대했습니다.
       </p>
       <div className="row">
         <button type="button" className="primary" disabled={busy} onClick={() => void acceptInvite(inv)}>
@@ -458,7 +466,7 @@ export function FollowChip() {
     return () => window.clearTimeout(t);
   }, [followed]);
   if (issue) {
-    const where = issue.label ? `${issue.label} ${issue.channel}채널` : '친구가 있는 채널';
+    const where = issue.label ? channelOf(issue.label, issue.channel) : '친구가 있는 채널';
     const text =
       issue.reason === 'full'
         ? `${JOIN_ERRORS.CHANNEL_FULL.replace('채널이', `채널(${where})이`)} 지금은 아무 채널에도 들어가지 않았습니다.`
@@ -482,7 +490,7 @@ export function FollowChip() {
   if (followed)
     return (
       <p className="presence-chip glass" role="status">
-        친구가 있는 {followed.label} {followed.channel}채널에 들어왔습니다.
+        친구가 있는 {channelOf(followed.label, followed.channel)}에 들어왔습니다.
       </p>
     );
   return null;

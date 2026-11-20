@@ -1,5 +1,6 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { copyText } from './copyText';
 import { ARTWORK_STATUS_NAMES, DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, type VideoLookupDto, VISIBILITIES, VISIBILITY_NAMES, HANDLE_MAX, HANDLE_MIN, handleIssue, normalizeHandle, parseYouTubeVideoId, VIDEO_CHECK_MESSAGES, YOUTUBE_URL_MAX, youtubeThumbUrl, youtubeWatchUrl } from '@gallery-town/shared';
 import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
@@ -511,13 +512,11 @@ function CopyProfileLink({ handle }: { handle: string }) {
     <button
       type="button"
       onClick={() => {
-        navigator.clipboard
-          .writeText(url)
-          .then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1800);
-          })
-          .catch(() => window.prompt('이 주소를 복사해 공유하세요', url));
+        void copyText(url).then((ok) => {
+          if (!ok) return;
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1800);
+        });
       }}
     >
       {copied ? '복사됨' : '프로필 주소 복사'}
@@ -532,13 +531,11 @@ function CopyLink({ id }: { id: string }) {
     <button
       type="button"
       onClick={() => {
-        navigator.clipboard
-          .writeText(url)
-          .then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1800);
-          })
-          .catch(() => window.prompt('이 주소를 복사해 공유하세요', url));
+        void copyText(url).then((ok) => {
+          if (!ok) return;
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1800);
+        });
       }}
     >
       {copied ? '복사됨' : '링크 복사'}

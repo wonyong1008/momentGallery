@@ -44,7 +44,7 @@
 | `POST /auth/login` | `{email, password}` | 200 `{user}` + 세션 쿠키. 401 `INVALID_CREDENTIALS` |
 | `POST /auth/logout` | — | 204 (세션 삭제) |
 | `GET /auth/session` | — | `{user}` 또는 `{user: null}` |
-| `POST /auth/password-reset/request` | `{email}` | 항상 204 (가입 여부를 알려주지 않음). 가입된 주소면 30분짜리 링크를 메일로 보냄 |
+| `POST /auth/password-reset/request` | `{email}` | 항상 204 (가입 여부를 알려주지 않음). 가입된 주소면 30분짜리 링크를 메일로 보냄. 계정마다 시간당 3통·하루 10통 — 넘으면 메일·새 링크 없이 같은 204 (D-162) |
 | `POST /auth/password-reset/confirm` | `{token, newPassword}` | 204. 그 사용자의 모든 세션이 끊기고, 이메일도 인증된 것으로 처리됨. 400 `INVALID_TOKEN` |
 | `POST /auth/email-verification/confirm` | `{token}` | 204. 로그인하지 않은 브라우저에서도 됨. 400 `INVALID_TOKEN` |
 | `POST /auth/email-verification/resend` 🔒 | — | 204 (새 링크 발송, 이전 링크는 무효). 409 `ALREADY_VERIFIED`, 429 |
@@ -56,7 +56,7 @@
 
 ### 이메일 인증
 
-- 가입하면 `{WEB_ORIGIN 의 첫 주소}/verify-email?token=…` 링크가 담긴 메일을 보냅니다. 웹의 그 페이지가 토큰을 `POST /auth/email-verification/confirm` 으로 보냅니다.
+- 가입하면 `{요청한 출처}/verify-email?token=…` 링크가 담긴 메일을 보냅니다 — 요청의 `Origin` 이 `WEB_ORIGIN` 목록에 있으면 그 주소, 없으면 첫 주소(D-159, 재설정 메일도 같음). 웹의 그 페이지가 토큰을 `POST /auth/email-verification/confirm` 으로 보냅니다.
 - 토큰: 256비트 무작위 값, DB 에는 SHA-256 만 저장, 24시간, 한 번만 사용. 다시 보내면 이전 링크는 쓸 수 없습니다. 토큰을 발급한 뒤 계정의 이메일이 달라졌다면 그 토큰으로는 인증되지 않습니다.
 - 요청 제한: 다시 보내기는 회원당 1분에 1번·1시간에 5번, 확인은 IP 당 분당 10번.
 - 메일 발송이 실패해도 가입은 됩니다. 로그인한 뒤 다시 보내기로 복구합니다.
@@ -207,7 +207,7 @@
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
 | `GET /galleries/:id/artworks` | — | `{artworks: ArtworkDto[]}` |
-| `POST /galleries/:id/artworks` 🔒 (사진) | multipart: `image`(파일), `title`, `description`, `slot?` | 201 `ArtworkDto`(`kind: 'photo'`). 409 `ARTWORK_LIMIT` / `SLOT_TAKEN` / `NO_WALL_SPACE`, 413, 415 |
+| `POST /galleries/:id/artworks` 🔒 (사진) | multipart: `image`(파일), `title`, `description`, `slot?` | 201 `ArtworkDto`(`kind: 'photo'`). 409 `ARTWORK_LIMIT` / `SLOT_TAKEN` / `NO_WALL_SPACE`, 413, 415, 429(회원마다 분당 20장·시간당 200장, D-162) |
 | `POST /galleries/:id/artworks` 🔒 (YouTube 영상, 0.13.0) | JSON: `{kind: 'youtube', url, title, description?, slot?}` | 201 `ArtworkDto`(`kind: 'youtube'`, `video`) + `videoCheck`(`ok`·`unknown`). 400 `INVALID_VIDEO_URL`, 422 `VIDEO_NOT_FOUND` / `VIDEO_NOT_EMBEDDABLE`, 409 `VIDEO_DUPLICATE` / `ARTWORK_LIMIT` / `SLOT_TAKEN` / `NO_WALL_SPACE` |
 | `GET /videos/youtube/lookup?url=` 🔒 (0.13.0) | — | `{videoId, status: ok·not_found·not_embeddable·unknown, title?, channel?}`. 이메일 인증 필요(403), 주소가 틀리면 400 `INVALID_VIDEO_URL`, 분당 20번 |
 | `PATCH /artworks/:id` 🔒 | `{title?, description?, sortOrder?, slot?, hidden?}` | `ArtworkDto`. `slot` 을 이미 쓰는 번호로 바꾸면 두 작품의 번호가 서로 바뀜. `hidden: true` = 사용자 비공개(나만 보기), `false` = 다시 공개 — 관리자가 숨긴 작품은 풀리지 않음 |
@@ -322,15 +322,15 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 | 메서드 · 경로 | 권한 | 요청 → 응답 |
 | --- | --- | --- |
-| `GET /friends` | 🔒 | → `{ friends: FriendDto[], incoming: FriendRequestDto[], outgoing: FriendRequestDto[] }`. `FriendDto` = `{ id, user, since, online, place }`, `place` = `{ kind, label, channel, followable, blocked: null|'private'|'full', room }` 또는 null (오프라인·위치 숨김·아직 어느 장소에도 없음). 링크 공개·비공개 전시관이면 `label: '전시관'`, `room: null`, `followable: false` |
+| `GET /friends` | 🔒 | → `{ friends: FriendDto[], incoming: FriendRequestDto[], outgoing: FriendRequestDto[] }`. `FriendDto` = `{ id, user, since, online, place }`, `place` = `{ kind, label, channel, followable, blocked: null|'private'|'full'|'stale', room }` 또는 null (오프라인·위치 숨김·아직 어느 장소에도 없음). 링크 공개·비공개 전시관이면 `label: '전시관'`, `room: null`, `followable: false`. 두 기간 넘게 지난 거리 배정의 Room 이면 `blocked: 'stale'`, `room: null`, `followable: false` (D-158) |
 | `POST /friends/requests` | ✉️ + 내 공개 ID | `{ handle }`(@ 있어도 됨) → 201 `{ relation: 'outgoing'|'friends', id }`. 상대가 먼저 보낸 요청이 있으면 바로 `friends`. 400 나에게·`HANDLE_REQUIRED`, 404 없는 ID·운영팀, 409 `ALREADY_FRIENDS`·`ALREADY_REQUESTED`·`BLOCKED`(내가 차단함)·`TOO_MANY_FRIENDS`·`TOO_MANY_REQUESTS`, 403 `CANNOT_REQUEST`(상대가 차단함 — 이유는 알리지 않음), 429(한 시간 20·하루 50·같은 사람 하루 3) |
 | `POST /friends/requests/:id/accept` | ✉️ | → `{ relation: 'friends', id }`. 받은 요청만 (보낸 사람은 404) |
 | `POST /friends/requests/:id/decline` | 🔒 | → `{ relation: 'none', id: null }` (행을 지움, 보낸 사람에게 알리지 않음) |
 | `DELETE /friends/requests/:id` | 🔒 | 보낸 요청 취소 → 204 |
 | `DELETE /friends/:id` | 🔒 | 친구 끊기(어느 쪽이든) → 204. 둘 사이의 초대도 거둠 |
 | `GET /friends/relation/:handle` | 🔒 | → `{ relation: 'self'|'none'|'friends'|'outgoing'|'incoming'|'blocked', id }` (공개 프로필의 버튼) |
-| `POST /friends/:id/follow` | 🔒 | 친구가 있는 채널로 따라가기 → `JoinTicketDto` `{ room, channel, ticket, label, category, expiresAt }` (입장권 30초, 1회용, 그 채널의 자리를 잡아 둠). 409 `FRIEND_OFFLINE`·`LOCATION_HIDDEN`·`FRIEND_NOWHERE`·`FRIEND_MOVED`·`PLACE_PRIVATE`·`CHANNEL_FULL` — 다른 채널의 입장권을 주지 않음. 1분 20번 |
-| `POST /friends/:id/invite` | ✉️ | 내가 지금 있는 채널로 초대 → 201 `{ id, expiresAt }`. 친구의 모든 탭에 실시간 `invite`. 409 `FRIEND_OFFLINE`(접속 상태를 숨긴 친구 포함)·`NOT_IN_PLACE`, 403 `PLACE_PRIVATE`(친구가 볼 수 없는 곳 — 비공개 전시관), 429(1분 6·한 시간 60) |
+| `POST /friends/:id/follow` | 🔒 | 친구가 있는 채널로 따라가기 → `JoinTicketDto` `{ room, channel, ticket, label, category, expiresAt }` (입장권 30초, 1회용, 그 채널의 자리를 잡아 둠). 409 `FRIEND_OFFLINE`·`LOCATION_HIDDEN`·`FRIEND_NOWHERE`·`FRIEND_MOVED`·`PLACE_PRIVATE`·`PLACE_EXPIRED`(지난 배정의 거리, D-158)·`CHANNEL_FULL` — 다른 채널의 입장권을 주지 않음. 1분 20번 |
+| `POST /friends/:id/invite` | ✉️ | 내가 지금 있는 채널로 초대 → 201 `{ id, expiresAt }`. 친구의 모든 탭에 실시간 `invite`. 409 `FRIEND_OFFLINE`(접속 상태를 숨긴 친구 포함)·`NOT_IN_PLACE`·`INVITE_PLACE_EXPIRED`(내가 지난 배정의 거리에 있음, D-158), 403 `PLACE_PRIVATE`(친구가 볼 수 없는 곳 — 비공개 전시관), 429(1분 6·한 시간 60) |
 | `POST /invites/:id/accept` | 🔒 | 받은 초대 수락 → `JoinTicketDto`. 받은 사람만, 1회용. 409 `INVITE_EXPIRED`·`INVITER_MOVED`·`CHANNEL_FULL`, 403 `PLACE_PRIVATE`(그사이 볼 수 없게 됨) |
 | `POST /invites/:id/decline` | 🔒 | → 204. 보낸 사람에게 `inviteAnswer {accepted: false}` |
 | `GET /blocks` | 🔒 | → `{ blocks: [{ id, user, createdAt }] }` (내가 차단한 사람) |

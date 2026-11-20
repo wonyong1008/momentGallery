@@ -34,6 +34,8 @@ export interface CharacterState {
   seatY?: number;
   /** 나타난 정도 0(안 보임) ~ 1(다 보임). 문을 드나드는 NPC 가 옅어질 때 쓴다. 생략하면 1 */
   fade?: number;
+  /** 카메라와 내 캐릭터 사이에 서 있어 옅게 그리는 정도 (game/cameraOcclusion.ts). fade 에 곱한다. 생략하면 1 */
+  seeThrough?: number;
 }
 
 interface Props {
@@ -238,7 +240,7 @@ export function CharacterCrowd({ characters, onBeforeUpdate, alwaysDetailed, cas
       const headPitch = near ? (c.headPitch ?? 0) : 0;
 
       // 나타난 정도: 바뀐 캐릭터만 인스턴스 값을 다시 쓴다
-      const fade = c.fade ?? 1;
+      const fade = (c.fade ?? 1) * (c.seeThrough ?? 1);
       if (lastFade.current[i] !== fade) {
         lastFade.current[i] = fade;
         fadeChanged = true;
@@ -246,7 +248,8 @@ export function CharacterCrowd({ characters, onBeforeUpdate, alwaysDetailed, cas
       }
 
       root.makeRotationY(c.yaw).setPosition(c.x, 0, c.z);
-      m.shadow?.setMatrixAt(i, out.makeScale(fade, 1, fade).setPosition(c.x, 0.03, c.z));
+      const shadowScale = c.fade ?? 1;
+      m.shadow?.setMatrixAt(i, out.makeScale(shadowScale, 1, shadowScale).setPosition(c.x, 0.03, c.z));
 
       // 몸통: 골반을 축으로 앞으로 숙이고, 걸음에 맞춰 어깨를 조금 튼다.
       const twist = 0.13 * sinP * walk;

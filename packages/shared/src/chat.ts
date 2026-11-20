@@ -69,7 +69,7 @@ export function normalizeChatText(text: string): string {
       // eslint-disable-next-line no-control-regex
       .replace(/[\r\n\t\u000b\u000c\u2028\u2029]+/g, ' ')
       // eslint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
       .replace(/ {2,}/g, ' ')
       .trim()
   );

@@ -42,7 +42,8 @@ export function userRoutes() {
 
   /** 공개 프로필: 그 사람의 전체 공개 전시관 (최근에 공개한 것부터). 링크 공개·비공개는 서버가 뺀다 */
   app.get('/:handle', async (c) => {
-    const handle = normalizeHandle(decodeURIComponent(c.req.param('handle')));
+    // c.req.param 은 이미 한 번 풀어 준 값이다 — 다시 풀면 '%' 같은 글자에서 500 이 났다
+    const handle = normalizeHandle(c.req.param('handle'));
     if (!handleQuery(handle)) throw userNotFound();
     const [user] = await db.select({ id: users.id, handle: users.handle, nickname: users.nickname }).from(users).where(and(searchable, eq(users.handle, handle))).limit(1);
     if (!user) throw userNotFound();

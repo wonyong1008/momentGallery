@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { copyText } from './copyText';
 import { artworkImageUrl, type GallerySummaryDto } from '@gallery-town/shared';
 import { api } from '../api/client';
 import { recommendGalleries } from '../data/galleries';
@@ -225,13 +226,9 @@ function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: bool
   const related = useRelated(gallery);
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      window.prompt('이 주소를 복사해 공유하세요', window.location.href);
-    }
+    if (!(await copyText(window.location.href))) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
   };
 
   return (

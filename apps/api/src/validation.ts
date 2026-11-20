@@ -12,6 +12,8 @@ import {
   isValidAvatar,
   normalizeAvatar,
   type AvatarCustomization,
+  cleanSingleLine,
+  normalizeCommentBody,
 } from '@gallery-town/shared';
 import { badRequest } from './lib/errors';
 
@@ -40,6 +42,7 @@ export const passwordSchema = z
 
 export const nicknameSchema = z
   .string({ error: '닉네임을 입력해 주세요.' })
+  .overwrite(cleanSingleLine)
   .trim()
   .min(LIMITS.nicknameMin, { error: `닉네임은 ${LIMITS.nicknameMin}자 이상이어야 합니다.` })
   .max(LIMITS.nicknameMax, { error: `닉네임은 ${LIMITS.nicknameMax}자 이하여야 합니다.` });
@@ -60,8 +63,8 @@ export const avatarSchema = z
   .transform((v): AvatarCustomization => normalizeAvatar(v));
 
 export const galleryFields = {
-  title: z.string().trim().min(1, { error: '전시관 이름을 입력해 주세요.' }).max(LIMITS.galleryTitleMax),
-  description: z.string().trim().max(LIMITS.galleryDescriptionMax),
+  title: z.string().overwrite(cleanSingleLine).trim().min(1, { error: '전시관 이름을 입력해 주세요.' }).max(LIMITS.galleryTitleMax),
+  description: z.string().overwrite(normalizeCommentBody).max(LIMITS.galleryDescriptionMax),
   category: z.enum(CATEGORY_SLUGS),
   interiorTheme: z.enum(INTERIOR_THEMES),
   exterior: z.enum(EXTERIOR_STYLES),
@@ -72,8 +75,8 @@ export const galleryFields = {
 };
 
 export const artworkFields = {
-  title: z.string().trim().min(1, { error: '작품 제목을 입력해 주세요.' }).max(LIMITS.artworkTitleMax),
-  description: z.string().trim().max(LIMITS.artworkDescriptionMax),
+  title: z.string().overwrite(cleanSingleLine).trim().min(1, { error: '작품 제목을 입력해 주세요.' }).max(LIMITS.artworkTitleMax),
+  description: z.string().overwrite(normalizeCommentBody).max(LIMITS.artworkDescriptionMax),
   slot: z.number().int().min(0).max(LIMITS.frameSlots - 1),
 };
 

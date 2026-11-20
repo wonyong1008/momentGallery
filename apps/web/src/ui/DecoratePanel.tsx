@@ -1,6 +1,6 @@
 // 내 전시관 꾸미기 모드의 화면: 들어가는 버튼, 카메라 전환, 액자 크기·자리, 액자 스타일·벽·바닥 고르기, 저장.
 // 바꾼 내용은 저장하기 전까지 이 화면에만 있고(store 의 decor.draft), 저장하면 서버의 gallery_layouts(JSONB)에 들어간다.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useBlocker } from 'react-router-dom';
 import { artworkImageUrl, FLOOR_STYLES, FRAME_SIZES, FRAME_SIZE_SPECS, FRAME_STYLES, heightRange, placementIssueText, WALL_COLORS, WALL_IDS, type GalleryDecor, type UserDto } from '@gallery-town/shared';
 import { useAuth } from '../api/auth';
@@ -252,17 +252,37 @@ function FrameEditor({ gallery, decor }: { gallery: Gallery; decor: DecorState }
       )}
 
       {issue ? (
-        <p className="decor-status blocked" role="alert">
+        <IssueNote>
           {blockedOther}
           {placementIssueText(issue, titleOf)}
           {pendingSize && (spotCount > 0 ? ` 「${FRAME_SIZE_NAMES[pendingSize].name}」 크기를 걸 수 있는 초록색 자리 ${spotCount}곳 중 하나를 눌러 주세요.` : ` 「${FRAME_SIZE_NAMES[pendingSize].name}」 크기를 걸 수 있는 빈 자리가 없습니다. 다른 작품을 먼저 옮기거나 줄여 주세요.`)}
-        </p>
+        </IssueNote>
       ) : (
         <p className="decor-status" role="status">
           걸 수 있는 자리입니다. {spotCount > 0 ? `초록색 자리 ${spotCount}곳을 누르거나 액자를 끌어서 옮길 수 있습니다.` : '옮길 수 있는 다른 빈 자리는 없습니다.'}
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * 걸 수 없는 이유. 패널이 스크롤되는 작은 화면에서는 이 문장이 아래로 숨어 버튼을 눌러도 아무 일이 없는 것처럼 보였다 —
+ * 문장이 바뀔 때마다 보이는 곳까지 패널을 움직인다
+ */
+function IssueNote({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || el.textContent === shown.current) return;
+    shown.current = el.textContent;
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+  return (
+    <p ref={ref} className="decor-status blocked" role="alert">
+      {children}
+    </p>
   );
 }
 

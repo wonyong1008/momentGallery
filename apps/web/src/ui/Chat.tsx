@@ -3,7 +3,7 @@
 // - 입력창(INPUT)에 글을 쓰는 동안에는 이동·감상 단축키가 먹지 않는다 (game/controls.ts 의 isTyping). 입력창을 누르면 눌려 있던 이동 키도 놓는다.
 // - 작품 확대·영상 감상·꾸미기·다른 패널이 열려 있으면 채팅창을 치운다 (플레이어 위에 아무것도 덮지 않는다). 그동안 온 글은 안 읽은 수로 센다.
 // - 보낸 사람·글을 신고하거나 차단할 수 있다 (내 글과 손님의 글은 빼고).
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CHAT_REPORT_REASONS, CHAT_RULES, COMMENT_REPORT_REASON_NAMES, type ChatMessage, type ChatReportReason } from '@gallery-town/shared';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../api/auth';
@@ -14,7 +14,9 @@ import { usePresence } from '../net/presence';
 import { useGame } from '../store';
 
 const OPEN_KEY = 'gallery-town:chat-open';
-const time = (at: number) => new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+// 형식기는 한 번만 만든다 (글마다 toLocaleTimeString 을 부르면 Intl 객체를 새로 만든다)
+const TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit' });
+const time = (at: number) => TIME_FORMAT.format(at);
 
 export function ChatDock({ touch, place }: { touch: boolean; place: string }) {
   const open = useChat((s) => s.open);
@@ -96,7 +98,11 @@ function ChatList({ lines }: { lines: ChatLine[] }) {
   );
 }
 
-function ChatItem({ m, mine }: { m: ChatMessage; mine: boolean }) {
+/**
+ * 글 한 줄. 새 글이 올 때 이미 있는 줄은 다시 그리지 않는다 — 30명이 대화하는 채널(초당 10건쯤)에서
+ * 200줄을 매번 다시 그려 3D 프레임이 끊겼다 (0.17.0 측정: 프레임 p95 32.7ms → 고친 뒤 PROGRESS 참고)
+ */
+const ChatItem = memo(function ChatItem({ m, mine }: { m: ChatMessage; mine: boolean }) {
   const me = useAuth((s) => s.user);
   const [menu, setMenu] = useState<null | 'menu' | 'report' | 'block'>(null);
   const [reason, setReason] = useState<ChatReportReason>('abuse');
@@ -171,7 +177,7 @@ function ChatItem({ m, mine }: { m: ChatMessage; mine: boolean }) {
       )}
       {menu === 'block' && (
         <div className="chat-menu">
-          <span>서로의 채팅·초대·친구 요청이 막힙니다.</span>
+          <span>친구였다면 친구 관계도 끊어지고, 서로의 채팅·초대·친구 요청이 막힙니다. 상대에게 알리지 않습니다.</span>
           <button type="button" className="danger" onClick={() => void block()}>
             차단하기
           </button>
@@ -187,7 +193,7 @@ function ChatItem({ m, mine }: { m: ChatMessage; mine: boolean }) {
       )}
     </li>
   );
-}
+});
 
 function ChatInput() {
   const me = useAuth((s) => s.user);

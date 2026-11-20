@@ -14,6 +14,7 @@ import {
   handleQuery,
   parseStreetAssignmentId,
   placeLabel,
+  streetPeriodOpen,
   roomBaseOf,
   targetOfBase,
   type BlockDto,
@@ -202,7 +203,14 @@ export async function listFriends(me: UserRow): Promise<FriendsDto> {
       const target = targetOfBase(at.base);
       if (target) {
         const p = describePlace(target, me.id, galleryById);
-        place = { kind: target.kind, label: p.label, channel: at.instance, followable: p.allowed && !at.full, blocked: !p.allowed ? 'private' : at.full ? 'full' : null, room: p.allowed ? target : null };
+        place = {
+          kind: target.kind,
+          label: p.label,
+          channel: at.instance,
+          followable: p.allowed && !at.full,
+          blocked: !p.allowed ? (p.stale ? 'stale' : 'private') : at.full ? 'full' : null,
+          room: p.allowed ? target : null,
+        };
       }
     }
     friends.push({ id: r.f.id, user, since: (r.f.acceptedAt ?? r.f.createdAt).toISOString(), online, place });
@@ -219,15 +227,22 @@ export async function listFriends(me: UserRow): Promise<FriendsDto> {
  * 링크 공개·비공개 전시관에 있는 친구의 위치로는 전시관 제목도 주소도 알려 주지 않는다 (위치 공유가 링크를 퍼뜨리지 않게, D-154).
  * 링크 공개 전시관으로는 친구가 직접 초대할 수 있다.
  */
-function describePlace(target: RoomTarget, viewerId: string, galleryById: Map<string, { title: string; visibility: string; ownerId: string }>): { label: string; allowed: boolean; category: CategoryId | null } {
-  if (target.kind === 'plaza') return { label: placeLabel('plaza'), allowed: true, category: null };
+function describePlace(
+  target: RoomTarget,
+  viewerId: string,
+  galleryById: Map<string, { title: string; visibility: string; ownerId: string }>,
+): { label: string; allowed: boolean; stale: boolean; category: CategoryId | null } {
+  if (target.kind === 'plaza') return { label: placeLabel('plaza'), allowed: true, stale: false, category: null };
   if (target.kind === 'street') {
-    const category = (parseStreetAssignmentId(target.assignmentId)?.category ?? null) as CategoryId | null;
-    return { label: placeLabel('street', CATEGORIES.find((c) => c.slug === category)?.name), allowed: category !== null, category };
+    const parsed = parseStreetAssignmentId(target.assignmentId);
+    const category = (parsed?.category ?? null) as CategoryId | null;
+    // 친구가 두 기간 넘게 같은 거리에 머물렀으면 그 배정의 Room 은 새로 들어갈 수 없다 (입장 확인과 같은 규칙, D-158)
+    const stale = parsed !== null && !streetPeriodOpen(parsed.periodKey, realtime.now());
+    return { label: placeLabel('street', CATEGORIES.find((c) => c.slug === category)?.name), allowed: category !== null && !stale, stale, category };
   }
   const g = galleryById.get(target.galleryId);
-  if (g && (g.visibility === 'public' || g.ownerId === viewerId)) return { label: placeLabel('gallery', null, g.title), allowed: true, category: null };
-  return { label: placeLabel('gallery'), allowed: false, category: null };
+  if (g && (g.visibility === 'public' || g.ownerId === viewerId)) return { label: placeLabel('gallery', null, g.title), allowed: true, stale: false, category: null };
+  return { label: placeLabel('gallery'), allowed: false, stale: false, category: null };
 }
 
 /** 공개 프로필에서 본 관계 */
@@ -341,7 +356,8 @@ export async function followFriend(me: UserRow, friendshipId: string): Promise<J
   const target = at && targetOfBase(at.base);
   if (!at || !target) throw joinError('FRIEND_NOWHERE');
   const place = describePlace(target, me.id, await galleryMap(target));
-  if (!place.allowed || !(await authorize(target, me.id)).ok) throw joinError('PLACE_PRIVATE');
+  if (place.stale) throw joinError('PLACE_EXPIRED');
+  if (!place.allowed || !(await authorize(target, me.id, realtime.now())).ok) throw joinError('PLACE_PRIVATE');
   const issued = hub.issueTicket(me.id, otherId, roomBaseOf(target), at.instance);
   if (!issued.ok) throw joinError(issued.reason === 'full' ? 'CHANNEL_FULL' : 'FRIEND_MOVED');
   return ticketDto(target, at.instance, issued.ticket, issued.expiresAt, place.label);
@@ -363,7 +379,9 @@ export async function inviteFriend(me: UserRow, friendshipId: string): Promise<{
   const at = hub.locate(me.id);
   const target = at && targetOfBase(at.base);
   if (!at || !target) throw joinError('NOT_IN_PLACE');
-  if (!(await authorize(target, otherId)).ok) throw new ApiError(403, 'PLACE_PRIVATE', '친구가 볼 수 없는 곳입니다. 비공개 전시관에는 친구를 초대할 수 없습니다.');
+  const period = target.kind === 'street' ? parseStreetAssignmentId(target.assignmentId)?.periodKey : undefined;
+  if (period && !streetPeriodOpen(period, realtime.now())) throw joinError('INVITE_PLACE_EXPIRED');
+  if (!(await authorize(target, otherId, realtime.now())).ok) throw new ApiError(403, 'PLACE_PRIVATE', '친구가 볼 수 없는 곳입니다. 비공개 전시관에는 친구를 초대할 수 없습니다.');
   const gm = await galleryMap(target);
   const g = target.kind === 'gallery' ? gm.get(target.galleryId) : undefined;
   const label = target.kind === 'gallery' ? placeLabel('gallery', null, g?.title) : describePlace(target, me.id, gm).label;
@@ -381,7 +399,7 @@ export async function acceptInvite(me: UserRow, inviteId: string): Promise<JoinT
   const invite = hub?.peekInvite(inviteId, me.id);
   if (!hub || !invite) throw joinError('INVITE_EXPIRED');
   const target = targetOfBase(invite.base);
-  if (!target || !(await authorize(target, me.id)).ok) {
+  if (!target || !(await authorize(target, me.id, realtime.now())).ok) {
     hub.answerInvite(inviteId, me.id, false, me.nickname);
     throw new ApiError(403, 'PLACE_PRIVATE', '지금은 들어갈 수 없는 곳입니다.');
   }

@@ -382,6 +382,23 @@ describe('이메일 인증', () => {
   const tokenOf = (mail: { text: string }) => new URL(mail.text.match(/https?:\/\/\S+/)![0]).searchParams.get('token')!;
   const confirm = (token: unknown, client = new Client(app)) => client.post('/api/auth/email-verification/confirm', { token });
 
+  it('메일 링크는 요청이 온 허용된 출처의 주소로 만든다 — 같은 Wi-Fi 의 휴대폰에서 가입해도 그 기기에서 열린다', async () => {
+    const LAN = 'http://192.168.0.10:5173';
+    const client = new Client(app);
+    const res = await client.post('/api/auth/signup', { email: 'lan@example.test', nickname: '휴대폰', password: PASSWORD }, { headers: { origin: LAN } });
+    expect(res.status).toBe(201);
+    expect(verifyMails()[0]!.text).toContain(`${LAN}/verify-email?token=`);
+    // 다시 보내기·비밀번호 재설정도 같은 규칙
+    expect((await client.post('/api/auth/email-verification/resend', {}, { headers: { origin: LAN } })).status).toBe(204);
+    expect(verifyMails()[1]!.text).toContain(`${LAN}/verify-email?token=`);
+    expect((await new Client(app).post('/api/auth/password-reset/request', { email: 'lan@example.test' }, { headers: { origin: LAN } })).status).toBe(204);
+    expect(mails.find((m) => m.subject.includes('비밀번호'))!.text).toContain(`${LAN}/reset-password?token=`);
+    // 허용 목록 밖의 출처는 요청부터 거절되고, 출처가 없으면 대표 주소
+    expect((await new Client(app).post('/api/auth/password-reset/request', { email: 'lan@example.test' }, { headers: { origin: 'http://evil.example' } })).status).toBe(403);
+    expect((await new Client(app).post('/api/auth/signup', { email: 'none@example.test', nickname: '출처없음', password: PASSWORD })).status).toBe(201);
+    expect(verifyMails().at(-1)!.text).toContain(`${WEB_ORIGIN}/verify-email?token=`);
+  });
+
   it('가입하면 인증 메일이 가고, DB 에는 24시간짜리 토큰의 해시만 남는다', async () => {
     const { user, email } = await signUp(app, {}, { verified: false });
     expect(user.emailVerified).toBe(false);

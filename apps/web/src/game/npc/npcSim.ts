@@ -76,6 +76,8 @@ export interface Npc extends NpcLook {
   sit: number;
   seatY: number;
   fade: number;
+  /** 카메라와 내 캐릭터 사이에 서서 옅게 그리는 정도. 그리는 쪽(NpcCrowd)만 정한다 (game/cameraOcclusion.ts) */
+  seeThrough?: number;
   hidden: boolean;
   /** 화면에서 멀거나 보이지 않음. 그리는 쪽(NpcCrowd)이 정하고, 시뮬레이션은 이런 NPC 를 드문드문 갱신한다 */
   far: boolean;

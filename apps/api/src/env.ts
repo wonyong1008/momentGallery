@@ -55,5 +55,10 @@ export const env = {
   webOrigins: origins,
   /** 메일 링크 등에 쓰는 대표 웹 주소 */
   primaryWebOrigin: origins[0]!,
+  /**
+   * 메일 링크의 주소: 요청이 온 출처가 허용 목록에 있으면 그 주소, 아니면 대표 주소.
+   * 같은 Wi-Fi 의 휴대폰(http://192.168.x.x:5173)에서 가입해도 그 휴대폰에서 열리는 링크가 간다 (허용 목록 밖의 값은 쓰지 않는다)
+   */
+  linkOrigin: (requestOrigin: string | undefined): string => (requestOrigin && origins.includes(requestOrigin) ? requestOrigin : origins[0]!),
   uploadDir: path.resolve(REPO_ROOT, parsed.data.UPLOAD_DIR),
 };
