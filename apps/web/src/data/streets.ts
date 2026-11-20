@@ -19,7 +19,16 @@ export interface StreetPlan {
   /** 이 배정이 끝나는 시각 (ms) */
   until: number;
   lots: StreetLotGallery[];
+  /**
+   * 친구를 따라가려고 받아 둔 배정이면, 이 시각까지는 기간이 지났어도 새로 받지 않는다 (0.16.1).
+   * 친구가 6시간 경계를 넘겨 앞 기간의 배정에 남아 있을 때, 거리 장면이 뜨며 지금 기간의 배정으로 바뀌면 다른 Room 에 들어가게 된다
+   */
+  pinnedUntil?: number;
 }
+
+/** 친구의 배정을 붙들어 두는 시간: 장면을 옮겨 그 거리에 들어갈 때까지. 들어간 뒤에는 거리에 있는 동안 배정을 바꾸지 않는다 (D-139) */
+const PIN_MS = 60_000;
+const pinned = (plan: StreetPlan | undefined): plan is StreetPlan => Boolean(plan?.pinnedUntil && plan.pinnedUntil > Date.now());
 
 const cache = new Map<CategoryId, StreetPlan>();
 const loading = new Map<CategoryId, Promise<StreetPlan | null>>();
@@ -58,12 +67,15 @@ export function streetLots(category: CategoryId): (StreetLotGallery | null)[] {
  */
 export function loadStreet(category: CategoryId, opts: { force?: boolean } = {}): Promise<StreetPlan | null> {
   const cached = cache.get(category);
-  if (!opts.force && cached && !cached.id.startsWith('example:') && cached.until > Date.now()) return Promise.resolve(cached);
+  if (!opts.force && cached && !cached.id.startsWith('example:') && (cached.until > Date.now() || pinned(cached))) return Promise.resolve(cached);
   const pending = loading.get(category);
   if (pending) return pending;
   const p = api
     .street(category)
     .then((dto) => {
+      // 받는 사이에 친구의 배정을 붙들어 두었으면 그것을 덮어쓰지 않는다
+      const held = cache.get(category);
+      if (!opts.force && pinned(held)) return held;
       const plan = fromDto(dto);
       cache.set(category, plan);
       upsertGalleries(dto.lots.map((l) => l.gallery));
@@ -114,13 +126,19 @@ export function streetRefused(assignmentId: string): void {
 
 /**
  * 친구를 따라 그 거리에 들어갈 때: 친구가 보고 있는 배정(앞 기간의 것일 수 있다)을 받아 그 거리의 배정으로 쓴다 (D-155).
- * 같은 배정이어야 같은 Room 이고 같은 건물이 선다.
+ * 같은 배정이어야 같은 Room 이고 같은 건물이 선다. 받은 배정은 잠깐 붙들어 둔다(`pinnedUntil`) — 거리 장면이 뜨며 부르는
+ * `loadStreet` 가 "기간이 지났다"고 지금 기간의 배정으로 바꾸면 친구와 다른 Room 에 들어가게 된다 (0.16.1).
  */
 export async function pinStreet(category: CategoryId, assignmentId: string): Promise<boolean> {
-  if (cache.get(category)?.id === assignmentId) return true;
+  const cached = cache.get(category);
+  if (cached?.id === assignmentId) {
+    // 이미 같은 배정을 보고 있다: 기간이 지난 것이어도 들어갈 때까지 붙들어 둔다
+    cached.pinnedUntil = Date.now() + PIN_MS;
+    return true;
+  }
   try {
     const dto = await api.streetAssignment(assignmentId);
-    cache.set(category, fromDto(dto));
+    cache.set(category, { ...fromDto(dto), pinnedUntil: Date.now() + PIN_MS });
     upsertGalleries(dto.lots.map((l) => l.gallery));
     useGame.getState().bumpData();
     return true;

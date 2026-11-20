@@ -15,6 +15,8 @@ import {
   normalizeChatText,
   parseClientMessage,
   plazaSpace,
+  previousPeriod,
+  streetAssignmentId,
   type AdminChatReportRow,
   type AdminPage,
   type FriendRelationDto,
@@ -24,7 +26,7 @@ import {
   type ServerMessage,
 } from '@gallery-town/shared';
 import { db } from '../src/db/client';
-import { adminActions, chatReports, friendships, userBlocks, users } from '../src/db/schema';
+import { adminActions, chatReports, friendships, streetAssignments, userBlocks, users } from '../src/db/schema';
 import { purgeChatEvidence } from '../src/chatModeration';
 import { RealtimeHub, type Identity } from '../src/realtime/hub';
 import { attachRealtime, type Realtime } from '../src/realtime/socket';
@@ -295,8 +297,11 @@ describe('허브의 따라가기 입장권·초대', () => {
     // 친구가 떠난 뒤의 입장권
     const t2 = h.hub.issueTicket('ub', 'ua', 'plaza', 1) as { ticket: string };
     h.go('A', 'gallery:g1');
+    expect(h.hub.stats().tickets).toBe(1);
     h.go('B', 'plaza', { ticket: t2.ticket });
     expect(h.last('B', 'denied')).toMatchObject({ reason: 'moved', follow: true, room: 'plaza' });
+    // 거절된 입장권은 바로 소모되어 잡아 둔 자리를 놓는다 (만료를 기다리지 않는다)
+    expect(h.hub.stats().tickets).toBe(0);
     // 만료된 입장권, 남의 입장권
     const t3 = h.hub.issueTicket('ub', 'ua', 'gallery:g1', 1) as { ticket: string };
     h.advance(FRIEND_RULES.ticketMs + 1);
@@ -869,6 +874,237 @@ describe('실시간: 접속 상태·따라가기·초대·채팅', () => {
     // 신고 처리 상태 바꾸기
     expect((await admin.client.patch(`/api/admin/chat-reports/${reportId}`, { status: 'rejected', note: '다시 봄' })).status).toBe(200);
     expect(await db.$count(adminActions)).toBe(3);
+  });
+
+  // ── 0.16.1: 따라가기의 정확성 (D-155) — 서버가 아는 실제 채널(hub.locate)까지 비교한다 ──
+  /** 서버가 아는 그 회원의 채널 (`<Room 이름>#<인스턴스>`). 어느 채널에도 없으면 null */
+  const channelOf = (userId: string) => {
+    const at = rt.hub.locate(userId);
+    return at ? `${at.base}#${at.instance}` : null;
+  };
+  const follow = async (c: Client, fid: string) => (await (await c.post(`/api/friends/${fid}/follow`)).json()) as JoinTicketDto;
+
+  it('따라가기 ①⑨⑩: 친구가 자리가 넉넉한 광장 1채널에 있으면 (내가 2채널에 있었고 2채널을 바라더라도) 1채널에 들어가 서로 보이고 채팅이 오간다', async () => {
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const fid = await befriend(a, b);
+    // A 가 1채널, 손님 29명으로 1채널을 채운 뒤 B 가 들어와 2채널
+    const ca = await connect(a.client);
+    expect((await ca.enter(PLAZA)).instance).toBe(1);
+    const fillers = await Promise.all([...Array(REALTIME_RULES.roomCapacity - 1)].map(() => connect()));
+    for (const [i, f] of fillers.entries()) await f.enter(PLAZA, { x: -20 + (i % 10) * 4, z: -10 + Math.floor(i / 10) * 4 });
+    const cb = await connect(b.client);
+    expect((await cb.enter(PLAZA)).instance).toBe(2);
+    // 1채널에 자리가 넉넉해진다 (10명이 나감)
+    for (const f of fillers.slice(0, 10)) f.ws.close();
+    await settle(120);
+    expect(channelOf(a.id)).toBe('plaza#1');
+    expect(channelOf(b.id)).toBe('plaza#2');
+
+    const ticket = await follow(b.client, fid);
+    expect(ticket).toMatchObject({ room: { kind: 'plaza' }, channel: 1 });
+    // 브라우저는 마지막에 있던 채널(2)을 바란다고 함께 보낸다 — 입장권이 앞선다
+    const wb = await cb.enter(PLAZA, { ticket: ticket.ticket, prefer: 2 });
+    expect(wb).toMatchObject({ room: 'plaza', instance: 1 });
+    // 서버가 아는 두 사람의 채널이 같다
+    expect(channelOf(b.id)).toBe('plaza#1');
+    expect(channelOf(b.id)).toBe(channelOf(a.id));
+    // ⑨ 서로 보인다
+    const pa = (await ca.next('join', (m) => m.player.kind === 'member')).player;
+    expect(pa).toMatchObject({ id: wb.you.id, name: '나래' });
+    expect(wb.players.find((p) => p.kind === 'member')).toMatchObject({ name: '가람' });
+    // ⑩ 같은 채널에서 채팅이 양쪽으로
+    cb.ws.send(chatMsg(1, '따라왔어요'));
+    expect((await ca.next('chat')).m).toMatchObject({ name: '나래', text: '따라왔어요', pid: wb.you.id });
+    ca.ws.send(chatMsg(1, '어서 와요'));
+    expect((await cb.next('chat', (m) => m.m.name === '가람')).m.text).toBe('어서 와요');
+    // 친구 목록에도 같은 채널로 나온다
+    expect((await friendsOf(a.client)).friends[0]!.place).toMatchObject({ kind: 'plaza', channel: 1 });
+    expect((await friendsOf(b.client)).friends[0]!.place).toMatchObject({ kind: 'plaza', channel: 1 });
+  });
+
+  it('따라가기 ②: 친구의 채널이 가득 차면 입장권을 주지 않고, 나는 있던 곳에 그대로다 (다른 채널로 옮기지 않는다)', async () => {
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const fid = await befriend(a, b);
+    const ca = await connect(a.client);
+    await ca.enter(PLAZA);
+    const fillers = await Promise.all([...Array(REALTIME_RULES.roomCapacity - 1)].map(() => connect()));
+    for (const [i, f] of fillers.entries()) await f.enter(PLAZA, { x: -20 + (i % 10) * 4, z: -10 + Math.floor(i / 10) * 4 });
+    const g = await createGallery(a.client, { title: '다른 곳' });
+    const cb = await connect(b.client);
+    await cb.enter({ kind: 'gallery', galleryId: g.id });
+    const ticketsBefore = rt.hub.stats().tickets;
+    const res = await b.client.post(`/api/friends/${fid}/follow`);
+    expect(res.status).toBe(409);
+    expect(await errorCode(res)).toBe('CHANNEL_FULL');
+    await settle();
+    // B 는 광장의 어느 채널에도 들어가지 않았다 (있던 전시관에 그대로), 입장권도 생기지 않았다
+    expect(channelOf(b.id)).toBe(`gallery:${g.id}#1`);
+    expect(rt.hub.count('plaza')).toBe(REALTIME_RULES.roomCapacity);
+    expect(rt.hub.stats().tickets).toBe(ticketsBefore);
+  });
+
+  it('따라가기 ③: 친구가 이동한 직후 — 옮기는 중이면 FRIEND_NOWHERE, 입장권을 받은 뒤 떠났으면 moved 로 거절되고 어느 채널에도 들어가지 않는다', async () => {
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const fid = await befriend(a, b);
+    const g = await createGallery(a.client, { title: '가람의 방' });
+    const ca = await connect(a.client);
+    const cb = await connect(b.client);
+    await ca.enter(PLAZA);
+    await cb.enter({ kind: 'gallery', galleryId: g.id });
+    // 입장권을 받은 뒤 A 가 다른 곳으로
+    const ticket = await follow(b.client, fid);
+    expect(ticket.channel).toBe(1);
+    await ca.enter({ kind: 'gallery', galleryId: g.id });
+    const denied = await cb.answer(PLAZA, { ticket: ticket.ticket });
+    expect(denied).toEqual({ t: 'denied', seq: expect.any(Number), reason: 'moved', room: 'plaza', follow: true });
+    // 광장의 다른 채널에 넣지 않았다 — B 는 지금 어느 채널에도 없다
+    expect(channelOf(b.id)).toBeNull();
+    expect(rt.hub.count('plaza')).toBe(0);
+    // 다시 따라가면 A 가 지금 있는 곳(전시관)으로
+    const again = await follow(b.client, fid);
+    expect(again).toMatchObject({ room: { kind: 'gallery', galleryId: g.id }, channel: 1 });
+    await cb.enter(again.room, { ticket: again.ticket });
+    expect(channelOf(b.id)).toBe(channelOf(a.id));
+    // A 가 장면을 옮기는 중(앞 Room 에서 나왔고 아직 들어가지 않음)이면 FRIEND_NOWHERE
+    ca.ws.send(JSON.stringify({ t: 'leave' }));
+    await settle();
+    expect(await errorCode(await b.client.post(`/api/friends/${fid}/follow`))).toBe('FRIEND_NOWHERE');
+  });
+
+  it('따라가기 ④: 친구가 로그아웃했으면 FRIEND_OFFLINE, 입장권을 받은 뒤 로그아웃했으면 moved', async () => {
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const fid = await befriend(a, b);
+    const ca = await connect(a.client);
+    const cb = await connect(b.client);
+    await ca.enter(PLAZA);
+    const ticket = await follow(b.client, fid);
+    await a.client.post('/api/auth/logout');
+    await settle(150);
+    expect(await cb.answer(PLAZA, { ticket: ticket.ticket })).toMatchObject({ t: 'denied', reason: 'moved', follow: true });
+    expect(channelOf(b.id)).toBeNull();
+    const res = await b.client.post(`/api/friends/${fid}/follow`);
+    expect(res.status).toBe(409);
+    expect(await errorCode(res)).toBe('FRIEND_OFFLINE');
+    expect((await friendsOf(b.client)).friends[0]).toMatchObject({ online: false, place: null });
+    void ca;
+  });
+
+  it('따라가기 ⑤: 전시 거리 — 친구가 보는 거리 배정의 같은 채널로. 친구가 앞 기간의 배정에 남아 있으면 그 배정의 Room 으로 간다', async () => {
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const fid = await befriend(a, b);
+    const current = (await (await a.client.get('/api/streets/photo')).json()) as { id: string };
+    const ca = await connect(a.client);
+    const cb = await connect(b.client);
+    await ca.enter({ kind: 'street', assignmentId: current.id }, { x: 0, z: 3, yaw: 0 });
+    await cb.enter(PLAZA);
+    const t1 = await follow(b.client, fid);
+    expect(t1).toMatchObject({ room: { kind: 'street', assignmentId: current.id }, channel: 1, category: 'photo', label: '사진 거리' });
+    const w1 = await cb.enter(t1.room, { ticket: t1.ticket, x: 0, z: 3, yaw: 0 });
+    expect(w1).toMatchObject({ room: `street:${current.id}`, instance: 1 });
+    expect(channelOf(b.id)).toBe(channelOf(a.id));
+    expect(w1.players.map((p) => p.name)).toEqual(['가람']);
+
+    // 6시간 경계를 넘긴 친구: 앞 기간의 배정(저장되어 있음)의 Room 에 남아 있다 (D-139). 따라가면 그 Room 으로 — 지금 기간의 Room 이 아니다
+    const prev = streetAssignmentId('photo', previousPeriod(new Date()).key);
+    const [row] = await db.select().from(streetAssignments).where(eq(streetAssignments.id, current.id));
+    await db.insert(streetAssignments).values({ ...row!, id: prev, periodStart: previousPeriod(new Date()).start, periodEnd: previousPeriod(new Date()).end });
+    await ca.enter({ kind: 'street', assignmentId: prev }, { x: 0, z: 3, yaw: 0 });
+    await cb.enter(PLAZA);
+    const t2 = await follow(b.client, fid);
+    expect(t2).toMatchObject({ room: { kind: 'street', assignmentId: prev }, channel: 1, category: 'photo' });
+    // 그 배정을 받을 수 있어야 같은 건물이 선다
+    expect((await b.client.get(`/api/streets/assignments/${encodeURIComponent(prev)}`)).status).toBe(200);
+    const w2 = await cb.enter(t2.room, { ticket: t2.ticket, x: 0, z: 3, yaw: 0 });
+    expect(w2.room).toBe(`street:${prev}`);
+    expect(channelOf(b.id)).toBe(`street:${prev}#1`);
+    expect(channelOf(b.id)).toBe(channelOf(a.id));
+    // 입장권을 지금 기간의 거리 Room 에 쓰려 하면 거절 (다른 Room 이다)
+    const t3 = await follow(b.client, fid);
+    expect(await cb.answer({ kind: 'street', assignmentId: current.id }, { ticket: t3.ticket, x: 0, z: 3, yaw: 0 })).toMatchObject({ t: 'denied', reason: 'expired', follow: true });
+  });
+
+  it('따라가기 ⑥: 전체 공개 전시관 — 채널이 나뉘어 있어도 친구가 있는 채널로', async () => {
+    const owner = await member('주인', 'owner1');
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const fid = await befriend(a, b);
+    const g = await createGallery(owner.client, { title: '공개 전시' });
+    await owner.client.upload(g.id, await makeImage());
+    const room: RoomTarget = { kind: 'gallery', galleryId: g.id };
+    const fillers = await Promise.all([...Array(REALTIME_RULES.roomCapacity)].map(() => connect()));
+    for (const [i, f] of fillers.entries()) await f.enter(room, { x: -5 + (i % 6) * 2, z: -7 + Math.floor(i / 6) * 2.5 });
+    const ca = await connect(a.client);
+    expect((await ca.enter(room)).instance).toBe(2);
+    fillers[0]!.ws.close();
+    fillers[1]!.ws.close();
+    await settle(120);
+    const cb = await connect(b.client);
+    await cb.enter(PLAZA);
+    const ticket = await follow(b.client, fid);
+    expect(ticket).toMatchObject({ room, channel: 2, label: '공개 전시' });
+    const wb = await cb.enter(room, { ticket: ticket.ticket });
+    expect(wb.instance).toBe(2);
+    expect(channelOf(b.id)).toBe(`gallery:${g.id}#2`);
+    expect(channelOf(a.id)).toBe(`gallery:${g.id}#2`);
+    expect((await ca.next('join')).player.id).toBe(wb.you.id);
+  });
+
+  it('따라가기 ⑧: 초대를 수락하면 초대한 친구가 있는 채널(2채널)로 들어간다 — 1채널에 자리가 있어도', async () => {
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const fid = await befriend(a, b);
+    const fillers = await Promise.all([...Array(REALTIME_RULES.roomCapacity)].map(() => connect()));
+    for (const [i, f] of fillers.entries()) await f.enter(PLAZA, { x: -20 + (i % 10) * 4, z: -10 + Math.floor(i / 10) * 4 });
+    const ca = await connect(a.client);
+    expect((await ca.enter(PLAZA)).instance).toBe(2);
+    for (const f of fillers.slice(0, 5)) f.ws.close();
+    await settle(120);
+    const cb = await connect(b.client);
+    // B 는 광장 1채널(자리가 난 곳)에 들어와 있다
+    expect((await cb.enter(PLAZA)).instance).toBe(1);
+    expect((await a.client.post(`/api/friends/${fid}/invite`)).status).toBe(201);
+    const card = (await cb.next('invite')).invite;
+    expect(card.place).toEqual({ kind: 'plaza', label: '메인 광장', channel: 2 });
+    const ticket = (await (await b.client.post(`/api/invites/${card.id}/accept`)).json()) as JoinTicketDto;
+    expect(ticket).toMatchObject({ room: { kind: 'plaza' }, channel: 2 });
+    const wb = await cb.enter(PLAZA, { ticket: ticket.ticket, prefer: 1 });
+    expect(wb.instance).toBe(2);
+    expect(channelOf(b.id)).toBe('plaza#2');
+    expect(channelOf(a.id)).toBe('plaza#2');
+    cb.ws.send(chatMsg(1, '초대 받고 왔어요'));
+    expect((await ca.next('chat')).m.text).toBe('초대 받고 왔어요');
+  });
+
+  it('따라가기: 한 자리에 두 사람이 동시에 따라가면 한 명만 입장권을 받고, 그 한 명은 그 채널에 들어간다', async () => {
+    const owner = await member('주인', 'owner2');
+    const a = await member('가람', 'garam');
+    const b = await member('나래', 'narae');
+    const c = await member('다솜', 'dasom');
+    const fidB = await befriend(a, b);
+    const fidC = await befriend(a, c);
+    // 다른 테스트의 입장권과 섞이지 않게 이 테스트만의 전시관에서 한다
+    const g = await createGallery(owner.client, { title: '붐비는 전시' });
+    const room: RoomTarget = { kind: 'gallery', galleryId: g.id };
+    const ca = await connect(a.client);
+    await ca.enter(room);
+    const fillers = await Promise.all([...Array(REALTIME_RULES.roomCapacity - 2)].map(() => connect()));
+    for (const [i, f] of fillers.entries()) await f.enter(room, { x: -5 + (i % 6) * 2, z: -7 + Math.floor(i / 6) * 2.5 });
+    const before = rt.hub.stats().tickets;
+    const [rb, rc] = await Promise.all([b.client.post(`/api/friends/${fidB}/follow`), c.client.post(`/api/friends/${fidC}/follow`)]);
+    expect([rb.status, rc.status].sort()).toEqual([200, 409]);
+    expect(rt.hub.stats().tickets).toBe(before + 1);
+    const [winner, wres, loser] = rb.status === 200 ? [b, rb, c] : [c, rc, b];
+    const ticket = (await wres.json()) as JoinTicketDto;
+    const cw = await connect(winner.client);
+    expect((await cw.enter(room, { ticket: ticket.ticket })).instance).toBe(1);
+    expect(channelOf(winner.id)).toBe(channelOf(a.id));
+    expect(channelOf(loser.id)).toBeNull();
+    expect(rt.hub.stats().tickets).toBe(before);
   });
 
   it('처리한 지 90일이 지난 신고는 글 내용을 지우고, 처리 전 신고는 남긴다', async () => {

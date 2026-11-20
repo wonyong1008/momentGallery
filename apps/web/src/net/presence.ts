@@ -185,6 +185,8 @@ let backgroundStarted = false;
 /** 열린 연결이 살아 있는지 살핀다 (D-145). 연결마다 새로 만든다 */
 let monitor: LinkMonitor | null = null;
 let lastOpenAt = -Infinity;
+/** 쓰지 못한 입장권을 브라우저가 들고 있는 시간. 서버의 유효 시간(30초)보다 길다 — 만료는 서버가 판단해 알려 준다 */
+const TICKET_HOLD_MS = 120_000;
 /** 다음 입장에 한 번 붙일 입장권 (그 Room 일 때만). 장면을 옮기는 동안 기다린다 */
 let pendingTicket: { base: string; ticket: string; label: string; channel: number; retry: (() => void) | null; until: number } | null = null;
 /** 지금 보낸 입장 요청에 붙인 입장권의 정보 (답이 오면 쓴다) */
@@ -233,10 +235,15 @@ function sendEnter(): void {
   last = null;
   lastAvatar = useGame.getState().avatar;
   presenceStats.enters++;
-  // 따라가기·초대의 입장권은 그 Room 에 들어갈 때 한 번만 붙인다
+  // 따라가기·초대의 입장권은 그 Room 에 들어갈 때 한 번만 붙인다.
+  // - 다른 Room 에 들어가는 입장(장면을 옮기는 사이의 재입장·다시 잇기)에는 붙이지도 버리지도 않는다 — 버리면 그 Room 에
+  //   입장권 없이 들어가 서버가 아무 채널에나 넣는다 (0.16.1)
+  // - 만료(30초)는 서버가 판단한다: 장면이 늦게 떠도 입장권을 보내고, 서버가 거절하면 다른 채널에 들어가지 않고 사용자에게 묻는다.
+  //   한참 지난 것(TICKET_HOLD_MS)만 여기서 버린다
   const base = roomBaseOf(target);
-  const ticket = pendingTicket && pendingTicket.base === base && pendingTicket.until > Date.now() ? pendingTicket : null;
-  pendingTicket = null;
+  if (pendingTicket && pendingTicket.until <= Date.now()) pendingTicket = null;
+  const ticket = pendingTicket && pendingTicket.base === base ? pendingTicket : null;
+  if (ticket) pendingTicket = null;
   const prefer = lastChannel.get(base);
   const msg = { t: 'enter', seq: ++seq, room: target, avatar: lastAvatar, x: round3(playerPosition.x), z: round3(playerPosition.z), yaw: round3(playerMotion.yaw), resume: resumeToken, ...(prefer && prefer > 1 ? { prefer } : {}) };
   ticketInFlight = ticket ? { seq, label: ticket.label, channel: ticket.channel, retry: ticket.retry } : null;
@@ -558,10 +565,10 @@ export function resetPresenceConnection(): void {
 
 /**
  * 따라가기·초대의 입장권으로 그 Room 의 그 채널에 들어간다 (D-155). 장면을 옮기기 전에 부른다 — 장면이 그 Room 에 들어갈 때 입장권이 붙는다.
- * 이미 그 Room 에 있으면(같은 광장의 다른 채널) 바로 다시 들어간다. 입장권은 30초 안에만 쓴다.
+ * 이미 그 Room 에 있으면(같은 광장의 다른 채널) 바로 다시 들어간다. 입장권의 유효 시간(30초)은 서버가 본다.
  */
 export function joinWithTicket(room: RoomTarget, ticket: string, info: { label: string; channel: number; retry?: (() => void) | null }): void {
-  pendingTicket = { base: roomBaseOf(room), ticket, label: info.label, channel: info.channel, retry: info.retry ?? null, until: Date.now() + 30_000 };
+  pendingTicket = { base: roomBaseOf(room), ticket, label: info.label, channel: info.channel, retry: info.retry ?? null, until: Date.now() + TICKET_HOLD_MS };
   usePresence.setState({ followIssue: null });
   if (target && roomBaseOf(target) === roomBaseOf(room)) {
     if (ws?.readyState === WebSocket.OPEN) sendEnter();

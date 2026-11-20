@@ -128,7 +128,7 @@ export const JOIN_ERRORS = {
   FRIEND_MOVED: '친구가 방금 다른 곳으로 이동했습니다. 친구 목록에서 다시 확인해 주세요.',
   NOT_IN_PLACE: '먼저 광장·거리·전시관에 들어가 있어야 친구를 초대할 수 있습니다.',
   CHANNEL_FULL: '친구가 있는 채널이 가득 찼습니다.',
-  PLACE_PRIVATE: '친구가 있는 곳은 들어갈 수 없는 전시관입니다.',
+  PLACE_PRIVATE: '친구가 있는 곳은 지금 들어갈 수 없는 곳입니다.',
   INVITE_EXPIRED: '초대가 만료되었습니다.',
   INVITER_MOVED: '초대한 친구가 그 채널을 떠났습니다.',
 } as const;

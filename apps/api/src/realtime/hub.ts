@@ -395,6 +395,9 @@ export class RealtimeHub {
     if (token !== null) {
       const t = this.tickets.get(token);
       const userId = conn.identity.kind === 'member' ? conn.identity.userId : null;
+      // 주인이 내민 입장권은 결과와 관계없이 쓴 것이다 (1회용). 들어가지 못했어도 잡아 둔 자리를 바로 놓는다 —
+      // 거절된 입장권이 만료될 때까지 그 채널의 자리를 붙들고 있지 않게 (0.16.1)
+      if (t && t.userId === userId) this.tickets.delete(token);
       if (!t || t.userId !== userId || t.base !== base || t.expiresAt <= this.now()) {
         this.send(connId, { t: 'denied', seq, reason: 'expired', room: base, follow: true });
         return;
@@ -423,11 +426,10 @@ export class RealtimeHub {
         this.send(connId, { t: 'denied', seq, reason: 'moved', room: base, follow: true });
         return;
       }
-      if (target.players.size + this.reserved(target.key, ticket.token) >= REALTIME_RULES.roomCapacity) {
+      if (target.players.size + this.reserved(target.key) >= REALTIME_RULES.roomCapacity) {
         this.send(connId, { t: 'denied', seq, reason: 'full', room: base, follow: true });
         return;
       }
-      this.tickets.delete(ticket.token);
       room = target;
     } else room = this.roomWithSpace(base, space, hello.prefer);
     if (!room) {

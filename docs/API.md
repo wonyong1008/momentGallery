@@ -391,7 +391,7 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 | S→C | `refresh` | `{ room }` — 들어와 있는 전시관의 내용이 바뀜: 작품이 숨겨지거나(주인의 비공개, 관리자의 숨김·삭제 처리·복원) 지워짐 (0.15.1, D-144). 무엇이 바뀌었는지는 담지 않습니다 — 브라우저가 `GET /galleries/:id` 를 **자기 권한으로** 다시 받습니다 |
 | C→S / S→C | `ping` / `pong` | `{}` / `{ now }` — 브라우저가 서버가 살아 있는지 묻고 서버가 답함 (0.15.1, D-145). Room 에 들어가기 전에도 답합니다. 메시지 한도에 포함 |
 | S→C | `bye` | `{ reason }` — 연결을 닫기 직전: `invalid`·`rate`·`idle`·`session`·`busy` |
-| C→S | `enter` 의 `ticket`·`prefer` | (0.16.0) `ticket`: 따라가기·초대의 입장권 — **그 채널에만** 넣고, 안 되면 `denied { reason: moved|full|expired, follow: true }` (다른 채널에 넣지 않음, D-155). `prefer`: 다시 들어갈 때 바라는 채널 1~12 — 있고 자리가 있으면 그리로 |
+| C→S | `enter` 의 `ticket`·`prefer` | (0.16.0) `ticket`: 따라가기·초대의 입장권 — **그 채널에만** 넣고, 안 되면 `denied { reason: moved|full|expired, follow: true }` (다른 채널에 넣지 않음, D-155). 주인이 내민 입장권은 결과와 관계없이 소모됨(0.16.1). 브라우저는 입장권을 그 Room 의 입장에만 붙이고 만료는 서버가 판단(D-157). `prefer`: 다시 들어갈 때 바라는 채널 1~12 — 있고 자리가 있으면 그리로 |
 | C→S | `chat` | `{ cid, text }` (0.16.0, D-150) — 지금 들어와 있는 채널에 글. 보낼 곳·이름은 서버가 정함 |
 | S→C | `chat` | `{ m: { id, pid, kind, name, handle, text, at }, cid? }` — 같은 채널의 글 (차단 관계인 사람의 글은 오지 않음). 보낸 사람에게는 `cid` 를 붙여 돌려줌 |
 | S→C | `chatError` | `{ cid, code, retryMs? }` — `login`(손님)·`verify`(인증 전)·`restricted`(운영자 제한)·`room`(채널 밖)·`rate`(한꺼번에 3, 1초에 1, 1분에 20)·`duplicate`(바로 앞 글과 같은 글 30초, 같은 글 5분에 3번)·`invalid`(빈 글·200자 넘음). 중계하지 않고 연결은 둠 |

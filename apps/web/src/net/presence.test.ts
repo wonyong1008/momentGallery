@@ -456,3 +456,48 @@ describe('채팅과 초대 알림 (D-150, D-156)', () => {
     expect(socket.of('chat').at(-1)).toEqual({ t: 'chat', cid, text: '반가워요' });
   });
 });
+
+describe('입장권을 잃지 않는다 (0.16.1)', () => {
+  it('장면을 옮기는 사이 지금 Room 에 다시 들어가는 일이 생겨도(다시 잇기 등) 다른 Room 의 입장권은 남아 그 Room 에 들어갈 때 붙는다', async () => {
+    const p = await load();
+    p.setRoom(PLAZA);
+    const socket = FakeSocket.all[0]!;
+    p.welcome(socket, 'plaza');
+    p.joinWithTicket(GALLERY, 'ticket-0000000000000011', { label: '봄 정원', channel: 2 });
+    // 장면이 바뀌기 전에 광장에 다시 들어가는 일이 생긴다 ("여기서 다시 보기", 다시 이은 뒤의 재입장과 같은 길)
+    p.reconnectPresence();
+    expect(socket.lastEnter()).toMatchObject({ room: PLAZA });
+    expect(socket.lastEnter()).not.toHaveProperty('ticket');
+    p.welcome(socket, 'plaza');
+    // 이제 전시관 장면이 뜬다: 입장권이 붙어야 한다 (없으면 서버가 아무 채널에나 넣는다)
+    p.setRoom(GALLERY);
+    expect(socket.lastEnter()).toMatchObject({ room: GALLERY, ticket: 'ticket-0000000000000011' });
+  });
+
+  it('장면이 늦게 떠 30초가 지났어도 입장권을 붙여 보낸다 — 만료는 서버가 판단하고, 거절되면 다른 채널에 들어가지 않고 묻는다', async () => {
+    const p = await load();
+    p.setRoom(PLAZA);
+    const socket = FakeSocket.all[0]!;
+    p.welcome(socket, 'plaza');
+    p.joinWithTicket(GALLERY, 'ticket-0000000000000012', { label: '봄 정원', channel: 2 });
+    // 전시관을 불러오는 데 40초가 걸렸다 (그동안 연결은 살아 있다)
+    for (let t = 0; t < 40_000; t += 3000) {
+      vi.advanceTimersByTime(3000);
+      socket.push({ t: 'pong', now: t });
+    }
+    p.setRoom(GALLERY);
+    expect(socket.lastEnter()).toMatchObject({ room: GALLERY, ticket: 'ticket-0000000000000012' });
+    socket.push({ t: 'denied', seq: socket.lastEnter()!.seq, reason: 'expired', room: 'gallery:g_abc', follow: true });
+    expect(p.status()).toMatchObject({ status: 'off', followIssue: { reason: 'expired', label: '봄 정원' } });
+    // 한참 지난 입장권은 붙이지 않는다 (다음에 그 전시관에 그냥 들어갈 때 엉뚱한 안내가 뜨지 않게)
+    p.setRoom(PLAZA);
+    p.welcome(socket, 'plaza');
+    p.joinWithTicket(GALLERY, 'ticket-0000000000000013', { label: '봄 정원', channel: 2 });
+    for (let t = 0; t < 130_000; t += 3000) {
+      vi.advanceTimersByTime(3000);
+      socket.push({ t: 'pong', now: t });
+    }
+    p.setRoom(GALLERY);
+    expect(socket.lastEnter()).not.toHaveProperty('ticket');
+  });
+});
