@@ -11,6 +11,8 @@ import { GalleryBuilding, VacantLot } from '../three/GalleryBuilding';
 import type { InstanceItem } from '../three/Instanced';
 import { NPC_BASE_COUNT } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
+import { RemotePlayers } from '../three/RemotePlayers';
+import { usePresenceRoom } from '../net/presence';
 import { useEnvironment, useGame } from '../store';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
@@ -23,6 +25,11 @@ export function StreetScene({ category }: { category: Category }) {
   const dataVersion = useGame((s) => s.dataVersion);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const layout = useMemo(() => buildStreetLayout(category.id), [category.id, dataVersion]);
+  // 실시간: 지금 보고 있는 **거리 배정**의 Room 에 들어가 있는다 (D-139). 같은 Room 의 사람은 같은 건물을 본다 —
+  // 6시간 기간이 바뀌어도 거리에 있는 동안에는 보던 배정(과 그 Room)에 남고, 새로 들어오는 사람은 새 배정의 Room 으로 간다.
+  // 예시 배정(서버에 닿지 않음)에는 Room 이 없다.
+  const assignmentId = layout.assignmentId;
+  usePresenceRoom(useMemo(() => (assignmentId.startsWith('example:') ? null : { kind: 'street' as const, assignmentId }), [assignmentId]));
   // 들어올 때 서버의 지금 배정을 받는다 (받아 둔 것이 유효하면 그대로). 거리에 있는 동안에는 건물이 바뀌지 않는다.
   useEffect(() => {
     noteInterest(category.id);
@@ -146,6 +153,8 @@ export function StreetScene({ category }: { category: Category }) {
       <Benches items={layout.benches} />
 
       <NpcCrowd stage={layout} count={NPC_BASE_COUNT.street} seed={hashString(category.id) % 1000} />
+      {/* 같은 Room 에 들어와 있는 다른 실제 사용자 (D-141). NPC 와 달리 서버가 알려 준 사람이고 이름표가 있다 */}
+      <RemotePlayers />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} />
     </>
   );

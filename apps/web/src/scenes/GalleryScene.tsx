@@ -26,7 +26,7 @@ import { FurnitureLayer } from '../three/FurnitureLayer';
 import { galleryVisitorCount } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { RemotePlayers } from '../three/RemotePlayers';
-import { connectRoom, usePresence } from '../net/presence';
+import { usePresenceRoom } from '../net/presence';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { glowTexture, patternTexture, playBadgeTexture, windowViewTexture } from '../three/proceduralTextures';
 import { TextPlane } from '../three/TextPlane';
@@ -160,14 +160,8 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
       );
     };
   }, [gallery.id, visit]);
-  // 실시간: 이 전시관의 Room 에 잇는다 (D-129). 서버의 전시관이고 로그인 확인이 끝난 뒤에 — 내가 누구인지는 서버가 세션으로 정한다.
-  // 로그인·로그아웃하면 신원이 바뀌므로 다시 잇는다. 방문 통계와는 별개다 (잇는다고 방문이 세어지지 않는다).
-  const myId = useAuth((s) => s.user?.id ?? null);
-  const presenceRetry = usePresence((s) => s.retry);
-  useEffect(() => {
-    if (source !== 'server' || !authReady) return;
-    return connectRoom(gallery.id);
-  }, [gallery.id, source, authReady, myId, presenceRetry]);
+  // 실시간: 이 전시관의 Room 에 들어가 있는다 (D-141). 들어가도 되는지는 서버가 다시 확인한다. 방문 통계와는 별개다
+  usePresenceRoom(useMemo(() => ({ kind: 'gallery' as const, galleryId: gallery.id }), [gallery.id]));
   // 관심 주제는 이 브라우저에만 기억한다 (내 전시관은 빼고). 서버 연결과 무관하다
   useEffect(() => {
     if (authReady && !isOwner) noteInterest(gallery.category);

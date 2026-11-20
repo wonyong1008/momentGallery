@@ -6,7 +6,7 @@ import { cameraClearance, resolveMovement, type Bounds, type Collider } from '..
 import { gaitAmount, gaitPhaseRate } from '../game/gait';
 import { getMoveAxes, input } from '../game/input';
 import type { Spawn } from '../game/layouts/common';
-import { playerMotion, playerPosition } from '../game/playerState';
+import { playerMotion, playerPlaced, playerPosition, playerWarp } from '../game/playerState';
 import { useGame, type Prompt } from '../store';
 import { CharacterCrowd, type CharacterState } from './CharacterCrowd';
 
@@ -90,7 +90,10 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling,
     playerPosition.set(spawn.x, 0, spawn.z);
     playerMotion.yaw = spawn.yaw;
     playerMotion.mode = 0;
+    playerWarp.to = null;
+    playerPlaced.ready = true;
     return () => {
+      playerPlaced.ready = false;
       input.moveTarget = null;
       useGame.getState().setPrompt(null);
     };
@@ -109,6 +112,15 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling,
   }, [paused, state, me, colliders, bounds]);
 
   const step = (dt: number, camera: THREE.Camera) => {
+    // 서버가 정해 준 입장 자리로 옮긴다 (서려던 자리에 다른 사람이 있었다). 내 장면의 장애물 밖인지 한 번 더 본다
+    if (playerWarp.to) {
+      const p = resolveMovement(playerWarp.to.x, playerWarp.to.z, CHAR.radius, colliders, bounds);
+      playerWarp.to = null;
+      me.x = p.x;
+      me.z = p.z;
+      input.moveTarget = null;
+      playerPosition.set(p.x, 0, p.z);
+    }
     if (paused) {
       // 서 있는 자세로 가라앉히고, 카메라가 캐릭터에 바짝 붙으면 숨긴다.
       me.stride += (0 - me.stride) * Math.min(1, dt * 10);

@@ -1,3 +1,4 @@
+import { realtimeHooks } from '../realtime/hooks';
 import { zValidator } from '@hono/zod-validator';
 import { and, eq, ne } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -65,6 +66,8 @@ export function meRoutes() {
       await db.transaction(async (tx) => {
         await setPassword(tx, user.id, input.newPassword);
         await tx.delete(sessions).where(and(eq(sessions.userId, user.id), ne(sessions.id, c.get('sessionId')!)));
+        // 다른 기기의 세션으로 맺은 실시간 연결을 끝낸다
+        realtimeHooks.userSessionsEnded(user.id, c.get('sessionId'));
       });
       return c.body(null, 204);
     },

@@ -9,6 +9,10 @@ export * from './framing';
 // 가구·소품 카탈로그와 배치 규칙 (점유 영역, 겹침·출입구·감상 공간·통로 검사)
 export * from './furniture';
 export * from './geometry2d';
+// XZ 평면의 충돌 (원·회전 사각형 밀어내기). 웹의 이동과 서버의 실시간 위치 검증이 함께 쓴다
+export * from './collision';
+// 장면의 공간 정의: 광장·거리·전시관의 범위와 큰 장애물, 입장 자리 고르기 (D-138, D-140)
+export * from './spaces';
 // 전시관 발견: 거리 부지 배정, 추천 목록, 관심 주제 (D-099~D-102)
 export * from './discovery';
 // 공개 사용자 ID (@handle) 규칙 (D-103)

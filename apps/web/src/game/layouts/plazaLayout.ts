@@ -1,5 +1,6 @@
 // 메인 광장: 원형 광장 둘레에 12개 자리가 30° 간격으로 있다.
 // 짝수 자리 = 주제별 전시 거리 입구(게이트), 홀수 자리 = 그 주제의 대표 전시관 건물.
+import { PLAZA } from '@gallery-town/shared';
 import { CATEGORIES } from '../../data/categories';
 import { plazaGallery } from '../../data/galleries';
 import type { Category, Gallery } from '../../data/types';
@@ -7,11 +8,12 @@ import { isBlocked, type Collider } from '../collision';
 import { INFO_SIGN, signBoardParts } from '../signboard';
 import { benchSeats, BUILDING, facadeColliders, facadeSpots, link, type KeepClear, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
 
-export const PLAZA_RADIUS = 30;
-export const FOUNTAIN_RADIUS = 3.6;
-const GATE_RADIUS = 26.5;
-const BUILDING_FRONT_RADIUS = 24;
-const SLOT_COUNT = 12;
+// 광장의 치수는 packages/shared 의 공간 정의에 있다 — 서버가 실시간 이동을 검증할 때 같은 값을 쓴다 (D-140)
+export const PLAZA_RADIUS = PLAZA.radius;
+export const FOUNTAIN_RADIUS = PLAZA.fountainRadius;
+const GATE_RADIUS = PLAZA.gateRadius;
+const BUILDING_FRONT_RADIUS = PLAZA.buildingFrontRadius;
+const SLOT_COUNT = PLAZA.slotCount;
 
 export interface PlazaGate {
   category: Category;
@@ -103,7 +105,7 @@ export function buildPlazaLayout(): PlazaLayout {
   const benches: PlazaProp[] = [];
   for (let i = 0; i < SLOT_COUNT; i++) {
     const a = slotAngle(i) + Math.PI / SLOT_COUNT;
-    const p = polar(a, 12.5);
+    const p = polar(a, PLAZA.propRadius);
     if (i % 2 === 0) {
       lamps.push({ ...p, rotY: a });
       // 가로등 둘레의 화단까지 포함한 크기
@@ -118,7 +120,7 @@ export function buildPlazaLayout(): PlazaLayout {
   const planters: PlazaProp[] = [];
   for (let i = 0; i < SLOT_COUNT; i++) {
     const a = slotAngle(i) + Math.PI / SLOT_COUNT;
-    const p = polar(a, 22);
+    const p = polar(a, PLAZA.planterRadius);
     planters.push({ ...p, rotY: a });
     colliders.push({ type: 'circle', ...p, r: 1.7, low: true });
   }

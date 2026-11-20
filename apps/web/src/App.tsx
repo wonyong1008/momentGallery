@@ -1,10 +1,11 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { resetPresenceConnection } from './net/presence';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Canvas, useThree } from '@react-three/fiber';
 import { NeutralToneMapping } from 'three';
 import { PerformanceMonitor } from '@react-three/drei';
 import { CATEGORIES, getCategory } from './data/categories';
-import { loadSession, resyncAfterReconnect, saveAvatarToAccount } from './api/auth';
+import { loadSession, resyncAfterReconnect, saveAvatarToAccount, useAuth } from './api/auth';
 import { fetchGallery, getGallery, loadGalleriesFromApi } from './data/galleries';
 import { prefetchStreets } from './data/streets';
 import type { Category, Gallery } from './data/types';
@@ -133,6 +134,16 @@ export function App() {
   useEffect(() => {
     setNavigator((path) => navigate(path));
   }, [navigate]);
+
+  const authReady = useAuth((s) => s.ready);
+  const myId = useAuth((s) => s.user?.id ?? null);
+  // 로그인·로그아웃하면 신원이 바뀐다: 연결을 새 쿠키로 다시 맺는다 (첫 확인 때는 아직 맺은 것이 없다)
+  const lastIdentity = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!authReady) return;
+    if (lastIdentity.current !== undefined && lastIdentity.current !== myId) resetPresenceConnection();
+    lastIdentity.current = myId;
+  }, [authReady, myId]);
 
   // 장면이 바뀌면 열려 있던 확대 보기를 닫는다 — 앱 안의 이동(goTo)은 떠나기 전에 닫지만, 브라우저의 뒤로·앞으로 가기는 여기서만 잡힌다.
   // 영상 감상 패널이 이것으로 닫히며 플레이어가 멈추고 없어진다 (다른 장면에서 영상이 계속 재생되지 않는다, D-124).

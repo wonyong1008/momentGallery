@@ -1,3 +1,4 @@
+import { BUILDING } from '@gallery-town/shared';
 import type { Gallery } from '../../data/types';
 import type { Bounds, Collider } from '../collision';
 
@@ -67,7 +68,8 @@ export interface SceneLayout {
 }
 
 /** 전시관 건물 외관 크기 (광장·거리 공통) */
-export const BUILDING = { width: 9, depth: 7, height: 4.6 };
+// 건물의 크기는 packages/shared 의 공간 정의에 있다 (서버의 이동 검증과 같은 값)
+export { BUILDING };
 
 /**
  * 건물 정면 앞에 놓이는 것들의 자리 (건물 로컬 좌표: x = 정면을 볼 때 오른쪽, z = 정면 벽에서 앞으로 나온 거리).

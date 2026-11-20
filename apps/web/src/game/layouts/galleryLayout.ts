@@ -1,6 +1,7 @@
 // 전시관 내부: 14 x 20 크기의 직사각형 방. 문은 +Z 벽 가운데에 있다.
 // 작품은 벽의 액자 배치(FramePlacement: 벽·위치·크기)에 걸린다. 배치 규칙(겹침·문·창)은 packages/shared 의 framing.ts 가 정하고,
 // 이전 형식의 전시관은 미리 정해진 액자 슬롯 10곳 중 artwork.slot 이 가리키는 자리에 걸린다.
+import { furnitureColliders } from '@gallery-town/shared';
 import {
   FRAME_SIZE_SPECS,
   FRAME_VIEW_DISTANCE,
@@ -11,7 +12,6 @@ import {
   rectToWorld,
   ROOM_FIXTURES,
   ROOM_SIZE,
-  rotationRad,
   wallSpot,
   type FramePlacement,
   type FrameSize,
@@ -190,17 +190,8 @@ export function artViewSpots(placements: readonly FramePlacement[], colliders: r
   return spots;
 }
 
-/**
- * 가구의 충돌체. 둥근 물건은 원, 나머지는 회전된 사각형. 낮은 가구는 이동만 막고 카메라는 그 위로 지나가며,
- * 눈높이까지 올라오는 것(큰 화분·스탠드 조명·조각)은 카메라도 통과하지 않는다.
- */
-export function furnitureColliders(items: readonly FurniturePlacement[]): Collider[] {
-  return items.map((item) => {
-    const spec = FURNITURE_SPECS[item.type];
-    if (spec.round) return { type: 'circle' as const, x: item.x, z: item.z, r: (spec.w / 2) * 0.92, low: !spec.tall };
-    return { type: 'box' as const, x: item.x, z: item.z, hw: spec.w / 2, hd: spec.d / 2, rot: rotationRad(item.rotation), low: !spec.tall };
-  });
-}
+// 가구의 충돌체는 packages/shared 의 공간 정의에 있다 (서버의 이동 검증과 같은 함수)
+export { furnitureColliders };
 
 /** 가구 둘레를 도는 길의 지점: 가구의 네 모서리에서 대각선으로 비켜 선 곳 (길 찾기 그래프가 가구를 돌아가게 한다) */
 const FURNITURE_CORNER_GAP = 0.6;

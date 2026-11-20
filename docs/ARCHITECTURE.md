@@ -1,6 +1,6 @@
 # 아키텍처
 
-최종 수정: 2026-11-20 (0.11.0)
+최종 수정: 2026-11-21 (0.15.0)
 
 ## 1. 전체 그림 (로컬 개발 환경)
 
@@ -39,6 +39,8 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
 `src/handle.ts` 는 **공개 사용자 ID(@handle) 규칙**입니다 (D-103): 정리(`normalizeHandle`), 저장할 수 없는 이유(`handleIssue` — 길이·글자·예약어), 검색어 정리(`handleQuery`). 웹의 입력 안내와 API 의 검증이 같은 함수를 씁니다.
 
 `src/discovery.ts` 는 **전시관 발견 규칙**입니다 (D-099~D-102): 거리 부지 배정(`assignStreet`, 유형별 몫 `STREET_MIX`), 저장된 배정을 지금 볼 수 있는 전시관에 맞추기(`settleAssignment`), 탐색 목록(`discoverySectionsOf`), 기간·배정 ID, 관심 주제. 서버가 결과를 정하고, 서버에 닿지 않을 때 웹이 예시 데이터로 같은 함수를 돌립니다.
+
+`src/spaces.ts` 와 `src/collision.ts` 는 **걸을 수 있는 곳의 정의**입니다 (D-140). `collision.ts` 는 원·회전 사각형 충돌 풀이(`resolveMovement`·`isBlocked`·`cameraClearance`)이고, `spaces.ts` 는 장면의 치수(`PLAZA`·`STREET_DIMS`·`BUILDING`)와 장면마다의 공간(`SceneSpace`: 범위·큰 장애물·세우지 않는 곳 — `plazaSpace()`·`streetSpace()`·`gallerySpace(가구)`), 그 안으로 밀어 넣기(`settleInSpace`), 입장 자리 고르기(`pickSpawn`, D-138)입니다. 웹의 배치 모듈이 같은 상수·함수로 충돌체를 만들고 실시간 서버가 같은 공간으로 이동을 검증합니다. `src/realtime.ts` 는 실시간의 규칙·메시지·보간입니다 (5.12절).
 
 `src/furniture.ts` 는 **가구·소품의 카탈로그와 배치 규칙**입니다 (D-092~D-094). 종류 8종의 치수·색·앉는 자리(`FURNITURE_SPECS`), 저장 값 읽기(`normalizeFurniture`), 방에 원래 있는 기본 벤치·화분(`ROOM_FIXTURES`)과 출입구 통로, 둘 수 있는지(`checkFurniture` — 벽·기본 가구·출입구·작품 앞 감상 공간·겹침·통로), 전체 검증(`validateFurniture`), 가까운 빈 자리(`findFurnitureSpot`), 액자 규칙에 가구를 알려 주는 `featuresWithFurniture` 입니다. 회전된 사각형의 계산은 `src/geometry2d.ts` 에 있습니다.
 
@@ -211,7 +213,7 @@ Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layo
 
 ### 5.4 이동·충돌·카메라
 
-물리 엔진 없이 2D 원/회전 사각형 충돌. 이동은 카메라 기준이고 걷는 동안 카메라가 캐릭터 방향으로 따라 돕니다(뒤로 걸을 때 제외). 카메라는 벽·건물에 가리면 당겨 오고, 세로로 긴 화면에서는 시야각을 넓힙니다.
+물리 엔진 없이 2D 원/회전 사각형 충돌 (풀이는 `packages/shared/src/collision.ts` — 실시간 서버도 같은 것을 씁니다, D-140). 이동은 카메라 기준이고 걷는 동안 카메라가 캐릭터 방향으로 따라 돕니다(뒤로 걸을 때 제외). 카메라는 벽·건물에 가리면 당겨 오고, 세로로 긴 화면에서는 시야각을 넓힙니다.
 
 ### 5.5 전시관 꾸미기 모드 (D-062~D-067, D-073~D-078, D-092~D-097)
 
@@ -377,34 +379,41 @@ apps/web/src/ui/AccountPanel.tsx  작품 올리기: 사진 / YouTube 영상 (Vid
 - **권한과 숨김**: 영상 ID 는 `loadGalleries(where, viewer)` 가 만드는 응답에만 실립니다. 숨긴 영상은 주인이 아닌 사람의 응답에 없으므로 장면·패널·소셜·이벤트가 한꺼번에 막힙니다 (썸네일은 우리 서버를 지나지 않아 파일 라우트로는 막을 수 없습니다).
 - **배포할 때**: 플레이어는 어느 사이트에서 임베드했는지(Referer)를 요구합니다. HTML 을 주는 서버가 `Referrer-Policy: no-referrer` 를 보내면 오류 153 이 납니다 — `strict-origin-when-cross-origin`(브라우저 기본값)으로 둡니다. CSP 를 넣게 되면 `frame-src https://www.youtube-nocookie.com`, `script-src https://www.youtube.com`, `img-src https://i.ytimg.com` 을 허용해야 합니다.
 
-### 5.12 실시간 멀티플레이 1단계 (0.14.0, D-129~D-136)
+### 5.12 실시간 멀티플레이 (0.14.0 전시관, 0.15.0 광장·거리, D-129~D-143)
 
 ```
-브라우저 A ──WebSocket /api/realtime?gallery=<ID>──┐
+브라우저 A ──WebSocket /api/realtime (탭마다 하나)──┐
 브라우저 B ──────────────────────────────────────┤  apps/api 프로세스 (HTTP 서버와 같은 포트)
-                                                  │   realtime/socket.ts  연결 받기: Origin · 세션 쿠키 · canView · 인원
-                                                  │   realtime/hub.ts     Room(전시관) → 입장한 연결들, 100ms 틱 중계
-                                                  └─  (DB 는 연결을 받을 때의 세션·전시관 확인에만)
+   enter {room} → welcome | denied                │   realtime/socket.ts  연결 받기(Origin · 세션 쿠키 · 주소별 한도), 입장마다 권한 확인
+   move → (100ms 틱) → state                      │   realtime/hub.ts     Room(광장 · 거리 배정 · 전시관) × 방(인스턴스) → 들어온 연결들, 중계
+                                                  │   realtime/hooks.ts   세션·전시관이 바뀌었음을 알리는 훅 (라우트 → 실시간)
+                                                  └─  (DB 는 입장할 때와 60초마다의 세션·전시관·거리 배정 확인에만)
 
-packages/shared/src/realtime.ts   규칙(REALTIME_RULES) · 메시지 모양과 검증(parseClientMessage) · 이동 제한(limitMove) · 보간(MotionTrack)
-apps/api/src/realtime/hub.ts      Room 상태와 규칙. 전송 수단·DB 를 모른다 (Transport = send·close 두 함수)
-apps/api/src/realtime/socket.ts   ws 서버: upgrade 확인, 심장 박동, 틱 타이머, 전시관 변경 시 정리(realtime.galleryChanged)
-apps/web/src/net/presence.ts      연결·다시 잇기·보내기(100ms, 달라졌을 때만)·받은 움직임 쌓기. usePresence(상태·인원)
-apps/web/src/three/RemotePlayers.tsx  다른 사용자 그리기: CharacterCrowd + 이름표 스프라이트, 보간·걸음·나타남
-apps/web/src/game/playerState.ts  playerPosition · playerMotion(방향·움직임) — Player 가 적고 presence 가 읽는다
-apps/web/src/game/visitTracking.ts  방문을 언제 알릴지 (D-135)
+packages/shared/src/realtime.ts   규칙(REALTIME_RULES) · Room(RoomTarget) · 메시지와 검증(parseClientMessage) · 이동 제한(limitMove) · 보간(MotionTrack) · 따라가기(followPose)
+packages/shared/src/spaces.ts     장면의 공간(SceneSpace) · 안으로 밀기(settleInSpace) · 입장 자리(pickSpawn)
+packages/shared/src/collision.ts  충돌 풀이 (웹의 이동과 서버의 검증이 같은 함수)
+apps/api/src/realtime/hub.ts      Room·방 상태와 규칙. 전송 수단·DB 를 모른다 (Transport = send·close 두 함수)
+apps/api/src/realtime/socket.ts   ws 서버: upgrade 확인, 입장 권한(authorize), 심장 박동, 틱·재확인 타이머
+apps/web/src/net/presence.ts      연결 하나(모듈) · Room 바꾸기(setRoom, usePresenceRoom) · 다시 잇기 · 보내기 · 받은 움직임 쌓기. usePresence(상태·인원·방 번호)
+apps/web/src/three/RemotePlayers.tsx  다른 사용자 그리기: CharacterCrowd + 이름표 스프라이트, 보간·걸음·나타남, 표시 인원 제한
+apps/web/src/game/playerState.ts  playerPosition · playerMotion · playerWarp(서버가 정한 자리로 옮기기) · playerPlaced(시작 자리에 놓였는지)
 apps/api/scripts/realtime-bots.mjs  확인용 봇 (npm run rt:bots)
 ```
 
-- **Room 과 전시관 데이터는 분리되어 있습니다.** 허브는 "어느 Room(전시관 ID)에 어떤 연결이 있고 어디에 서 있는가"만 압니다. 전시관의 내용·권한은 DB 에 있고 연결을 받을 때(와 공개 범위가 바뀔 때) socket.ts 가 확인합니다. 여러 서버로 나눌 때는 허브의 Room 상태와 중계를 공용 저장소·발행/구독으로 옮기면 되고 클라이언트의 메시지는 그대로입니다 (이번에는 서버 한 대).
-- **신원은 서버가 정합니다** (D-130): 연결을 받을 때 세션 쿠키로 회원을 찾고, 없으면 손님 이름을 붙입니다. 클라이언트 메시지에서 읽는 것은 외형·위치뿐입니다. 다른 사람에게는 연결마다 새로 만든 ID 가 갑니다.
+- **Room** (D-139, D-141): 메인 광장(`plaza`), 주제별 전시 거리(`street:<거리 배정 ID>`), 전시관(`gallery:<ID>`). 거리의 Room 이 배정 ID 라서 같은 Room 의 사람은 같은 건물을 봅니다 — 6시간 경계를 넘긴 사람은 보던 배정의 Room 에 남고 새로 온 사람은 새 배정의 Room 에 들어갑니다(서버는 지금·바로 앞 기간의 저장된 배정만 받음). 한 Room 은 30명에서 다음 방으로 나뉩니다(D-142). 사람이 없는 방은 바로 없어집니다.
+- **연결 하나, Room 만 바꾸기** (D-141): 장면 컴포넌트가 `usePresenceRoom(room)` 으로 "여기에 있다"를 알립니다. `presence` 는 연결이 없으면 맺고, 있으면 같은 연결에 `enter` 를 보냅니다(서버는 앞의 Room 에서 바로 뺌). 장면이 바뀌는 사이의 `leave` 는 한 박자 미뤄 다음 장면의 `enter` 가 대신하게 합니다. 입장은 내 캐릭터가 그 장면의 시작 자리에 놓인 뒤(`playerPlaced`)에 보냅니다. 답은 요청 번호(`seq`)로 짝을 맞춰, 그사이 다른 곳으로 갔으면 버립니다.
+- **권한은 들어갈 때마다 서버가 봅니다** (D-131, D-137, D-141): 회원이면 세션이 살아 있는지, 전시관이면 `canView`, 거리면 배정이 저장된 지금·앞 기간의 것인지. 로그아웃·로그인·비밀번호 변경·재설정은 라우트가 `realtimeHooks` 를 불러 끝난 세션의 연결을 닫고, 훅이 불리지 않는 변화(만료·삭제)는 60초마다의 재확인이 정리합니다. 브라우저는 `session` 으로 닫히면 지금의 쿠키로 바로 다시 잇습니다.
+- **신원은 서버가 정합니다** (D-130): 연결을 받을 때 세션 쿠키로 회원을 찾고, 없으면 손님 이름을 붙입니다. 클라이언트 메시지에서 읽는 것은 Room·외형·위치뿐입니다. 다른 사람에게는 Room 에 들어올 때마다 새로 만든 ID 가 갑니다.
+- **입장 자리** (D-138): 브라우저가 서려는 자리를 보내면 허브가 `pickSpawn` 으로 다른 사람과 0.95m 이상 떨어진 걸을 수 있는 자리를 골라 돌려주고, 브라우저는 `playerWarp` 로 내 캐릭터를 옮깁니다.
+- **이동 검증** (D-140): 허브는 Room 마다 `SceneSpace` 를 들고 `limitMove(space, 이전, 다음, 지난 시간)` 으로 속도를 제한한 뒤 장애물 밖으로 밉니다. 전시관의 공간은 입장할 때 DB 의 가구 배치로 만들고, 주인이 가구를 저장하면 `galleryChanged` 훅으로 갱신합니다.
 - **보내는 쪽**: `Player` 가 매 프레임 `playerPosition`·`playerMotion` 을 적고, `presence` 의 타이머가 100ms 마다 읽어 달라졌을 때만 보냅니다. 서 있으면 아무것도 보내지 않습니다. 탭이 가려지면(3D 루프가 멈춤) 서 있는 것으로 알립니다.
-- **받는 쪽**: `state` 의 위치를 사람마다 `MotionTrack` 에 쌓고(React 상태 아님), `RemotePlayers` 가 매 프레임 "서버 시각 − 200ms" 의 모습을 물어 `CharacterState` 에 씁니다. 캐릭터는 내 캐릭터·NPC 와 같은 인스턴스 메시라 인원과 무관하게 드로우콜이 같고(첫 사람이 들어올 때 무리 하나만큼 늘어남), 이름표만 한 사람에 하나씩 듭니다. 화면(React)은 사람이 들어오고 나갈 때만 다시 그려집니다.
-- **NPC 와의 관계** (D-136): NPC 는 여전히 `NpcSim` 이 이 브라우저에서만 돌립니다. `RemotePlayers` 가 그려진 자리를 `remotePoints` 에 적어 두면 `NpcCrowd` 가 `sim.update(dt, player, remotePoints)` 로 넘겨 NPC 가 실제 사용자도 비켜 걷습니다. 서버는 NPC 를 모릅니다.
-- **끊김**: 닫기 코드로 이유를 구분합니다. 다른 탭에 밀려났거나 전시관이 사라졌으면 다시 잇지 않고, 그 밖에는 간격을 늘려 다시 잇습니다. 다시 이으면 새 연결 ID 를 받고, 서버는 같은 회원·같은 탭(resume)의 이전 연결을 정리해 한 사람이 둘로 보이지 않습니다.
-- **한계 (1단계)**: 서버는 방의 크기만 알아 가구·벤치를 뚫는 이동은 막지 않습니다. 로그아웃·세션 만료가 이미 맺은 연결에 바로 반영되지 않습니다. 전시관 주인이 꾸미기를 저장해도 들어와 있는 방문자의 화면은 새로 고칠 때까지 그대로입니다(기존 동작). 광장·거리는 동기화하지 않습니다.
+- **받는 쪽** (D-132, D-143): `state` 의 위치를 사람마다 `MotionTrack` 에 쌓고(React 상태 아님), `RemotePlayers` 가 매 프레임 "서버 시각 − 200ms" 의 모습을 물어 그리는 자리가 그것을 따라가게 합니다(`followPose` — 몰려온 메시지에도 튀지 않음). 캐릭터는 내 캐릭터·NPC 와 같은 인스턴스 메시라 인원과 무관하게 드로우콜이 같고, 이름표만 보이는 사람에 하나씩 듭니다. 품질 단계에 따라 가까운 순서로 8·16·30명까지만 그립니다(D-142). 화면(React)은 사람이 들어오고 나갈 때만 다시 그려집니다.
+- **NPC 와의 관계** (D-136): NPC 는 여전히 `NpcSim` 이 이 브라우저에서만 돌립니다(광장·거리·전시관 모두). `RemotePlayers` 가 그려진 자리를 `remotePoints` 에 적어 두면 `NpcCrowd` 가 `sim.update(dt, player, remotePoints)` 로 넘겨 NPC 가 실제 사용자도 비켜 걷습니다. 서버는 NPC 를 모르고 인원 표시에도 없습니다.
+- **끊김** (D-143): 끊기면 1초에서 15초까지 간격을 늘려 다시 잇고 있던 Room 으로 돌아갑니다(새 ID 를 받고, 서버는 같은 회원·같은 탭의 이전 입장을 정리해 한 사람이 둘로 보이지 않음). 두 번 넘게 실패하면 화면에 안내를 띄웁니다. 다른 탭에 밀려났으면(`replaced`) 다시 들어가지 않고 "여기서 다시 보기"를 줍니다.
+- **여러 서버로 나눌 때**: 허브의 Room 상태와 중계를 공용 저장소·발행/구독으로 옮기면 되고 클라이언트의 메시지는 그대로입니다 (지금은 서버 한 대, Redis 없음).
+- **한계**: 서버가 아는 장애물은 큰 것뿐입니다(작은 소품은 웹에서만 막음). 사람끼리는 통과합니다. 방(인스턴스)을 고르거나 합치지 않습니다. 브라우저는 서버가 응답 없이 멈춘 것을 스스로 알아채지 못합니다(닫힘 알림이 와야 다시 이음). 전시관 주인이 꾸미기를 저장해도 들어와 있는 방문자의 화면은 새로 고칠 때까지 그대로입니다(가구의 서버 쪽 장애물만 바로 바뀜).
 
 ## 6. 앞으로
 
-- 실시간 2단계: 광장·전시 거리의 Room, 채팅, 여러 서버로 나누기 (1단계는 전시관만 — 5.12절). 처음 계획: 캐릭터 외형은 `AvatarCustomization` 그대로 전달하고 `CharacterCrowd` 로 그립니다. 거리 Room 은 서버가 정한 거리 배정 ID 를 나눠 가져 같은 건물을 봅니다 (D-100). 프로토콜 초안은 [API.md](API.md).
+- 실시간 다음 단계: 채팅·감정 표현, 여러 서버로 나누기 (광장·거리·전시관의 접속과 이동 동기화는 5.12절). 프로토콜은 [API.md](API.md).
 - 배포: DB 는 PostgreSQL 유지, 이미지는 `Storage` 구현 교체. 비용 검토는 [AWS_COST.md](AWS_COST.md) (DB 선택이 바뀌어 다시 계산해야 함).

@@ -1,5 +1,5 @@
 // 세션 쿠키와 로그인 상태. 쿠키에는 무작위 토큰을, DB 에는 그 SHA-256 만 둔다.
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, inArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
@@ -9,6 +9,7 @@ import { sessions, users, type UserRow } from './db/schema';
 import { env } from './env';
 import { randomToken, sha256Hex } from './lib/crypto';
 import { emailNotVerified, forbidden, unauthorized } from './lib/errors';
+import { realtimeHooks } from './realtime/hooks';
 
 export type AppEnv = { Variables: { user: UserRow | null; sessionId: string | null } };
 
@@ -29,7 +30,11 @@ function writeCookie(c: Context, token: string) {
 /** 새 세션을 만들고 쿠키를 준다. 이 브라우저가 들고 있던 이전 세션은 지운다. */
 export async function startSession(c: Context<AppEnv>, userId: string): Promise<void> {
   const previous = c.get('sessionId');
-  if (previous) await db.delete(sessions).where(eq(sessions.id, previous));
+  if (previous) {
+    await db.delete(sessions).where(eq(sessions.id, previous));
+    // 이 브라우저가 앞의 세션으로 맺어 둔 실시간 연결을 끝낸다 (새 신원으로 다시 잇는다)
+    realtimeHooks.sessionEnded(previous);
+  }
   const token = randomToken();
   await db.insert(sessions).values({
     id: sha256Hex(token),
@@ -42,7 +47,11 @@ export async function startSession(c: Context<AppEnv>, userId: string): Promise<
 
 export async function endSession(c: Context<AppEnv>): Promise<void> {
   const sessionId = c.get('sessionId');
-  if (sessionId) await db.delete(sessions).where(eq(sessions.id, sessionId));
+  if (sessionId) {
+    await db.delete(sessions).where(eq(sessions.id, sessionId));
+    // 로그아웃: 이 세션으로 맺은 실시간 연결을 서버가 끝낸다 — 브라우저가 스스로 닫기를 기다리지 않는다 (D-137)
+    realtimeHooks.sessionEnded(sessionId);
+  }
   deleteCookie(c, SESSION_COOKIE, { path: '/', secure: env.isProduction });
 }
 
@@ -80,15 +89,26 @@ export const loadSession = createMiddleware<AppEnv>(async (c, next) => {
  * 세션 토큰(쿠키 값)의 회원. 없거나 만료됐으면 null. 세션을 연장하지 않는다 —
  * 쿠키를 다시 쓸 수 없는 곳(WebSocket 연결을 받을 때)에서 "누구인지"만 확인하는 데 쓴다.
  */
-export async function userOfSessionToken(token: string | undefined): Promise<UserRow | null> {
+export async function userOfSessionToken(token: string | undefined): Promise<{ user: UserRow; sessionId: string } | null> {
   if (!token || token.length > 128) return null;
+  const sessionId = sha256Hex(token);
   const [row] = await db
     .select({ user: users })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.id, sha256Hex(token)), gt(sessions.expiresAt, new Date())))
+    .where(and(eq(sessions.id, sessionId), gt(sessions.expiresAt, new Date())))
     .limit(1);
-  return row?.user ?? null;
+  return row ? { user: row.user, sessionId } : null;
+}
+
+/** 그 세션들 가운데 아직 살아 있는 것 (지워지지 않았고 만료되지 않은 것) */
+export async function liveSessions(sessionIds: readonly string[]): Promise<Set<string>> {
+  if (sessionIds.length === 0) return new Set();
+  const rows = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(inArray(sessions.id, [...sessionIds]), gt(sessions.expiresAt, new Date())));
+  return new Set(rows.map((r) => r.id));
 }
 
 /** 로그인하지 않았으면 401 */

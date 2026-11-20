@@ -23,6 +23,12 @@ export interface QualitySettings {
   npcScale: number;
   /** NPC 도 그림자 맵에 그린다. 끄면 NPC 는 발밑의 둥근 그림자만 (내 캐릭터는 그림자 맵을 쓴다) */
   npcShadows: boolean;
+  /**
+   * 한 화면에 그리는 다른 실제 사용자의 수와 거리(m) (D-142). 넘는 사람은 가까운 순서대로만 그린다 —
+   * 접속자 수 표시와 서버의 Room 에는 그대로 있고 이 기기의 화면에서만 빠진다.
+   */
+  remoteMax: number;
+  remoteDistance: number;
 }
 
 export const QUALITY_LEVELS: Record<QualityLevel, QualitySettings> = {
@@ -39,6 +45,8 @@ export const QUALITY_LEVELS: Record<QualityLevel, QualitySettings> = {
     decorDensity: 0.55,
     npcScale: 0.6,
     npcShadows: false,
+    remoteMax: 8,
+    remoteDistance: 28,
   },
   medium: {
     label: '보통',
@@ -53,6 +61,8 @@ export const QUALITY_LEVELS: Record<QualityLevel, QualitySettings> = {
     decorDensity: 0.8,
     npcScale: 0.85,
     npcShadows: false,
+    remoteMax: 16,
+    remoteDistance: 45,
   },
   high: {
     label: '높음',
@@ -67,6 +77,8 @@ export const QUALITY_LEVELS: Record<QualityLevel, QualitySettings> = {
     decorDensity: 1,
     npcScale: 1,
     npcShadows: true,
+    remoteMax: 30,
+    remoteDistance: 70,
   },
 };
 

@@ -1,12 +1,13 @@
 // 주제별 전시 거리: z=0(광장 쪽 입구)에서 +Z 방향으로 뻗은 직선 거리.
 // 양옆에 4개씩, 총 8개 부지가 있고 서버가 (주제, 기간)마다 정한 배정대로 전시관이 선다 (D-100, data/streets.ts).
-import { STREET_LOT_COUNT, type DiscoveryReason } from '@gallery-town/shared';
+import { STREET_DIMS, STREET_LOT_COUNT, streetBenches, type DiscoveryReason } from '@gallery-town/shared';
 import { streetLots, streetPlan } from '../../data/streets';
 import type { CategoryId, Gallery } from '../../data/types';
 import { benchSeats, BUILDING, facadeColliders, facadeSpots, link, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
 
-export const STREET = { halfWidth: 7, minZ: -3, maxZ: 68, lotCount: STREET_LOT_COUNT, lotSpacing: 14, firstLotZ: 12 };
-const BUILDING_FRONT_X = 7.5;
+// 거리의 치수는 packages/shared 의 공간 정의에 있다 — 서버가 실시간 이동을 검증할 때 같은 값을 쓴다 (D-140)
+export const STREET = { halfWidth: STREET_DIMS.halfWidth, minZ: STREET_DIMS.minZ, maxZ: STREET_DIMS.maxZ, lotCount: STREET_LOT_COUNT, lotSpacing: STREET_DIMS.lotSpacing, firstLotZ: STREET_DIMS.firstLotZ };
+const BUILDING_FRONT_X = STREET_DIMS.buildingFrontX;
 const LANE_X = 3.6;
 
 export interface StreetLot {
@@ -33,9 +34,6 @@ export interface StreetLayout extends SceneLayout {
   benches: { x: number; z: number; rotY: number }[];
 }
 
-/** 벤치가 놓이는 자리 (건물과 건물 사이) */
-const BENCH_Z = [19, 33, 47];
-const BENCH_X = 6.15;
 
 export function buildStreetLayout(category: CategoryId): StreetLayout {
   const assigned = streetLots(category);
@@ -72,7 +70,7 @@ export function buildStreetLayout(category: CategoryId): StreetLayout {
     link(waypoints, i, zs.length + i);
   }
   // 쉼터 벤치: 거리 가장자리에서 길 쪽을 보고 놓는다
-  const benches = BENCH_Z.flatMap((z) => [-1, 1].map((side) => ({ x: side * BENCH_X, z, rotY: side === -1 ? Math.PI / 2 : -Math.PI / 2 })));
+  const benches = streetBenches();
 
   // NPC 가 찾아가는 자리: 벤치, 전시관 문과 건물을 바라보는 자리, 광장으로 나가는 문
   const spots: NpcSpot[] = [];

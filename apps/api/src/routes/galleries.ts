@@ -40,7 +40,7 @@ import { db, type Tx } from '../db/client';
 import { artworks, categories, galleries, galleryLayouts, users } from '../db/schema';
 import { artworkOrder, loadGalleries, loadGalleryDto, publicGalleries, requireOwnedGallery, requireViewableGallery, storageKeysOf, toArtworkDtos } from '../galleryData';
 import { recordEnter } from '../analytics';
-import { realtime } from '../realtime/socket';
+import { realtimeHooks } from '../realtime/hooks';
 import { relatedGalleries } from '../discovery';
 import { randomHex, randomUrlSafe } from '../lib/crypto';
 import { rateLimit } from '../lib/rateLimit';
@@ -228,7 +228,7 @@ export function galleryRoutes(deps: { storage: Storage; videos: VideoLookup }) {
       })
       .where(eq(galleries.id, gallery.id));
     // 공개 범위가 좁아졌으면(비공개로) 그 전시관에 실시간으로 들어와 있던 다른 사람을 내보낸다 (D-131)
-    if (visibilityOf(input) !== undefined && visibilityOf(input) !== gallery.visibility) realtime.galleryChanged(gallery.id);
+    if (visibilityOf(input) !== undefined && visibilityOf(input) !== gallery.visibility) realtimeHooks.galleryChanged(gallery.id);
     // 내부 테마에 따라 벽의 구조(안쪽 벽의 창)가 달라진다. 걸 수 없게 된 액자는 가까운 빈 자리로 옮겨 저장해 둔다.
     if (input.interiorTheme !== undefined && input.interiorTheme !== gallery.theme) {
       await db.transaction(async (tx) => {
@@ -256,7 +256,7 @@ export function galleryRoutes(deps: { storage: Storage; videos: VideoLookup }) {
       return storageKeysOf(rows);
     });
     // 지워진 전시관에 들어와 있던 실시간 연결을 끝낸다
-    realtime.galleryChanged(gallery.id);
+    realtimeHooks.galleryChanged(gallery.id);
     // DB 가 확정된 뒤에 파일을 지운다 (실패해도 요청은 성공 — 남은 파일은 고아 파일이 된다)
     await Promise.all(keys.map((key) => deps.storage.delete(key).catch((err: unknown) => console.error('[storage] 삭제 실패:', key, err))));
     return c.body(null, 204);
@@ -318,6 +318,8 @@ export function galleryRoutes(deps: { storage: Storage; videos: VideoLookup }) {
         .onConflictDoUpdate({ target: galleryLayouts.galleryId, set: { layoutData, updatedAt: new Date() } });
       await touchGallery(tx, gallery.id);
     });
+    // 가구가 바뀌었으면 실시간 서버가 그 전시관의 공간(이동 검증·입장 자리)을 새로 읽는다
+    if (input.furniture !== undefined) realtimeHooks.galleryChanged(gallery.id);
     return c.json(await loadGalleryDto(gallery.id, viewerIdOf(c)));
   });
 

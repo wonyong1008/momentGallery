@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { REALTIME_RULES, type PresencePlayer } from '@gallery-town/shared';
+import { REALTIME_RULES, followPose, type PresencePlayer } from '@gallery-town/shared';
 import { CHAR } from '../game/characterDims';
 import { gaitAmount, gaitPhaseRate } from '../game/gait';
-import { forgetRemote, remotePlayers, remotePoints, serverNow, usePresence, type RemotePlayer } from '../net/presence';
+import { forgetRemote, presenceStats, remotePlayers, remotePoints, serverNow, usePresence, type RemotePlayer } from '../net/presence';
 import { useQuality } from '../store';
 import { CharacterCrowd, type CharacterState } from './CharacterCrowd';
 import { PLAYER_SKIN } from './Player';
@@ -11,7 +11,7 @@ import { makeTextTexture } from './textTexture';
 
 /** 이름표가 보이는 거리 (m): 카메라에 바짝 붙었거나 멀리 있으면 숨긴다 */
 const LABEL_NEAR = 1.6;
-const LABEL_FAR = 18;
+const LABEL_FAR = 22;
 /** 이름표 텍스처의 1px 이 차지하는 길이 (m) */
 const LABEL_M_PER_PX = 1 / 230;
 const LABEL_FONT = 28;
@@ -94,10 +94,22 @@ export function RemotePlayers() {
       cache.forEach((label) => label.texture.dispose());
       cache.clear();
       remotePoints.length = 0;
+      presenceStats.shown = 0;
     },
     [cache],
   );
+  // 아무도 없으면 그리기 루프가 돌지 않으므로 측정값을 여기서 비운다
+  useEffect(() => {
+    if (list.length === 0) presenceStats.shown = 0;
+  }, [list]);
   const sprites = useRef<(THREE.Sprite | null)[]>([]);
+  // 이름표는 캐릭터의 팔다리를 그리는 거리 안에서만 (품질이 낮으면 가까이서만)
+  const labelFar = Math.min(LABEL_FAR, quality.characterDetailDistance);
+
+  /** 사람마다의 카메라까지 거리와, 이번 프레임에 그릴지 (가까운 순서로 remoteMax 명·remoteDistance 안) */
+  const dist = useRef<number[]>([]).current;
+  const order = useRef<number[]>([]).current;
+  const shown = useRef<boolean[]>([]).current;
 
   const update = (dt: number, camera: THREE.Camera) => {
     const at = serverNow() - REALTIME_RULES.interpolationDelayMs;
@@ -109,9 +121,8 @@ export function RemotePlayers() {
       const pose = r.track.at(at);
       // 걸어서 올 수 없는 곳으로 옮겨졌으면 미끄러지지 않고 그 자리에 다시 나타난다
       if (pose.teleported) r.fade = 0;
-      s.x = pose.x;
-      s.z = pose.z;
-      s.yaw = pose.yaw;
+      // 받은 모습을 부드럽게 따라간다: 메시지가 늦게 몰려 와도 그리는 자리는 튀지 않는다 (D-143)
+      followPose(s, pose, dt);
       const moving = pose.speed > 0.25;
       if (moving) s.phase += dt * gaitPhaseRate(pose.speed);
       s.gait = (s.gait ?? 0) + (gaitAmount(pose.speed) - (s.gait ?? 0)) * Math.min(1, dt * 6);
@@ -137,17 +148,35 @@ export function RemotePlayers() {
         points++;
       }
 
-      const sprite = sprites.current[i];
-      if (sprite) {
-        const d = Math.hypot(s.x - camera.position.x, s.z - camera.position.z);
-        sprite.visible = r.fade > 0.05 && d > LABEL_NEAR && d < LABEL_FAR;
-        if (sprite.visible) {
-          sprite.position.set(s.x, CHAR.labelY + labels[i]!.h / 2 - 0.1, s.z);
-          (sprite.material as THREE.SpriteMaterial).opacity = r.fade;
-        }
-      }
+      dist[i] = Math.hypot(s.x - camera.position.x, s.z - camera.position.z);
     }
     remotePoints.length = points;
+
+    // 한 화면에 그리는 사람을 줄인다 (D-142): 가까운 순서로 remoteMax 명, remoteDistance 안의 사람만. 화면 밖은 CharacterCrowd 가 건너뛴다
+    const n = list.length;
+    order.length = n;
+    for (let i = 0; i < n; i++) order[i] = i;
+    if (n > quality.remoteMax) order.sort((a, b) => dist[a]! - dist[b]!);
+    let drawn = 0;
+    for (let k = 0; k < n; k++) {
+      const i = order[k]!;
+      shown[i] = k < quality.remoteMax && dist[i]! < quality.remoteDistance;
+      if (shown[i]) drawn++;
+    }
+    presenceStats.shown = drawn;
+    for (let i = 0; i < n; i++) {
+      const r = list[i]!;
+      const s = characters[i]!;
+      s.hidden = !shown[i];
+      const sprite = sprites.current[i];
+      if (!sprite) continue;
+      const d = dist[i]!;
+      sprite.visible = shown[i]! && r.fade > 0.05 && d > LABEL_NEAR && d < labelFar;
+      if (sprite.visible) {
+        sprite.position.set(s.x, CHAR.labelY + labels[i]!.h / 2 - 0.1, s.z);
+        (sprite.material as THREE.SpriteMaterial).opacity = r.fade;
+      }
+    }
     // 다 사라진 사람을 목록에서 뺀다 (목록이 바뀌어 한 번 다시 그려진다)
     gone?.forEach(forgetRemote);
   };

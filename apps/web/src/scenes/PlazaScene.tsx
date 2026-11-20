@@ -12,6 +12,8 @@ import { GalleryBuilding } from '../three/GalleryBuilding';
 import { Instanced, type InstanceItem } from '../three/Instanced';
 import { NPC_BASE_COUNT } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
+import { RemotePlayers } from '../three/RemotePlayers';
+import { usePresenceRoom } from '../net/presence';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
 import { Benches, FlowerBeds, Lamps, OutdoorEnvironment, Planters, styleTrees, Trees, type FlowerSpot, type TreeItem } from '../three/Scenery';
@@ -23,7 +25,11 @@ const PATH = '#f8ecd9';
 const ACCENT = '#dba898';
 const CURB = '#cdb9a6';
 
+const PLAZA_ROOM = { kind: 'plaza' } as const;
+
 export function PlazaScene() {
+  // 실시간: 광장의 Room 에 들어가 있는다 — 광장에 있는 실제 사람끼리 서로 보인다 (D-141)
+  usePresenceRoom(PLAZA_ROOM);
   // 건물 자리는 고정이고, 그 자리에 서는 대표 전시관은 서버가 정한다 (주제마다 지금 거리 배정의 첫 부지).
   // 대표 전시관이나 건물 양식이 바뀔 때만 배치(충돌체·NPC 자리)를 다시 만들고, 제목·대표 이미지는 받은 최신 것을 쓴다.
   const dataVersion = useGame((s) => s.dataVersion);
@@ -185,6 +191,8 @@ export function PlazaScene() {
 
       {/* 건물의 자리는 바뀌지 않으므로 NPC 는 고정된 배치(base)를 쓴다 */}
       <NpcCrowd stage={base} count={NPC_BASE_COUNT.plaza} seed={11} />
+      {/* 같은 Room 에 들어와 있는 다른 실제 사용자 (D-141). NPC 와 달리 서버가 알려 준 사람이고 이름표가 있다 */}
+      <RemotePlayers />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} />
     </>
   );

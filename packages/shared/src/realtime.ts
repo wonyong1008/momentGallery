@@ -1,13 +1,14 @@
-// 실시간 멀티플레이 1단계 (D-129~D-136): 같은 전시관에 들어온 실제 사용자끼리 서로의 캐릭터를 본다.
+// 실시간 멀티플레이 (D-129~D-143): 같은 장면(Room)에 들어온 실제 사용자끼리 서로의 캐릭터를 본다.
 // 웹(접속·전송·보간)과 API(Room·검증·중계)가 같은 규칙과 메시지 모양을 쓴다. 순수 함수뿐이라 양쪽에서 단위 테스트한다.
 //
-// - Room = 전시관 하나 (전시관의 고유 ID). 광장·전시 거리는 동기화하지 않는다.
-// - 연결 하나 = 전시관 하나. 다른 전시관으로 가면 연결을 끊고 새로 맺는다.
+// - Room = 장면 하나: 메인 광장 · 주제별 전시 거리(거리 배정 ID 로 구분) · 전시관. 사람이 많으면 같은 Room 이 여러 인스턴스로 나뉜다.
+// - 연결은 브라우저 하나에 하나. 장면을 옮기면 연결은 그대로 두고 Room 만 바꾼다 (들어갈 때마다 서버가 권한을 다시 본다).
 // - 서버로 가는 것은 실제 사용자(회원·손님)뿐이다. NPC 는 브라우저 안의 시뮬레이션이고 서버는 NPC 를 모른다.
 import { isValidAvatar, normalizeAvatar, type AvatarCustomization } from './index';
-import { ROOM_SIZE } from './framing';
+import { parseStreetAssignmentId } from './discovery';
+import { settleInSpace, type SceneSpace } from './spaces';
 
-/** WebSocket 주소 (웹의 개발 서버가 API 로 넘겨준다). `?gallery=<전시관 ID>` 를 붙인다 */
+/** WebSocket 주소 (웹의 개발 서버가 API 로 넘겨준다) */
 export const REALTIME_PATH = '/api/realtime';
 
 export const REALTIME_RULES = {
@@ -25,12 +26,12 @@ export const REALTIME_RULES = {
   maxSpeed: 9.5,
   /** 속도 검사의 여유 거리 (m) — 전송 간격의 흔들림 몫 */
   speedSlack: 0.6,
-  /** 벽에서 이만큼 안쪽까지만 설 수 있다 (m) */
-  wallInset: 0.3,
-  /** Room 하나의 최대 인원. 넘으면 새 연결은 받지 않는다 (그 사람은 혼자 관람한다) */
+  /** Room 인스턴스 하나의 최대 인원. 넘으면 같은 Room 의 다음 인스턴스로 들어간다 */
   roomCapacity: 30,
+  /** 한 Room 이 나뉠 수 있는 인스턴스 수. 모두 차면 받지 않는다 (그 사람은 혼자 본다) */
+  maxInstances: 12,
   /** 한 접속 주소가 동시에 맺을 수 있는 연결 수 */
-  connectionsPerAddress: 24,
+  connectionsPerAddress: 40,
   /** 연결 하나가 보낼 수 있는 메시지: 한꺼번에 이만큼, 초당 이만큼 채워진다 */
   messageBurst: 30,
   messagesPerSecond: 20,
@@ -38,10 +39,10 @@ export const REALTIME_RULES = {
   maxDropped: 200,
   /** 메시지 하나의 최대 크기 (바이트) */
   maxMessageBytes: 2048,
-  /** 연결한 뒤 이 시간 안에 입장(hello)하지 않으면 끊는다 */
-  helloTimeoutMs: 8000,
-  /** 서버가 살아 있는지 묻는 간격. 두 번 답이 없으면 끊는다 */
+  /** 서버가 살아 있는지 묻는 간격. 답이 없으면 끊는다 */
   heartbeatMs: 20_000,
+  /** 서버가 맺어 둔 연결의 세션과 전시관 접근 권한을 다시 확인하는 간격 */
+  revalidateMs: 60_000,
   /** 끊겼을 때 다시 잇는 간격: 처음, 최대 (두 배씩 늘린다) */
   reconnectBaseMs: 1000,
   reconnectMaxMs: 15_000,
@@ -61,7 +62,7 @@ export type PresenceKind = 'member' | 'guest';
 
 /** 다른 사람에게 보내는 접속자 정보. 회원의 내부 ID·이메일·세션은 담지 않는다 */
 export interface PresencePlayer {
-  /** 이 연결의 공개 ID (연결할 때마다 새로 만든다). 회원 ID 가 아니다 */
+  /** 이 연결이 이 Room 에 들어올 때 받은 공개 ID (들어올 때마다 새로 만든다). 회원 ID 가 아니다 */
   id: string;
   kind: PresenceKind;
   name: string;
@@ -74,34 +75,62 @@ export interface PresencePlayer {
   m: MoveMode;
 }
 
-/** 서버가 연결을 끝내는 이유 */
+// ── Room ────────────────────────────────────────────────
+/**
+ * 들어가려는 곳. 브라우저는 "어디"만 말하고, 들어가도 되는지는 서버가 정한다.
+ * - plaza: 메인 광장 (누구나)
+ * - street: 주제별 전시 거리. **거리 배정 ID**(`<주제>:<기간>`, D-100)로 구분한다 — 같은 Room 의 사람은 같은 건물 배정을 본다
+ * - gallery: 전시관. 공개 범위를 서버가 확인한다 (비공개는 주인만)
+ */
+export type RoomTarget = { kind: 'plaza' } | { kind: 'street'; assignmentId: string } | { kind: 'gallery'; galleryId: string };
+
+/** Room 의 이름 (인스턴스 번호를 뺀 것). 같은 이름이면 같은 장면·같은 배정이다 */
+export function roomBaseOf(target: RoomTarget): string {
+  return target.kind === 'plaza' ? 'plaza' : target.kind === 'street' ? `street:${target.assignmentId}` : `gallery:${target.galleryId}`;
+}
+
+/** 서버가 연결을 끝내는 이유 (닫기 코드와 함께) */
 export type ByeReason =
-  /** 같은 사람이 같은 전시관에 다시 들어왔다 (다른 탭, 새로 고침) — 이전 연결을 끝낸다 */
-  | 'replaced'
-  /** 전시관이 지워졌거나 더는 볼 수 없게 됐다 */
-  | 'gone'
   /** 메시지가 규칙에 맞지 않았다 */
   | 'invalid'
   /** 메시지를 너무 많이 보냈다 */
   | 'rate'
-  /** 입장하지 않았거나 응답이 없다 */
-  | 'idle';
+  /** 응답이 없다 */
+  | 'idle'
+  /** 로그인 상태가 바뀌었다 (로그아웃, 세션 만료·무효화). 브라우저는 지금의 쿠키로 다시 잇는다 */
+  | 'session'
+  /** 이 접속 주소의 연결이 너무 많다 */
+  | 'busy';
 
-/** 연결을 받지 않는 이유 (입장 전에 서버가 알려 준다) */
-export type RejectReason = 'full' | 'busy';
+/** Room 에 들어가지 못했거나, 들어와 있던 Room 에서 나오게 된 이유 (연결은 그대로다) */
+export type DeniedReason =
+  /** 없는 곳이거나 볼 수 없는 곳 (비공개 전시관, 지워진 전시관, 지난 거리 배정) */
+  | 'gone'
+  /** 그 Room 의 모든 인스턴스가 찼다 */
+  | 'full'
+  /** 같은 사람이 같은 Room 에 다시 들어왔다 (다른 탭) — 이전 것이 물러난다 */
+  | 'replaced';
 
 // ── 메시지 ──────────────────────────────────────────────
 export type ClientMessage =
-  /** 입장: 내 외형과 서 있는 자리. resume 은 이 탭만 아는 값 — 다시 이을 때 이전 연결을 정리하는 데 쓴다 */
-  | { t: 'hello'; avatar: AvatarCustomization; x: number; z: number; yaw: number; resume: string }
+  /**
+   * Room 에 들어간다 (이미 다른 Room 에 있으면 거기서는 나온다). seq 는 브라우저가 매기는 번호로, 답(welcome·denied)이 같은 번호를 달고 온다.
+   * x·z·yaw 는 서려는 자리 — 누가 서 있으면 서버가 가까운 빈 자리로 옮겨 알려 준다. resume 은 이 탭만 아는 값.
+   */
+  | { t: 'enter'; seq: number; room: RoomTarget; avatar: AvatarCustomization; x: number; z: number; yaw: number; resume: string }
+  /** 지금 Room 에서 나온다 (연결은 둔다) */
+  | { t: 'leave' }
   | { t: 'move'; x: number; z: number; yaw: number; m: MoveMode }
   | { t: 'avatar'; avatar: AvatarCustomization };
 
-/** 위치 묶음의 한 줄: [연결 ID, x, z, yaw, 움직임] */
+/** 위치 묶음의 한 줄: [공개 ID, x, z, yaw, 움직임] */
 export type StateRow = [id: string, x: number, z: number, yaw: number, m: MoveMode];
 
 export type ServerMessage =
-  | { t: 'welcome'; you: PresencePlayer; players: PresencePlayer[]; now: number }
+  /** 들어왔다. room 은 Room 의 이름, instance 는 몇 번째 인스턴스인지(1부터). you 의 자리는 서버가 정한 입장 자리다 */
+  | { t: 'welcome'; seq: number; room: string; instance: number; you: PresencePlayer; players: PresencePlayer[]; now: number }
+  /** 들어가지 못했거나(seq = 그 요청), 들어와 있던 Room 에서 나오게 됐다(seq = 들어올 때의 번호) */
+  | { t: 'denied'; seq: number; reason: DeniedReason }
   | { t: 'join'; player: PresencePlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; now: number; p: StateRow[] }
@@ -109,35 +138,34 @@ export type ServerMessage =
   | { t: 'bye'; reason: ByeReason };
 
 /** WebSocket 닫기 코드 (4000번대는 앱이 정한다) */
-export const CLOSE_CODES: Record<ByeReason | RejectReason, number> = { replaced: 4001, gone: 4002, invalid: 4003, rate: 4004, idle: 4005, full: 4006, busy: 4007 };
-/** 닫기 코드 → 이유. 다시 잇지 않는 코드를 가리는 데 쓴다 */
-export const closeReasonOf = (code: number): ByeReason | RejectReason | null =>
-  (Object.entries(CLOSE_CODES).find(([, c]) => c === code)?.[0] as ByeReason | RejectReason | undefined) ?? null;
-/** 이 이유로 끊겼으면 스스로 다시 잇지 않는다 (다시 이어도 같은 결과이거나, 다른 탭을 밀어내게 된다) */
-export const NO_RECONNECT: readonly (ByeReason | RejectReason)[] = ['replaced', 'gone', 'invalid', 'rate'];
+export const CLOSE_CODES: Record<ByeReason, number> = { invalid: 4003, rate: 4004, idle: 4005, busy: 4007, session: 4008 };
+/** 닫기 코드 → 이유 */
+export const closeReasonOf = (code: number): ByeReason | null => (Object.entries(CLOSE_CODES).find(([, c]) => c === code)?.[0] as ByeReason | undefined) ?? null;
+/** 이 이유로 끊겼으면 스스로 다시 잇지 않는다 (다시 이어도 같은 결과다) */
+export const NO_RECONNECT: readonly ByeReason[] = ['invalid', 'rate'];
 
 // ── 검증 ────────────────────────────────────────────────
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const RESUME = /^[A-Za-z0-9_-]{16,64}$/;
+const ID_LIKE = /^[A-Za-z0-9_-]{1,80}$/;
 
 /** yaw 를 -π ~ π 로 */
 export const wrapYaw = (yaw: number): number => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
-/** 전시관 안에서 설 수 있는 범위 (벽 안쪽). 방의 크기는 모든 전시관이 같다 */
-export const ROOM_LIMITS = {
-  maxX: ROOM_SIZE.halfW - REALTIME_RULES.wallInset,
-  maxZ: ROOM_SIZE.halfD - REALTIME_RULES.wallInset,
-} as const;
-
-/** 좌표를 방 안으로 당긴다 */
-export function clampToRoom(x: number, z: number): { x: number; z: number } {
-  return { x: Math.max(-ROOM_LIMITS.maxX, Math.min(ROOM_LIMITS.maxX, x)), z: Math.max(-ROOM_LIMITS.maxZ, Math.min(ROOM_LIMITS.maxZ, z)) };
+/** 들어가려는 곳의 모양만 본다 (있는 곳인지·들어가도 되는지는 서버가 DB 로 확인한다) */
+function parseRoomTarget(v: unknown): RoomTarget | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  if (o.kind === 'plaza') return { kind: 'plaza' };
+  if (o.kind === 'street') return typeof o.assignmentId === 'string' && o.assignmentId.length <= 40 && parseStreetAssignmentId(o.assignmentId) ? { kind: 'street', assignmentId: o.assignmentId } : null;
+  if (o.kind === 'gallery') return typeof o.galleryId === 'string' && ID_LIKE.test(o.galleryId) ? { kind: 'gallery', galleryId: o.galleryId } : null;
+  return null;
 }
 
 /**
  * 브라우저가 보낸 글자를 메시지로 읽는다. 모양이 맞지 않으면 null (그 연결은 끊는다).
- * 여기서 보는 것은 모양뿐이다 — 좌표가 방 안인지, 너무 빠르지 않은지는 서버가 `limitMove` 로 따로 본다.
+ * 여기서 보는 것은 모양뿐이다 — 들어가도 되는 곳인지, 좌표가 걸어 다닐 수 있는 곳인지, 너무 빠르지 않은지는 서버가 따로 본다.
  * 외형은 팔레트 안의 값만 받는다 (`isValidAvatar`). 모르는 필드는 버린다. 사용자 ID·이름·권한 같은 값은 읽지도 않는다.
  */
 export function parseClientMessage(raw: string): ClientMessage | null {
@@ -154,10 +182,13 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     if (!num(o.x) || !num(o.z) || !num(o.yaw) || (o.m !== 0 && o.m !== 1 && o.m !== 2)) return null;
     return { t: 'move', x: o.x, z: o.z, yaw: o.yaw, m: o.m };
   }
-  if (o.t === 'hello') {
+  if (o.t === 'enter') {
+    const room = parseRoomTarget(o.room);
+    if (!room || !num(o.seq) || !Number.isInteger(o.seq) || o.seq < 0 || o.seq > 1e9) return null;
     if (!num(o.x) || !num(o.z) || !num(o.yaw) || !isValidAvatar(o.avatar) || typeof o.resume !== 'string' || !RESUME.test(o.resume)) return null;
-    return { t: 'hello', avatar: normalizeAvatar(o.avatar), x: o.x, z: o.z, yaw: o.yaw, resume: o.resume };
+    return { t: 'enter', seq: o.seq, room, avatar: normalizeAvatar(o.avatar), x: o.x, z: o.z, yaw: o.yaw, resume: o.resume };
   }
+  if (o.t === 'leave') return { t: 'leave' };
   if (o.t === 'avatar') {
     if (!isValidAvatar(o.avatar)) return null;
     return { t: 'avatar', avatar: normalizeAvatar(o.avatar) };
@@ -166,18 +197,27 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 }
 
 /**
- * 받은 위치를 서버가 받아들일 위치로 만든다: 방 안으로 당기고, 지난 위치에서 그 시간 동안 갈 수 있는 거리(가장 빠른 속도 × 시간 + 여유)까지만 옮긴다.
- * 순간 이동이나 지나치게 빠른 이동을 보내도 다른 사람에게는 걸어갈 수 있는 만큼만 움직인 것으로 보인다.
+ * 받은 위치를 서버가 받아들일 위치로 만든다 (D-133, D-140):
+ * ① 지난 위치에서 그 시간 동안 갈 수 있는 거리(가장 빠른 속도 × 시간 + 여유)까지만 옮기고
+ * ② 그 장면에서 걸어 다닐 수 없는 곳(범위 밖, 분수·건물·벤치·가구 속)이면 가장 가까운 바깥으로 민다.
+ * 순간 이동이나 벽을 뚫는 이동을 보내도 다른 사람에게는 걸어갈 수 있는 만큼, 갈 수 있는 곳까지만 움직인 것으로 보인다.
  */
-export function limitMove(prev: { x: number; z: number }, next: { x: number; z: number }, elapsedMs: number): { x: number; z: number; limited: boolean } {
-  const target = clampToRoom(next.x, next.z);
-  const dx = target.x - prev.x;
-  const dz = target.z - prev.z;
+export function limitMove(space: SceneSpace, prev: { x: number; z: number }, next: { x: number; z: number }, elapsedMs: number): { x: number; z: number; limited: boolean } {
+  let x = next.x;
+  let z = next.z;
+  let limited = false;
+  const dx = x - prev.x;
+  const dz = z - prev.z;
   const dist = Math.hypot(dx, dz);
   const allowed = REALTIME_RULES.maxSpeed * (Math.max(0, elapsedMs) / 1000) + REALTIME_RULES.speedSlack;
-  if (dist <= allowed) return { x: round3(target.x), z: round3(target.z), limited: target.x !== next.x || target.z !== next.z };
-  const k = allowed / dist;
-  return { x: round3(prev.x + dx * k), z: round3(prev.z + dz * k), limited: true };
+  if (dist > allowed) {
+    const k = allowed / dist;
+    x = prev.x + dx * k;
+    z = prev.z + dz * k;
+    limited = true;
+  }
+  const settled = settleInSpace(space, x, z);
+  return { x: round3(settled.x), z: round3(settled.z), limited: limited || settled.moved };
 }
 
 /** 내보내는 위치의 자릿수를 줄인다 (mm, 0.001 라디안) */
@@ -207,10 +247,36 @@ export interface MotionPose {
 }
 
 const lerpYaw = (a: number, b: number, k: number) => a + wrapYaw(b - a) * k;
+/** 뒤처진 자리를 따라잡는 가장 빠른 속도 (m/s) */
+const CATCH_UP_SPEED = 15;
+
+/**
+ * 화면에 그리는 자리를 받은 모습(pose) 쪽으로 옮긴다. 메시지가 늦게 몰려 와 받은 모습이 한 번에 크게 달라져도
+ * 그리는 자리는 0.1초쯤에 걸쳐 따라가고, 많이 뒤처졌으면 빠르게 달려서 따라잡는다 (튀지 않는다). 건너뛴 경우(teleported)와 아주 먼 경우는 바로 옮긴다.
+ * dt 는 지난 프레임부터의 시간(초).
+ */
+export function followPose(drawn: { x: number; z: number; yaw: number }, pose: MotionPose, dt: number): void {
+  const dist = Math.hypot(pose.x - drawn.x, pose.z - drawn.z);
+  if (pose.teleported || dist > REALTIME_RULES.teleportDistance) {
+    drawn.x = pose.x;
+    drawn.z = pose.z;
+    drawn.yaw = pose.yaw;
+    return;
+  }
+  const k = 1 - Math.exp(-Math.max(0, dt) * 22);
+  // 많이 뒤처졌을 때도 한 번에 끌려오지 않게, 따라잡는 빠르기를 달리기의 두 배쯤으로 묶는다
+  const step = Math.min(dist * k, CATCH_UP_SPEED * Math.max(0, dt));
+  if (dist > 1e-6) {
+    drawn.x += ((pose.x - drawn.x) / dist) * step;
+    drawn.z += ((pose.z - drawn.z) / dist) * step;
+  }
+  drawn.yaw = lerpYaw(drawn.yaw, pose.yaw, k);
+}
 
 /**
  * 한 사람의 움직임 기록. 서버가 보낸 위치(바뀐 때만 온다)를 쌓아 두고, 조금 과거의 시각을 물으면 그 앞뒤 두 위치를 이어 돌려준다.
  * - 서 있다가 걷기 시작한 경우: 두 위치 사이가 길어도 천천히 미끄러지지 않게, 뒤 위치의 한 틱 앞까지는 앞 위치에 서 있는다.
+ * - 걷는 중에 메시지가 빠진 경우: 빠진 틱은 앞뒤 위치를 그대로 이어 메운다.
  * - 새 위치가 늦는 경우: 걷는 중이었으면 마지막 속도로 잠깐(maxExtrapolateMs) 이어 가고 선다.
  * - 한 번에 멀리 옮겨진 경우: 잇지 않고 새 위치로 옮긴다 (teleported).
  */
@@ -254,8 +320,9 @@ export class MotionTrack {
     while (i > 0 && list[i]!.t > time) i--;
     const a = list[i]!;
     const b = list[i + 1]!;
-    // 오래 서 있다가 움직인 구간은 마지막 한 틱 동안만 옮긴다
-    const start = b.t - a.t > REALTIME_RULES.tickMs * 2.5 ? b.t - REALTIME_RULES.tickMs : a.t;
+    // 서 있다가 움직인 구간은 마지막 한 틱 동안만 옮긴다 (서 있는 동안에는 위치가 오지 않아 두 위치 사이가 길다).
+    // 걷는 중에 사이가 긴 것은 메시지가 빠진 것이다 — 그때는 사이 전체를 이어 그린다 (뒤늦게 한꺼번에 튀지 않게)
+    const start = a.m === 0 && b.t - a.t > REALTIME_RULES.tickMs * 2.5 ? b.t - REALTIME_RULES.tickMs : a.t;
     if (time <= start) return { x: a.x, z: a.z, yaw: a.yaw, speed: 0, teleported };
     const span = b.t - start;
     const k = (time - start) / span;
@@ -267,13 +334,13 @@ export class MotionTrack {
   private after(last: MotionSample, time: number, teleported: boolean): MotionPose {
     const prev = this.samples.length > 1 ? this.samples[this.samples.length - 2]! : null;
     const over = time - last.t;
-    if (last.m === 0 || !prev || over <= 0 || last.t - prev.t > REALTIME_RULES.tickMs * 2.5) return { x: last.x, z: last.z, yaw: last.yaw, speed: 0, teleported };
-    const span = (last.t - prev.t) / 1000;
+    if (last.m === 0 || !prev || over <= 0) return { x: last.x, z: last.z, yaw: last.yaw, speed: 0, teleported };
+    // 서 있다가 막 움직인 경우의 속도는 마지막 한 틱으로 잰다 (그 사이의 긴 시간으로 나누면 거의 0 이 된다)
+    const span = (prev.m === 0 ? Math.min(last.t - prev.t, REALTIME_RULES.tickMs) : last.t - prev.t) / 1000;
     const vx = (last.x - prev.x) / span;
     const vz = (last.z - prev.z) / span;
     const speed = Math.hypot(vx, vz);
     const ahead = Math.min(over, REALTIME_RULES.maxExtrapolateMs) / 1000;
-    const p = clampToRoom(last.x + vx * ahead, last.z + vz * ahead);
-    return { x: p.x, z: p.z, yaw: last.yaw, speed: over < REALTIME_RULES.maxExtrapolateMs ? speed : 0, teleported };
+    return { x: last.x + vx * ahead, z: last.z + vz * ahead, yaw: last.yaw, speed: over < REALTIME_RULES.maxExtrapolateMs ? speed : 0, teleported };
   }
 }

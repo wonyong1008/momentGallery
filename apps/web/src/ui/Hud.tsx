@@ -55,6 +55,8 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
         <div className="brand glass">
           <strong>Gallery Town</strong>
           <span>{locationLabel}</span>
+          {/* 광장·거리: 지금 같은 곳에 있는 실제 사람 수 (전시관은 아래 카드에 있다) */}
+          {!gallery && <PresenceCount />}
         </div>
         <nav aria-label="주 메뉴" className="glass">
           {(gallery && source === 'server' ? [GUESTBOOK_MENU, ...MENU] : MENU).map((m) => (
@@ -70,7 +72,7 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 
       <DataNotice />
 
-      {gallery && <PresenceChip />}
+      <PresenceChip />
       {/* 좁은 화면에서는 작품을 가리지 않도록 접어 둔다 */}
       {gallery && <GalleryCard key={gallery.id} gallery={gallery} startOpen={!touch && window.innerWidth >= 1100} />}
       {gallery && <DecorateButton gallery={gallery} />}
@@ -88,15 +90,16 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 }
 
 /**
- * 실시간 연결에 대해 알릴 일이 있을 때만 뜨는 안내: 같은 계정으로 다른 탭에서 들어와 이 탭이 밀려났을 때(다시 잇는 버튼),
- * 전시관이 가득 찼을 때. 평소에는 아무것도 띄우지 않는다 — 함께 있는 사람 수는 전시관 카드에 있다 (PresenceCount).
+ * 실시간 연결에 대해 알릴 일이 있을 때만 뜨는 안내 (D-134, D-143): 같은 계정으로 다른 탭에서 들어와 이 탭이 밀려났을 때(다시 잇는 버튼),
+ * 그 장소의 모든 방이 찼을 때, 서버와의 연결이 끊겨 다시 잇는 중일 때. 평소에는 아무것도 띄우지 않는다.
  */
 function PresenceChip() {
   const status = usePresence((s) => s.status);
+  const attempts = usePresence((s) => s.attempts);
   if (status === 'replaced') {
     return (
       <p className="presence-chip glass" role="status">
-        다른 탭에서 이 전시관에 들어와, 이 탭에서는 다른 관람객이 보이지 않습니다.{' '}
+        다른 탭에서 같은 곳에 들어와, 이 탭에서는 다른 사람이 보이지 않습니다.{' '}
         <button type="button" className="link" onClick={reconnectPresence}>
           여기서 다시 보기
         </button>
@@ -106,7 +109,15 @@ function PresenceChip() {
   if (status === 'full') {
     return (
       <p className="presence-chip glass" role="status">
-        지금은 관람객이 많아 다른 사람의 모습이 보이지 않습니다. 자리가 나면 자동으로 이어집니다.
+        지금은 사람이 많아 다른 사람의 모습이 보이지 않습니다. 자리가 나면 자동으로 이어집니다.
+      </p>
+    );
+  }
+  // 한 번 잠깐 끊긴 것은 알리지 않는다. 다시 잇지 못한 채 되풀이될 때(서버가 내려갔거나 네트워크가 끊김) 알린다
+  if (status === 'retrying' && attempts >= 2) {
+    return (
+      <p className="presence-chip glass" role="status">
+        실시간 연결이 끊겨 다시 잇는 중입니다. 그동안 다른 사람의 모습은 보이지 않습니다.
       </p>
     );
   }
@@ -114,17 +125,19 @@ function PresenceChip() {
 }
 
 /**
- * 지금 이 전시관에 함께 있는 실제 사람 수 (D-134). 전시관 카드의 머리에, 서버에 이어져 있고 나 말고 누군가 있을 때만 보인다.
+ * 지금 같은 곳(광장·거리·전시관)에 함께 있는 실제 사람 수 (D-134). 서버에 이어져 있고 나 말고 누군가 있을 때만 보인다.
  * 서버가 알려 준 연결만 센다(회원은 계정당 하나, 손님은 탭당 하나). NPC 는 세지 않는다. 누적 방문 수가 아니라 "지금"이다.
+ * 사람이 많아 그 장소가 여러 방으로 나뉘었으면 몇 번째 방인지 함께 적는다 — 수는 같은 방에 있는 사람이다.
  */
 function PresenceCount() {
   const online = usePresence((s) => s.status === 'online');
   const count = usePresence((s) => s.count);
+  const instance = usePresence((s) => s.instance);
   if (!online || count < 2) return null;
   return (
-    <em className="presence-count" role="status" title="지금 이 전시관에 접속해 있는 실제 관람객입니다. 이름표가 없는 캐릭터(안내 캐릭터)는 세지 않습니다">
+    <em className="presence-count" role="status" title="지금 같은 곳에 접속해 있는 실제 사람입니다. 이름표가 없는 캐릭터(안내 캐릭터)는 세지 않습니다">
       <i aria-hidden />
-      지금 {count}명이 함께 관람 중
+      지금 {count}명이 함께 {instance > 1 ? `(${instance}번째 방)` : ''}
     </em>
   );
 }

@@ -1,3 +1,4 @@
+import { realtimeHooks } from '../realtime/hooks';
 import { zValidator } from '@hono/zod-validator';
 import { and, eq, gt, isNull, lt } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
@@ -213,6 +214,8 @@ export function authRoutes(deps: { mailer: Mailer }) {
         if (!used) throw new ApiError(400, 'INVALID_TOKEN', '재설정 링크가 만료되었거나 이미 사용되었습니다. 다시 요청해 주세요.');
         await setPassword(tx, used.userId, newPassword);
         await tx.delete(sessions).where(eq(sessions.userId, used.userId));
+        // 비밀번호를 재설정하면 모든 기기에서 로그아웃된다 — 실시간 연결도 끝낸다
+        realtimeHooks.userSessionsEnded(used.userId);
         // 재설정 링크는 로그인 이메일로만 보내므로, 링크를 썼다는 것은 그 주소의 주인이라는 뜻이다.
         // 계정의 이메일이 그 주소와 같고 아직 인증 전이면 함께 인증 처리한다.
         const [identity] = await tx.select({ email: authIdentities.providerUserId }).from(authIdentities).where(and(eq(authIdentities.userId, used.userId), eq(authIdentities.provider, 'email'))).limit(1);
