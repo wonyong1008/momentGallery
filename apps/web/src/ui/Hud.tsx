@@ -44,6 +44,8 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
         </nav>
       </header>
 
+      <DataNotice />
+
       {/* 좁은 화면에서는 작품을 가리지 않도록 접어 둔다 */}
       {gallery && <GalleryCard key={gallery.id} gallery={gallery} startOpen={!touch && window.innerWidth >= 1100} />}
 
@@ -56,6 +58,28 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 
       {!touch && <p className="help">WASD·방향키 또는 바닥 클릭으로 이동 · Shift 달리기 · 드래그로 둘러보기 · 휠로 확대/축소 · E 상호작용</p>}
     </>
+  );
+}
+
+/**
+ * 지금 보이는 전시관이 서버(DB)의 것이 아니거나 서버에 닿지 않을 때 알린다.
+ * 예시 전시관을 실제 데이터로, 저장되지 않는 상태를 저장되는 상태로 오해하지 않게 하기 위함이다.
+ */
+function DataNotice() {
+  const source = useGame((s) => s.gallerySource);
+  const reachable = useGame((s) => s.serverReachable);
+  let text: string | null = null;
+  if (reachable === false) {
+    text = source === 'example' ? '서버에 연결되지 않아 예시 전시관만 보여 드립니다. 로그인과 저장은 할 수 없습니다.' : '서버와 연결이 끊겼습니다. 다시 연결될 때까지 바꾼 내용은 저장되지 않습니다.';
+  } else if (reachable === true && source === 'example') {
+    text = '서버에 공개된 전시관이 없어 예시 전시관을 보여 드립니다.';
+  }
+  if (!text) return null;
+  return (
+    <p className="data-notice glass" role="status">
+      <i aria-hidden />
+      {text}
+    </p>
   );
 }
 

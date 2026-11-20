@@ -67,6 +67,22 @@ export const passwordResetTokens = pgTable('password_reset_tokens', {
   createdAt: createdAt(),
 });
 
+/** 이메일 주소 확인 링크. 한 번만 쓸 수 있고, 새로 발급하면 이전 것은 지운다. */
+export const emailVerificationTokens = pgTable(
+  'email_verification_tokens',
+  {
+    /** 인증 토큰의 SHA-256 (hex) */
+    tokenHash: text('token_hash').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** 확인하려는 주소. 발급 뒤 계정의 이메일이 달라졌다면 이 토큰으로는 인증되지 않는다. */
+    email: text('email').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('email_verification_tokens_user_id_idx').on(t.userId)],
+);
+
 export const categories = pgTable('categories', {
   id: serial('id').primaryKey(),
   slug: text('slug').notNull().unique(),

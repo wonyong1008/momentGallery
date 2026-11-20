@@ -15,7 +15,7 @@
 API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
    ├─ PostgreSQL 17            Docker        127.0.0.1:5432   사용자·세션·전시관·작품·배치
    ├─ 로컬 파일 저장소          apps/api/storage/uploads       올린 사진 (WebP)
-   └─ Mailpit                  Docker        127.0.0.1:1025 / 8025   비밀번호 재설정 메일
+   └─ Mailpit                  Docker        127.0.0.1:1025 / 8025   이메일 인증·비밀번호 재설정 메일 (실제 발송 없음)
 ```
 
 서버는 3D 를 그리지 않습니다. 실시간 멀티플레이어 서버는 아직 없습니다. 배포(AWS 등)는 보류 중입니다 (D-024).
@@ -52,7 +52,7 @@ test/              통합 테스트 — 실제 PostgreSQL(`gallery_town_test`) �
 계층을 더 두지 않았습니다. 추상화는 두 개뿐입니다.
 
 - `Storage { put, get, delete }` — 지금은 로컬 디스크. 객체 저장소(S3 등)로 바꿀 때 이 구현만 교체.
-- `Mailer { send }` — `SMTP_HOST` 가 있으면 SMTP(Mailpit), 없으면 콘솔 출력.
+- `Mailer { send }` — `SMTP_HOST` 가 있으면 SMTP(로컬은 Mailpit), 없으면 콘솔 출력. 개발 중에는 SMTP 발송이 실패하면 콘솔로 대신 출력한다.
 
 DB 는 어디에 배포하든 PostgreSQL 을 유지합니다.
 
@@ -62,6 +62,7 @@ DB 는 어디에 배포하든 PostgreSQL 을 유지합니다.
 users ─┬─< auth_identities        로그인 수단 (provider, provider_user_id, password_hash)
        ├─< sessions               id = 세션 토큰의 SHA-256
        ├─< password_reset_tokens  token_hash, expires_at, used_at
+       ├─< email_verification_tokens  token_hash, email, expires_at, used_at
        └─< galleries >── categories
               ├─< artworks        image_path, sort_order
               └── gallery_layouts layout_data (JSONB)
@@ -73,6 +74,7 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 | `auth_identities` | user_id, provider, provider_user_id, password_hash | UNIQUE(provider, provider_user_id), 인덱스(user_id) |
 | `sessions` | id(토큰 해시), user_id, expires_at, last_seen_at, user_agent | 인덱스(user_id) |
 | `password_reset_tokens` | token_hash, user_id, expires_at, used_at | — |
+| `email_verification_tokens` | token_hash, user_id, email, expires_at, used_at | 인덱스(user_id). 회원당 최신 1개만 남김 |
 | `categories` | id, slug, name, sort_order | UNIQUE(slug) |
 | `galleries` | id(text), owner_id, title, description, category_id, theme, exterior, exterior_color, visibility | visibility ∈ public·private. 인덱스(category_id, visibility), (owner_id) |
 | `artworks` | id(text), gallery_id, title, description, image_path, sort_order | 인덱스(gallery_id, sort_order), (image_path) |
@@ -96,10 +98,12 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 | 세션 | 무작위 32바이트 토큰을 쿠키로, DB 에는 SHA-256 만. HttpOnly · SameSite=Lax · 30일 · 절반 이하로 남으면 연장. 운영 환경에서는 Secure |
 | CSRF | SameSite=Lax + 상태 변경 요청의 Origin 허용 목록 검사. CORS 미사용 |
 | 계정 유무 노출 방지 | 로그인 실패는 한 가지 응답, 없는 계정에도 해시 검증 시간을 씀. 재설정 요청은 항상 204 |
-| 재설정 토큰 | 해시 저장, 30분, 1회용, 새 요청 시 이전 것 무효. 성공하면 모든 세션 삭제 |
+| 재설정 토큰 | 해시 저장, 30분, 1회용, 새 요청 시 이전 것 삭제. 성공하면 모든 세션 삭제, 이메일도 인증 처리 (D-058) |
+| 이메일 인증 | 가입 시 메일 발송. 토큰은 해시 저장, 24시간, 1회용, 재발송 시 이전 것 삭제, 발급 당시 주소에 묶임. 재발송은 로그인 필요·회원당 1분 1번·1시간 5번 (D-056) |
+| 인증 전 제한 | 전시관·작품 쓰기는 `requireVerified` — 로그인 전 401, 인증 전 403 `EMAIL_NOT_VERIFIED` (D-055) |
 | 비밀번호 변경 | 다른 세션 모두 삭제 |
 | 요청 제한 | 가입·로그인·재설정: IP 당 분당 10회, IP+이메일 당 5회 (프로세스 메모리) |
-| 권한 | 쓰기는 로그인 필요(401). 남의 것: 비공개 404, 공개 403. 운영자 전시관은 수정 불가 |
+| 권한 | 쓰기는 로그인 필요(401), 전시관·작품 쓰기는 이메일 인증도 필요(403). 남의 것: 비공개 404, 공개 403. 운영자 전시관은 수정 불가 |
 | 업로드 | 8MB 제한, 실제 디코딩으로 형식 확인, WebP 재인코딩(메타데이터 제거), 무작위 키, 전시관당 10장 |
 | 비공개 이미지 | `/api/files/*` 가 전시관 공개 여부와 주인을 확인 |
 | 입력 검증 | 모든 본문을 zod 로 검증. ID 는 허용 문자만 통과 |
@@ -134,7 +138,9 @@ src/
 - 시작할 때 `data/galleries.ts` 는 번들된 운영자 시드로 채워져 있고, 곧바로 `GET /api/galleries` 결과로 교체됩니다. API 가 없으면 시드로 계속 동작합니다 (D-033).
 - 목록에 없는 전시관 주소(방금 만든 것, 내 비공개 전시관)는 `GET /api/galleries/:id` 로 따로 받습니다. 없으면 "찾을 수 없음".
 - 전시관을 만들거나 고치면 캐시에 반영하고 `dataVersion` 을 올립니다. 거리의 부지, 건물 간판, 전시관 내부가 이 값을 보고 다시 그려집니다.
-- 로그인 상태는 `api/auth.ts`. 세션 쿠키는 HttpOnly 라 자바스크립트는 사용자 정보만 가집니다.
+- **예시와 서버 데이터의 구분** (D-060): `store.ts` 의 `gallerySource`(example·server)와 `serverReachable` 로 지금 보이는 전시관의 출처와 연결 상태를 알고, 예시를 보여 주거나 연결이 끊긴 동안 화면 위에 안내를 띄웁니다 (`ui/Hud.tsx` 의 `DataNotice`). `api/client.ts` 가 모든 요청의 결과로 `serverReachable` 을 갱신하고(연결 실패·5xx 는 false), 끊긴 동안 `App.tsx` 가 15초마다 다시 시도합니다.
+- **저장 실패 표시** (D-061): 폼은 서버 응답을 받은 뒤에만 화면에 반영하고 실패하면 오류 문구를 보여 줍니다. 캐릭터 외형은 먼저 화면·localStorage 에 적용한 뒤 계정에 저장하므로, 저장 결과(`api/auth.ts` 의 `avatarSync`)를 꾸미기 화면에 보여 줍니다. 저장 요청이 401 이면 로그인 화면으로 바꿉니다.
+- 로그인 상태는 `api/auth.ts`. 세션 쿠키는 HttpOnly 라 자바스크립트는 사용자 정보만 가집니다. 이메일 인증 전(`user.emailVerified === false`)에는 "내 전시관" 패널이 전시관 폼 대신 인증 안내를 보여 줍니다. 메일의 링크(`/verify-email`, `/reset-password`)로 들어오면 광장 위에 패널이 열려 토큰을 처리합니다.
 - 캐릭터 외형: 비회원은 localStorage, 로그인하면 계정의 외형을 받아 적용하고, 바꿀 때마다 `PATCH /api/me` 로 저장합니다. 가입할 때는 지금 외형을 함께 보냅니다 (D-035).
 
 ### 5.2 장면과 라우팅

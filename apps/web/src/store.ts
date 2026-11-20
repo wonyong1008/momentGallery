@@ -78,6 +78,12 @@ interface GameState {
   /** 전시관 데이터가 바뀔 때마다 올라가는 번호 (목록·거리·전시관 장면이 다시 그려진다) */
   dataVersion: number;
   bumpData: () => void;
+  /** 지금 보여 주는 전시관이 어디서 왔는지. 'example' 은 앱에 들어 있는 예시(운영자 전시관)이고 서버 데이터가 아니다 */
+  gallerySource: 'example' | 'server';
+  setGallerySource: (source: 'example' | 'server') => void;
+  /** 마지막 API 요청이 서버에 닿았는지. 아직 요청한 적이 없으면 null */
+  serverReachable: boolean | null;
+  setServerReachable: (ok: boolean) => void;
 }
 
 export const useGame = create<GameState>((set) => ({
@@ -98,6 +104,10 @@ export const useGame = create<GameState>((set) => ({
   },
   dataVersion: 0,
   bumpData: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
+  gallerySource: 'example',
+  setGallerySource: (gallerySource) => set({ gallerySource }),
+  serverReachable: null,
+  setServerReachable: (ok) => set((s) => (s.serverReachable === ok ? s : { serverReachable: ok })),
   time: devParam('time', isTimeOfDay, DEFAULT_TIME),
   season: devParam('season', isSeason, DEFAULT_SEASON),
   setEnvironment: (env) => set((s) => ({ time: env.time ?? s.time, season: env.season ?? s.season })),

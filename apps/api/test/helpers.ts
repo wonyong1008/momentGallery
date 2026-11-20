@@ -1,12 +1,13 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll } from 'vitest';
 import type { GalleryDto, UserDto } from '@gallery-town/shared';
 import { createApp } from '../src/app';
 import { db, pool } from '../src/db/client';
+import { users } from '../src/db/schema';
 import { seedCategories } from '../src/db/seed';
 import { env } from '../src/env';
 import type { Mail, Mailer } from '../src/lib/mailer';
@@ -40,7 +41,7 @@ export async function resetDb(): Promise<void> {
   const name = databaseNameOf(env.DATABASE_URL);
   if (!name.endsWith('_test')) throw new Error(`테스트 DB 가 아닌 곳을 비우려 했습니다: ${name}`);
   await db.execute(
-    sql`truncate table users, auth_identities, sessions, password_reset_tokens, categories, galleries, artworks, gallery_layouts restart identity cascade`,
+    sql`truncate table users, auth_identities, sessions, password_reset_tokens, email_verification_tokens, categories, galleries, artworks, gallery_layouts restart identity cascade`,
   );
   await seedCategories();
   rateLimit.reset();
@@ -104,13 +105,20 @@ export class Client {
 let userSeq = 0;
 export const PASSWORD = 'correct-horse-battery';
 
-/** 가입까지 마친 클라이언트 */
-export async function signUp(app: TestApp, overrides: Record<string, unknown> = {}): Promise<{ client: Client; user: UserDto; email: string }> {
+/**
+ * 가입까지 마친 클라이언트. 대부분의 테스트는 전시관을 만들어야 하므로 이메일 인증까지 끝난 상태로 돌려준다
+ * (인증 흐름 자체는 auth.test.ts 가 메일의 링크로 검증한다). 인증 전 상태가 필요하면 verified: false.
+ */
+export async function signUp(app: TestApp, overrides: Record<string, unknown> = {}, options: { verified?: boolean } = {}): Promise<{ client: Client; user: UserDto; email: string }> {
   const client = new Client(app);
   const email = `user${++userSeq}-${Date.now()}@example.com`;
   const res = await client.post('/api/auth/signup', { email, password: PASSWORD, nickname: `회원${userSeq}`, ...overrides });
   if (res.status !== 201) throw new Error(`signup failed: ${res.status} ${await res.text()}`);
-  const { user } = (await res.json()) as { user: UserDto };
+  let { user } = (await res.json()) as { user: UserDto };
+  if (options.verified ?? true) {
+    await db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, user.id));
+    user = { ...user, emailVerified: true };
+  }
   return { client, user, email: user.email };
 }
 

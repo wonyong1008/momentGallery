@@ -905,3 +905,52 @@ button.danger {
     animation: none;
   }
 }
+
+/* 이메일 인증 안내 */
+.verify-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-bottom: 14px;
+}
+.verify-box h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.verify-box p {
+  margin: 0;
+}
+.verify-box strong {
+  word-break: break-all;
+}
+.verify-result {
+  margin-bottom: 12px !important;
+}
+
+/* 예시 데이터·연결 끊김 안내 (화면 위쪽 가운데) */
+.data-notice {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(92vw, 560px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.data-notice i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffb347;
+}

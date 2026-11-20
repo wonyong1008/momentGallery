@@ -5,7 +5,7 @@
 ## 공통
 
 - 기본 경로 `/api`, JSON, UTF-8. 로컬 주소 `http://127.0.0.1:8787`. 웹 개발 서버(5173)가 `/api` 를 이쪽으로 넘겨주므로 브라우저에서는 같은 출처입니다.
-- **인증**: 로그인하면 세션 쿠키 `gt_session` 을 받습니다 (HttpOnly, SameSite=Lax, Path=/, 30일, 운영 환경에서는 Secure). 남은 수명이 절반 아래로 내려가면 자동으로 연장됩니다. 아래 표에서 🔒 는 로그인 필요.
+- **인증**: 로그인하면 세션 쿠키 `gt_session` 을 받습니다 (HttpOnly, SameSite=Lax, Path=/, 30일, 운영 환경에서는 Secure). 남은 수명이 절반 아래로 내려가면 자동으로 연장됩니다. 아래 표에서 🔒 는 로그인 필요. 전시관·작품을 만들고 고치는 요청은 이메일 인증까지 필요합니다 (아래 "이메일 인증").
 - **CSRF**: `POST·PUT·PATCH·DELETE` 요청에 `Origin` 헤더가 있으면 `WEB_ORIGIN` 목록에 있어야 합니다. 아니면 403. CORS 는 켜져 있지 않습니다.
 - **본문 크기**: JSON 은 64KB, 이미지 업로드는 8MB 까지.
 - **오류 형식**: `{ "error": { "code": "…", "message": "한국어 설명" } }`
@@ -13,12 +13,14 @@
 | 코드 | 상태 | 뜻 |
 | --- | --- | --- |
 | `BAD_REQUEST` | 400 | 입력값이 올바르지 않음 (현재 비밀번호가 틀린 경우 포함) |
-| `INVALID_TOKEN` | 400 | 재설정 링크가 만료됐거나 이미 사용됨 |
+| `INVALID_TOKEN` | 400 | 재설정·인증 링크가 만료됐거나 이미 사용됨 |
 | `UNAUTHORIZED` | 401 | 로그인 필요 |
 | `INVALID_CREDENTIALS` | 401 | 이메일 또는 비밀번호가 틀림 (어느 쪽인지 구분하지 않음) |
 | `FORBIDDEN` | 403 | 남의 공개 전시관·작품 수정, 허용되지 않은 출처 |
+| `EMAIL_NOT_VERIFIED` | 403 | 이메일 인증 전의 회원이 전시관·작품을 만들거나 고치려 함 |
 | `NOT_FOUND` | 404 | 없음. **남의 비공개 전시관도 404** (존재를 드러내지 않음) |
 | `EMAIL_TAKEN` | 409 | 이미 가입된 이메일 |
+| `ALREADY_VERIFIED` | 409 | 이미 인증한 회원이 인증 메일을 다시 요청함 |
 | `GALLERY_LIMIT` | 409 | 전시관 수 제한 초과 (지금은 회원당 1개) |
 | `ARTWORK_LIMIT` | 409 | 작품 수 제한 초과 (전시관당 10점) |
 | `SLOT_TAKEN` | 409 | 업로드 때 지정한 자리에 이미 작품이 있음 |
@@ -33,17 +35,28 @@
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `POST /auth/signup` | `{email, password, nickname, avatar?}` | 201 `{user}` + 세션 쿠키. 409 `EMAIL_TAKEN` |
+| `POST /auth/signup` | `{email, password, nickname, avatar?}` | 201 `{user}` + 세션 쿠키 (`user.emailVerified` 는 false). 인증 메일을 보냄. 409 `EMAIL_TAKEN` |
 | `POST /auth/login` | `{email, password}` | 200 `{user}` + 세션 쿠키. 401 `INVALID_CREDENTIALS` |
 | `POST /auth/logout` | — | 204 (세션 삭제) |
 | `GET /auth/session` | — | `{user}` 또는 `{user: null}` |
 | `POST /auth/password-reset/request` | `{email}` | 항상 204 (가입 여부를 알려주지 않음). 가입된 주소면 30분짜리 링크를 메일로 보냄 |
-| `POST /auth/password-reset/confirm` | `{token, newPassword}` | 204. 그 사용자의 모든 세션이 끊김. 400 `INVALID_TOKEN` |
+| `POST /auth/password-reset/confirm` | `{token, newPassword}` | 204. 그 사용자의 모든 세션이 끊기고, 이메일도 인증된 것으로 처리됨. 400 `INVALID_TOKEN` |
+| `POST /auth/email-verification/confirm` | `{token}` | 204. 로그인하지 않은 브라우저에서도 됨. 400 `INVALID_TOKEN` |
+| `POST /auth/email-verification/resend` 🔒 | — | 204 (새 링크 발송, 이전 링크는 무효). 409 `ALREADY_VERIFIED`, 429 |
 
-- 비밀번호 8~128자, 별명 2~20자, 이메일은 소문자로 정규화합니다. `avatar` 는 `{bodyType, hairStyle, hairColor, topColor, pantsColor, shoesColor}` 이고 생략하면 기본 외형입니다. 색 네 가지는 팔레트 값이어야 하고, `bodyType`(`male`·`female`)과 `hairStyle`(`short`·`long`)은 생략하면 기본값으로 채우되 목록에 없는 값이면 400 입니다. 응답의 `avatar` 에는 항상 여섯 값이 모두 들어 있습니다.
+- 비밀번호 8~128자, 별명 2~20자, 이메일은 소문자로 정규화합니다. `avatar` 는 `{bodyType, hairStyle, hairColor, topColor, pantsColor, shoesColor}` 이고 생략하면 기본 외형입니다. 색 네 가지는 팔레트 값이어야 하고, `bodyType`(`male`·`female`)과 `hairStyle`(`short`·`long`)은 생략하면 기본값으로 채우되 목록에 없는 값이면 400 입니다. 응답의 `avatar` 에는 항상 여섯 값이 모두 들어 있습니다. `UserDto` 는 `{id, email, nickname, avatar, emailVerified, createdAt}` 입니다.
 - 비밀번호는 Argon2id 해시로만 저장합니다.
 - 요청 제한: 가입·로그인·재설정 요청은 IP 당 분당 10회, IP+이메일 당 분당 5회.
-- 재설정 링크: `{WEB_ORIGIN 의 첫 주소}/reset-password?token=…`. 새로 요청하면 이전 미사용 링크는 무효가 되고, 링크는 한 번만 쓸 수 있습니다.
+- 재설정 링크: `{WEB_ORIGIN 의 첫 주소}/reset-password?token=…`. 새로 요청하면 이전 링크는 무효가 되고, 링크는 한 번만 쓸 수 있습니다.
+
+### 이메일 인증
+
+- 가입하면 `{WEB_ORIGIN 의 첫 주소}/verify-email?token=…` 링크가 담긴 메일을 보냅니다. 웹의 그 페이지가 토큰을 `POST /auth/email-verification/confirm` 으로 보냅니다.
+- 토큰: 256비트 무작위 값, DB 에는 SHA-256 만 저장, 24시간, 한 번만 사용. 다시 보내면 이전 링크는 쓸 수 없습니다. 토큰을 발급한 뒤 계정의 이메일이 달라졌다면 그 토큰으로는 인증되지 않습니다.
+- 요청 제한: 다시 보내기는 회원당 1분에 1번·1시간에 5번, 확인은 IP 당 분당 10번.
+- 메일 발송이 실패해도 가입은 됩니다. 로그인한 뒤 다시 보내기로 복구합니다.
+- **인증 전의 회원이 할 수 있는 것**: 로그인·로그아웃, 둘러보기, 내 정보 조회, 별명·캐릭터 외형 저장, 비밀번호 변경·재설정, 인증 메일 다시 받기.
+- **할 수 없는 것** (403 `EMAIL_NOT_VERIFIED`): `POST·PATCH·DELETE /galleries…`, `PUT /galleries/:id/layout`, `POST /galleries/:id/artworks`, `PATCH·DELETE /artworks/:id`. 로그인하지 않았으면 401 이 먼저입니다.
 
 ## 내 정보 🔒
 
@@ -110,7 +123,7 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 ## 아직 없는 것
 
-신고·관리자 API, 이메일 인증, 소셜 로그인, 목록 페이지 나누기, 이웃 전시관 추천.
+신고·관리자 API, 이메일 주소 변경, 소셜 로그인, 목록 페이지 나누기, 이웃 전시관 추천.
 
 ## 실시간 (WebSocket) — 계획, 미구현
 

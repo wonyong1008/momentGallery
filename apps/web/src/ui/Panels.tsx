@@ -13,6 +13,7 @@ import {
   type AvatarHairStyle,
 } from '@gallery-town/shared';
 import { QUALITY_LEVELS, type QualityLevel } from '../game/quality';
+import { saveAvatarToAccount, useAuth } from '../api/auth';
 import { useGame, type PanelId } from '../store';
 import { AccountPanel } from './AccountPanel';
 import { AvatarPreview } from './AvatarPreview';
@@ -112,6 +113,8 @@ function CharacterPanel() {
     <div className="avatar-editor">
       <AvatarPreview avatar={avatar} />
       <div className="avatar-parts">
+        {/* 저장 결과는 스크롤하지 않아도 보이는 맨 위에 둔다 (실패를 놓치지 않게) */}
+        <AvatarSaveStatus />
         <fieldset>
           <legend>기본형</legend>
           <div className="choices" role="radiogroup" aria-label="기본형">
@@ -165,9 +168,30 @@ function CharacterPanel() {
             </div>
           </fieldset>
         ))}
-        <p className="panel-note">고른 모습은 바로 적용되고 이 브라우저에 저장됩니다. 로그인하면 계정에도 저장되어 다른 기기에서 같은 모습으로 나타납니다.</p>
       </div>
     </div>
+  );
+}
+
+/** 고른 모습이 어디에 저장됐는지. 계정 저장이 실패하면 숨기지 않고 알린다. */
+function AvatarSaveStatus() {
+  const loggedIn = useAuth((s) => Boolean(s.user));
+  const sync = useAuth((s) => s.avatarSync);
+  if (!loggedIn) return <p className="panel-note">고른 모습은 바로 적용되고 이 브라우저에 저장됩니다. 로그인하면 계정에도 저장되어 다른 기기에서 같은 모습으로 나타납니다.</p>;
+  if (sync === 'failed') {
+    return (
+      <p className="form-error" role="alert">
+        계정에 저장하지 못했습니다. 지금 모습은 이 브라우저에만 남아 있습니다.{' '}
+        <button type="button" className="link" onClick={() => saveAvatarToAccount(useGame.getState().avatar)}>
+          다시 저장
+        </button>
+      </p>
+    );
+  }
+  return (
+    <p className="panel-note" role="status">
+      {sync === 'saving' ? '계정에 저장하는 중…' : sync === 'saved' ? '계정에 저장했습니다. 다른 기기에서도 같은 모습으로 나타납니다.' : '고른 모습은 바로 적용되고 계정에 저장됩니다.'}
+    </p>
   );
 }
 

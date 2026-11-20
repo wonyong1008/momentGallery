@@ -8,7 +8,7 @@ import { artworkOrder, requireOwnedArtwork, toArtworkDtos } from '../galleryData
 import { notFound } from '../lib/errors';
 import { resolveSlots } from '../lib/slots';
 import type { Storage } from '../lib/storage';
-import { currentUser, requireAuth, type AppEnv } from '../session';
+import { currentUser, requireVerified, type AppEnv } from '../session';
 import { artworkFields, onInvalid } from '../validation';
 import { lockGallery, touchGallery } from './galleries';
 
@@ -21,7 +21,7 @@ const patchSchema = z.object({
 
 export function artworkRoutes(deps: { storage: Storage }) {
   const app = new Hono<AppEnv>();
-  app.use(requireAuth);
+  app.use(requireVerified);
 
   app.patch('/:id', zValidator('json', patchSchema, onInvalid), async (c) => {
     const { artwork, gallery } = await requireOwnedArtwork(c.req.param('id'), currentUser(c));

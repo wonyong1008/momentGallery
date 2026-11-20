@@ -1,6 +1,7 @@
 // 백엔드(apps/api) 호출. 개발 서버가 /api 를 API 서버로 넘겨주므로 브라우저에는 같은 출처로 보이고,
 // 로그인 세션은 HttpOnly 쿠키로 오간다 (자바스크립트에서 토큰을 다루지 않는다).
 import type { ArtworkDto, AvatarCustomization, CategoryId, ExteriorStyle, GalleryDto, GalleryLayoutData, InteriorTheme, UserDto } from '@gallery-town/shared';
+import { useGame } from '../store';
 
 export class ApiError extends Error {
   constructor(
@@ -12,8 +13,15 @@ export class ApiError extends Error {
   }
 }
 
+let onSessionLost: (() => void) | null = null;
+/** 로그인이 필요한 요청이 401 로 거절됐을 때(세션 만료 등) 부를 함수를 등록한다. */
+export function setSessionLostHandler(fn: () => void): void {
+  onSessionLost = fn;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData;
+  const reachable = (ok: boolean) => useGame.getState().setServerReachable(ok);
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -23,14 +31,22 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, 'NETWORK', '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.');
+    reachable(false);
+    throw new ApiError(0, 'NETWORK', '서버에 연결할 수 없습니다. 저장되지 않았습니다. 잠시 후 다시 시도해 주세요.');
   }
+  // 5xx 는 서버(또는 그 뒤의 DB)가 요청을 처리하지 못한 것이다. 화면에 "연결 안 됨" 으로 알린다.
+  reachable(res.status < 500);
   if (res.status === 204) return undefined as T;
   const data = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
   if (!res.ok) {
     // 개발 서버의 프록시는 API 서버가 꺼져 있으면 (우리 형식이 아닌) 5xx 를 돌려준다.
     const offline = res.status >= 500 && !data?.error;
-    throw new ApiError(offline ? 0 : res.status, offline ? 'NETWORK' : (data?.error?.code ?? 'ERROR'), data?.error?.message ?? (offline ? '서버에 연결할 수 없습니다.' : '요청을 처리하지 못했습니다.'));
+    if (res.status === 401 && data?.error?.code === 'UNAUTHORIZED') onSessionLost?.();
+    throw new ApiError(
+      offline ? 0 : res.status,
+      offline ? 'NETWORK' : (data?.error?.code ?? 'ERROR'),
+      offline ? '서버에 연결할 수 없습니다. 저장되지 않았습니다. 잠시 후 다시 시도해 주세요.' : res.status >= 500 ? '서버에 문제가 생겨 처리하지 못했습니다. 저장되지 않았습니다. 잠시 후 다시 시도해 주세요.' : (data?.error?.message ?? '요청을 처리하지 못했습니다.'),
+    );
   }
   return data as T;
 }
@@ -59,6 +75,8 @@ export const api = {
   changePassword: (input: { currentPassword: string; newPassword: string }) => request<void>('POST', '/me/password', input),
   requestPasswordReset: (email: string) => request<void>('POST', '/auth/password-reset/request', { email }),
   confirmPasswordReset: (token: string, newPassword: string) => request<void>('POST', '/auth/password-reset/confirm', { token, newPassword }),
+  confirmEmailVerification: (token: string) => request<void>('POST', '/auth/email-verification/confirm', { token }),
+  resendEmailVerification: () => request<void>('POST', '/auth/email-verification/resend'),
 
   galleries: () => request<{ galleries: GalleryDto[] } | GalleryDto[]>('GET', '/galleries').then(unwrapList),
   gallery: (id: string) => request<GalleryDto>('GET', `/galleries/${encodeURIComponent(id)}`),

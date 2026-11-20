@@ -5,18 +5,22 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { z } from 'zod';
 import { DEFAULT_AVATAR } from '@gallery-town/shared';
 import { db } from '../db/client';
-import { authIdentities, passwordResetTokens, sessions, users } from '../db/schema';
+import { authIdentities, emailVerificationTokens, passwordResetTokens, sessions, users } from '../db/schema';
 import { env } from '../env';
 import { burnPasswordCheck, hashPassword, randomToken, sha256Hex, verifyPassword } from '../lib/crypto';
 import { ApiError, conflict, isUniqueViolation } from '../lib/errors';
 import type { Mailer } from '../lib/mailer';
 import { rateLimit } from '../lib/rateLimit';
-import { endSession, startSession, toUserDto, type AppEnv } from '../session';
+import { currentUser, endSession, requireAuth, startSession, toUserDto, type AppEnv } from '../session';
 import { avatarSchema, emailSchema, nicknameSchema, onInvalid, passwordSchema } from '../validation';
 
 const RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
+export const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 export const PER_IP_PER_MINUTE = 10;
 const PER_IP_EMAIL_PER_MINUTE = 5;
+/** 인증 메일 재발송: 한 번 보내면 1분 뒤에 다시, 한 시간에 5번까지 */
+const VERIFY_RESEND_COOLDOWN_MS = 60 * 1000;
+const VERIFY_RESEND_PER_HOUR = 5;
 
 /** 접속 주소. 프록시 헤더(X-Forwarded-For)는 믿지 않는다 — 운영에서 프록시 뒤에 둘 때 다시 정한다. */
 function clientIp(c: Context): string {
@@ -35,6 +39,31 @@ const limitByIpAndEmail = (scope: string, c: Context, email: string) => rateLimi
 
 const invalidCredentials = () => new ApiError(401, 'INVALID_CREDENTIALS', '이메일 또는 비밀번호가 올바르지 않습니다.');
 const emailTaken = () => conflict('EMAIL_TAKEN', '이미 가입된 이메일입니다.');
+
+const invalidVerifyToken = () => new ApiError(400, 'INVALID_TOKEN', '인증 링크가 만료되었거나 이미 사용되었습니다. 인증 메일을 다시 받아 주세요.');
+
+/**
+ * 이메일 인증 토큰을 새로 만든다. 그 회원의 이전 토큰은 모두 지워 가장 최근 링크만 쓸 수 있게 한다.
+ * DB 에는 해시만 넣고, 메일에 실을 원본 토큰을 돌려준다.
+ */
+async function createVerificationToken(executor: Pick<typeof db, 'insert' | 'delete'>, user: { id: string; email: string }): Promise<string> {
+  const token = randomToken();
+  await executor.delete(emailVerificationTokens).where(eq(emailVerificationTokens.userId, user.id));
+  await executor.insert(emailVerificationTokens).values({ tokenHash: sha256Hex(token), userId: user.id, email: user.email, expiresAt: new Date(Date.now() + VERIFY_TOKEN_TTL_MS) });
+  return token;
+}
+
+/** 인증 메일을 보낸다. 발송이 늦거나 실패해도 요청은 기다리지 않는다 (다시 보내기로 복구할 수 있다). */
+function sendVerificationMail(mailer: Mailer, email: string, token: string): void {
+  const link = `${env.primaryWebOrigin}/verify-email?token=${token}`;
+  void mailer
+    .send({
+      to: email,
+      subject: '[Gallery Town] 이메일 주소를 확인해 주세요',
+      text: `Gallery Town 에 가입해 주셔서 감사합니다. 아래 링크를 눌러 이메일 주소를 확인해 주세요. 링크는 24시간 동안 한 번만 쓸 수 있습니다.\n\n${link}\n\n가입하신 적이 없다면 이 메일은 무시하셔도 됩니다.`,
+    })
+    .catch((err: unknown) => console.error('[mailer] 이메일 인증 메일 발송 실패:', err));
+}
 
 const emailIdentity = (email: string) => and(eq(authIdentities.provider, 'email'), eq(authIdentities.providerUserId, email));
 
@@ -60,20 +89,23 @@ export function authRoutes(deps: { mailer: Mailer }) {
 
       const passwordHash = await hashPassword(input.password);
       let user;
+      let verifyToken;
       try {
-        user = await db.transaction(async (tx) => {
+        ({ user, verifyToken } = await db.transaction(async (tx) => {
           const [created] = await tx
             .insert(users)
             .values({ email: input.email, nickname: input.nickname, avatar: input.avatar ?? DEFAULT_AVATAR })
             .returning();
           await tx.insert(authIdentities).values({ userId: created!.id, provider: 'email', providerUserId: input.email, passwordHash });
-          return created!;
-        });
+          return { user: created!, verifyToken: await createVerificationToken(tx, created!) };
+        }));
       } catch (err) {
         // 동시에 같은 이메일로 가입한 경우
         if (isUniqueViolation(err)) throw emailTaken();
         throw err;
       }
+      // 가입하면 바로 로그인되지만, 이메일을 확인하기 전에는 전시관을 만들 수 없다 (emailVerified: false)
+      sendVerificationMail(deps.mailer, user.email, verifyToken);
       await startSession(c, user.id);
       return c.json({ user: toUserDto(user) }, 201);
     },
@@ -116,6 +148,38 @@ export function authRoutes(deps: { mailer: Mailer }) {
     return c.json({ user: user ? toUserDto(user) : null });
   });
 
+  // 메일의 링크(웹의 /verify-email)가 이 주소로 토큰을 보낸다. 다른 브라우저에서 열어도 되도록 로그인은 요구하지 않는다.
+  app.post('/email-verification/confirm', limitByIp('verify-confirm'), zValidator('json', z.object({ token: z.string().min(1).max(200) }), onInvalid), async (c) => {
+    const { token } = c.req.valid('json');
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      // 한 번만 쓸 수 있도록 "사용 처리"와 확인을 한 문장으로 한다
+      const [used] = await tx
+        .update(emailVerificationTokens)
+        .set({ usedAt: now })
+        .where(and(eq(emailVerificationTokens.tokenHash, sha256Hex(token)), isNull(emailVerificationTokens.usedAt), gt(emailVerificationTokens.expiresAt, now)))
+        .returning({ userId: emailVerificationTokens.userId, email: emailVerificationTokens.email });
+      if (!used) throw invalidVerifyToken();
+      // 토큰을 발급한 주소가 지금 계정의 주소와 같을 때만 인증한다
+      const [verified] = await tx
+        .update(users)
+        .set({ emailVerifiedAt: now, updatedAt: now })
+        .where(and(eq(users.id, used.userId), eq(users.email, used.email)))
+        .returning({ id: users.id });
+      if (!verified) throw invalidVerifyToken();
+    });
+    return c.body(null, 204);
+  });
+
+  app.post('/email-verification/resend', requireAuth, async (c) => {
+    const user = currentUser(c);
+    if (user.emailVerifiedAt) throw conflict('ALREADY_VERIFIED', '이미 인증된 이메일입니다.');
+    rateLimit.hit(`verify-resend:user:${user.id}`, 1, VERIFY_RESEND_COOLDOWN_MS);
+    rateLimit.hit(`verify-resend-hour:user:${user.id}`, VERIFY_RESEND_PER_HOUR, 60 * 60 * 1000);
+    sendVerificationMail(deps.mailer, user.email, await db.transaction((tx) => createVerificationToken(tx, user)));
+    return c.body(null, 204);
+  });
+
   app.post('/password-reset/request', limitByIp('reset'), zValidator('json', z.object({ email: emailSchema }), onInvalid), async (c) => {
     const { email } = c.req.valid('json');
     limitByIpAndEmail('reset', c, email);
@@ -123,8 +187,8 @@ export function authRoutes(deps: { mailer: Mailer }) {
     const [identity] = await db.select({ userId: authIdentities.userId }).from(authIdentities).where(emailIdentity(email)).limit(1);
     if (identity) {
       const token = randomToken();
-      // 이전에 보낸 미사용 링크는 무효로 한다
-      await db.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, identity.userId), isNull(passwordResetTokens.usedAt)));
+      // 이전에 보낸 링크는 무효로 한다 (이미 쓴 것도 함께 정리)
+      await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, identity.userId));
       await db.insert(passwordResetTokens).values({ tokenHash: sha256Hex(token), userId: identity.userId, expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS) });
       const link = `${env.primaryWebOrigin}/reset-password?token=${token}`;
       // 응답 시간으로 가입 여부가 드러나지 않도록 발송 완료를 기다리지 않는다
@@ -157,6 +221,12 @@ export function authRoutes(deps: { mailer: Mailer }) {
         if (!used) throw new ApiError(400, 'INVALID_TOKEN', '재설정 링크가 만료되었거나 이미 사용되었습니다. 다시 요청해 주세요.');
         await setPassword(tx, used.userId, newPassword);
         await tx.delete(sessions).where(eq(sessions.userId, used.userId));
+        // 재설정 링크는 로그인 이메일로만 보내므로, 링크를 썼다는 것은 그 주소의 주인이라는 뜻이다.
+        // 계정의 이메일이 그 주소와 같고 아직 인증 전이면 함께 인증 처리한다.
+        const [identity] = await tx.select({ email: authIdentities.providerUserId }).from(authIdentities).where(and(eq(authIdentities.userId, used.userId), eq(authIdentities.provider, 'email'))).limit(1);
+        if (identity) {
+          await tx.update(users).set({ emailVerifiedAt: now, updatedAt: now }).where(and(eq(users.id, used.userId), eq(users.email, identity.email), isNull(users.emailVerifiedAt)));
+        }
       });
       return c.body(null, 204);
     },

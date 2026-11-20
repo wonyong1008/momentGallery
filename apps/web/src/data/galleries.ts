@@ -68,14 +68,18 @@ function changed(): void {
   useGame.getState().bumpData();
 }
 
-/** 서버의 공개 전시관 목록으로 바꾼다. 실패하면 번들 시드를 그대로 쓴다. */
+/**
+ * 서버의 공개 전시관 목록으로 바꾼다. 실패하면 지금 보여 주던 것(처음에는 번들된 예시)을 그대로 둔다.
+ * 예시를 보여 주는 동안에는 store 의 gallerySource 가 'example' 이라 화면에 안내가 뜬다.
+ */
 export async function loadGalleriesFromApi(): Promise<boolean> {
   try {
     const list = await api.galleries();
     if (list.length === 0) return false;
-    // 목록에 없는 것(내 비공개 전시관 등 따로 받아 둔 것)은 유지한다.
+    // 목록에 없는 것(내 비공개 전시관 등 따로 받아 둔 것)은 유지한다. 예시 전시관은 모두 공개라 여기서 빠진다.
     const ids = new Set(list.map((g) => g.id));
     GALLERIES = [...list, ...GALLERIES.filter((g) => !ids.has(g.id) && !g.isPublic)];
+    useGame.getState().setGallerySource('server');
     changed();
     return true;
   } catch {

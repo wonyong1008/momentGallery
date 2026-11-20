@@ -4,7 +4,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { NeutralToneMapping } from 'three';
 import { PerformanceMonitor } from '@react-three/drei';
 import { getCategory } from './data/categories';
-import { loadSession, saveAvatarToAccount } from './api/auth';
+import { loadSession, resyncAfterReconnect, saveAvatarToAccount } from './api/auth';
 import { fetchGallery, getGallery, loadGalleriesFromApi } from './data/galleries';
 import type { Category, Gallery } from './data/types';
 import { useKeyboard, useLookControls } from './game/controls';
@@ -17,7 +17,7 @@ import { useGame, useQuality } from './store';
 import { Hud } from './ui/Hud';
 import { Joystick } from './ui/Joystick';
 import { Lightbox } from './ui/Lightbox';
-import { useResetLink } from './ui/AccountPanel';
+import { useMailLinks } from './ui/AccountPanel';
 import { Panels } from './ui/Panels';
 
 /** 세로로 긴 화면(휴대폰)에서는 좌우가 좁게 보이므로 시야각을 넓힌다. */
@@ -32,6 +32,8 @@ function ResponsiveFov() {
   return null;
 }
 
+const RECONNECT_INTERVAL_MS = 15_000;
+
 type Route =
   | { scene: 'plaza' }
   | { scene: 'street'; category: Category }
@@ -42,8 +44,8 @@ type Route =
 
 function parseRoute(pathname: string, missing: ReadonlySet<string>): Route {
   const parts = pathname.split('/').filter(Boolean);
-  // 비밀번호 재설정 링크는 광장 위에 패널을 띄운다.
-  if (parts.length === 0 || pathname === '/reset-password') return { scene: 'plaza' };
+  // 메일의 링크(비밀번호 재설정, 이메일 인증)는 광장 위에 패널을 띄운다.
+  if (parts.length === 0 || pathname === '/reset-password' || pathname === '/verify-email') return { scene: 'plaza' };
   if (parts.length === 2 && parts[0] === 'street') {
     const category = getCategory(parts[1]);
     if (category) return { scene: 'street', category };
@@ -80,7 +82,7 @@ export function App() {
 
   useKeyboard();
   useLookControls(stage);
-  useResetLink();
+  useMailLinks();
 
   // 시작할 때 로그인 상태와 전시관 목록을 서버에서 받는다. 서버가 없으면 번들된 운영자 전시관만 보인다.
   useEffect(() => {
@@ -91,6 +93,19 @@ export function App() {
       if (s.avatar !== prev.avatar) saveAvatarToAccount(s.avatar);
     });
   }, []);
+
+  // 서버에 닿지 않는 동안에는 주기적으로 다시 시도한다. 돌아오면 예시 데이터가 서버 데이터로 바뀌고 로그인도 복구된다.
+  const serverReachable = useGame((s) => s.serverReachable);
+  useEffect(() => {
+    if (serverReachable !== false) return;
+    const timer = window.setInterval(() => {
+      // 목록 요청이 성공하면 serverReachable 이 true 로 바뀐다. 그때 로그인 상태도 다시 맞춘다.
+      void loadGalleriesFromApi().then(() => {
+        if (useGame.getState().serverReachable) void resyncAfterReconnect();
+      });
+    }, RECONNECT_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [serverReachable]);
 
   // 목록에 없는 전시관(방금 만든 것, 내 비공개 전시관, 다른 사람의 새 전시관)은 서버에 직접 물어본다.
   useEffect(() => {

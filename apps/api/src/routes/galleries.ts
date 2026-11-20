@@ -12,7 +12,7 @@ import { badRequest, conflict, errorBody, notFound, payloadTooLarge } from '../l
 import { processUploadedImage } from '../lib/images';
 import { lowestFreeSlot, resolveSlots } from '../lib/slots';
 import type { Storage } from '../lib/storage';
-import { currentUser, requireAuth, type AppEnv } from '../session';
+import { currentUser, requireVerified, type AppEnv } from '../session';
 import { FRAME_STYLES } from '@gallery-town/shared';
 import { artworkFields, galleryFields, onInvalid } from '../validation';
 
@@ -53,7 +53,7 @@ export function galleryRoutes(deps: { storage: Storage }) {
     return c.json(await loadGalleryDto(gallery.id));
   });
 
-  app.post('/', requireAuth, zValidator('json', createSchema, onInvalid), async (c) => {
+  app.post('/', requireVerified, zValidator('json', createSchema, onInvalid), async (c) => {
     const user = currentUser(c);
     const input = c.req.valid('json');
     const id = `g_${randomUrlSafe(9)}`;
@@ -80,7 +80,7 @@ export function galleryRoutes(deps: { storage: Storage }) {
     return c.json(await loadGalleryDto(id), 201);
   });
 
-  app.patch('/:id', requireAuth, zValidator('json', patchSchema, onInvalid), async (c) => {
+  app.patch('/:id', requireVerified, zValidator('json', patchSchema, onInvalid), async (c) => {
     const gallery = await requireOwnedGallery(c.req.param('id'), currentUser(c));
     const input = c.req.valid('json');
     await db
@@ -99,7 +99,7 @@ export function galleryRoutes(deps: { storage: Storage }) {
     return c.json(await loadGalleryDto(gallery.id));
   });
 
-  app.delete('/:id', requireAuth, async (c) => {
+  app.delete('/:id', requireVerified, async (c) => {
     const gallery = await requireOwnedGallery(c.req.param('id'), currentUser(c));
     const keys = await db.transaction(async (tx) => {
       await lockGallery(tx, gallery.id);
@@ -112,7 +112,7 @@ export function galleryRoutes(deps: { storage: Storage }) {
     return c.body(null, 204);
   });
 
-  app.put('/:id/layout', requireAuth, zValidator('json', layoutSchema, onInvalid), async (c) => {
+  app.put('/:id/layout', requireVerified, zValidator('json', layoutSchema, onInvalid), async (c) => {
     const gallery = await requireOwnedGallery(c.req.param('id'), currentUser(c));
     const input = c.req.valid('json');
     await db.transaction(async (tx) => {
@@ -144,7 +144,7 @@ export function galleryRoutes(deps: { storage: Storage }) {
 
   app.post(
     '/:id/artworks',
-    requireAuth,
+    requireVerified,
     // 본문을 읽는 동안 크기를 센다. 파일 외 필드와 multipart 구분선 몫으로 조금 여유를 둔다.
     bodyLimit({ maxSize: LIMITS.uploadMaxBytes + 64 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE', uploadTooLarge().message), 413) }),
     async (c) => {

@@ -23,6 +23,7 @@
 - `packages/shared`: 주제·테마·팔레트·제한·DTO 의 단일 출처. 웹과 API 모두 여기서 가져온다. 목록을 한쪽에만 따로 적지 않는다.
 - `apps/api`: `createApp({storage, mailer})`(app.ts)와 서버 기동(server.ts)이 분리되어 있고 테스트는 `app.request()` 로 부른다. 계층을 더 만들지 않는다 — 추상화는 `Storage`, `Mailer` 둘뿐.
   - 인증: 세션 쿠키 `gt_session`(HttpOnly, SameSite=Lax), DB 에는 토큰 해시만. 상태 변경 요청은 Origin 허용 목록 검사(app.ts). 로그인 실패는 계정 유무를 드러내지 않는다.
+  - 이메일 인증: 전시관·작품을 만들고 고치는 라우트는 `requireVerified`(session.ts)를 쓴다 — 로그인 전 401, 인증 전 403 `EMAIL_NOT_VERIFIED`. 새 쓰기 라우트를 더할 때 `requireAuth` 로 충분한지(내 정보류) `requireVerified` 가 필요한지(남에게 보이는 콘텐츠) 정한다 (D-055). 메일로 보내는 토큰(인증·재설정)은 `randomToken()` 으로 만들고 DB 에는 `sha256Hex` 만 넣으며, 1회용·만료·요청 제한을 함께 둔다 (D-056).
   - 권한: 남의 것을 고치려 하면 비공개는 404, 공개는 403 (`galleryData.ts`).
   - 업로드: `lib/images.ts` 가 실제 디코딩으로 형식을 확인하고 WebP 로 다시 인코딩한다. 파일은 `/api/files/*` 로만 제공.
   - 요청 로그: `lib/requestLog.ts` 가 요청마다 한 줄(메서드·경로·상태·시간)을 남긴다. 쿼리 문자열·헤더·본문은 로그에 넣지 않는다 (D-052). 테스트에서는 꺼진다.
@@ -30,6 +31,7 @@
 - `apps/web/src/game/` 은 three.js·React 없이 동작하는 순수 로직이고 단위 테스트 대상이다. 장면의 좌표·충돌체·NPC 경로는 `game/layouts/*` 에서만 정의한다.
 - 전시관 데이터는 `data/galleries.ts` 를 통해서만 읽고 쓴다. 번들 시드로 시작해 API 데이터로 교체되고, 바뀌면 `dataVersion` 이 올라가 장면이 다시 그려진다.
 - 캔버스(R3F) 안에서는 라우터 훅을 쓰지 않는다. 장면 전환은 `game/nav.ts`.
+- 저장 실패를 숨기지 않는다. 서버 응답을 받기 전에 화면에 먼저 반영하는 값(지금은 캐릭터 외형)은 저장 결과를 화면에 보여 준다 (`api/auth.ts` 의 `avatarSync`). 예시 데이터를 보여 주는 중인지와 서버 연결 상태는 `store.ts` 의 `gallerySource`·`serverReachable` 이고 `api/client.ts` 가 갱신한다 (D-060, D-061).
 - 매 프레임 바뀌는 값은 모듈 객체(`game/input.ts`, `game/playerState.ts`), UI·설정 상태는 zustand(`store.ts`), 로그인 상태는 `api/auth.ts`.
 - 캐릭터는 플레이어·NPC 모두 `three/CharacterCrowd.tsx`(관절 단위 조각별 InstancedMesh), 모델은 `three/avatarGeometry.ts`(코드로 만든 것, 치수는 `game/characterDims.ts`). 색·체형·헤어스타일은 인스턴스별 값으로만 바꾼다 — 캐릭터마다 재질이나 지오메트리를 만들지 않는다. 걸음 빠르기는 `game/gait.ts`.
 - 외형 항목(체형, 헤어스타일, 팔레트)을 늘릴 때는 `packages/shared` 의 목록에 더한다. 서버가 같은 목록으로 검증하고, 저장된 값이 남아 있으므로 팔레트 색은 빼지 않는다.
@@ -42,9 +44,11 @@
 ## 검증 요령
 
 - 개발 모드 콘솔: `__gt`(플레이어 위치·입력·스토어), `__gl`(렌더러), `await __perf()`(FPS·드로우콜·텍스처 메모리).
+- 메일 확인: 로컬 메일은 Mailpit(<http://127.0.0.1:8025>, API 는 `/api/v1/messages`)이 받는다. `.env` 에 `SMTP_HOST=127.0.0.1` 이 있어야 하고, 없으면 API 서버 콘솔에 출력된다. API 테스트의 `signUp()` 은 이메일 인증까지 끝난 회원을 돌려준다 (인증 전 상태는 `signUp(app, {}, { verified: false })`).
+- 브라우저 콘솔에서 앱 모듈을 잘못된 주소로 `import()` 하면 모듈이 하나 더 생겨 로그인 상태 처리(401 처리기 등)가 엉킨다. 검증은 화면 조작과 `__gt` 로 한다.
 - API·DB 확인: `curl http://127.0.0.1:8787/api/health` → `{"status":"ok","db":"ok"}` (DB 에 닿지 않으면 503). `.claude/launch.json` 에 `web`(5173)과 `api`(8787) 실행 구성이 있다.
 - 임시로 저장소를 하나 더 클론해 Docker 를 올릴 때는 폴더 이름을 다르게 한다. Compose 프로젝트·볼륨 이름이 폴더 이름에서 오므로 같으면 개발용 볼륨을 함께 쓰게 되고, 포트(5432·1025·8025)가 겹치므로 원래 스택을 먼저 내려야 한다.
-- 브라우저 창이 숨겨져 있으면 프레임이 돌지 않아 캔버스 초기화와 FPS 측정이 안 된다. 창을 띄운 상태에서 확인한다.
+- 브라우저 창이 숨겨져 있으면 프레임이 돌지 않아 캔버스 초기화와 FPS 측정이 안 된다(초당 1~2프레임, 로딩 화면에 오래 머묾). 창을 띄운 상태에서 확인한다. Claude 데스크톱 앱의 내장 브라우저라면 미리보기 창을 화면에 띄운 뒤(show_pane preview) `requestAnimationFrame` 이 초당 60번 도는지 먼저 본다.
 - zsh 에서 `GID`, `UID` 는 예약 변수라 스크립트 변수명으로 쓰면 안 된다.
 - 개발 모드에서 `/?time=sunset&season=autumn` 처럼 주소에 붙이면 다른 시간대·계절 설정을 볼 수 있다.
 - 브라우저 콘솔에서 앱의 모듈을 `import()` 로 불러 검증할 때는 `performance.getEntriesByType('resource')` 에 보이는 실제 주소(`?t=` 포함)를 써야 한다. 주소가 다르면 모듈이 하나 더 만들어져 앱과 상태를 공유하지 않는다.

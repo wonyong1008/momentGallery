@@ -126,6 +126,8 @@ export interface UserDto {
   email: string;
   nickname: string;
   avatar: AvatarCustomization;
+  /** 이메일 주소 소유를 확인했는지. false 면 전시관 만들기·사진 올리기를 할 수 없다 */
+  emailVerified: boolean;
   createdAt: string;
 }
 

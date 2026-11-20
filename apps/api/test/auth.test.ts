@@ -1,12 +1,18 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AVATAR_PALETTE, DEFAULT_AVATAR, type UserDto } from '@gallery-town/shared';
+import { createApp } from '../src/app';
 import { db } from '../src/db/client';
-import { authIdentities, passwordResetTokens, sessions, users } from '../src/db/schema';
+import { authIdentities, emailVerificationTokens, passwordResetTokens, sessions, users } from '../src/db/schema';
 import { sha256Hex } from '../src/lib/crypto';
+import type { Mail, Mailer } from '../src/lib/mailer';
 import { rateLimit } from '../src/lib/rateLimit';
+import { createLocalStorage } from '../src/lib/storage';
 import { SESSION_TTL_MS } from '../src/session';
-import { Client, GALLERY_INPUT, PASSWORD, WEB_ORIGIN, errorCode, makeTestApp, resetDb, signUp } from './helpers';
+import { Client, GALLERY_INPUT, PASSWORD, WEB_ORIGIN, createGallery, errorCode, makeImage, makeTestApp, resetDb, signUp } from './helpers';
 
 const { app, mails } = makeTestApp();
 
@@ -14,6 +20,19 @@ beforeEach(async () => {
   await resetDb();
   mails.length = 0;
 });
+
+/** 메일 서버가 죽은 상황: send 가 실패하는 Mailer 로 만든 앱 */
+function makeFailingMailApp() {
+  let failing = true;
+  const sent: Mail[] = [];
+  const mailer: Mailer = {
+    async send(mail) {
+      if (failing) throw new Error('connect ECONNREFUSED 127.0.0.1:1025');
+      sent.push(mail);
+    },
+  };
+  return { app: createApp({ storage: createLocalStorage(mkdtempSync(path.join(tmpdir(), 'gallery-town-test-'))), mailer }), sent, setFailing: (v: boolean) => (failing = v) };
+}
 
 const sessionUser = async (client: Client) => ((await (await client.get('/api/auth/session')).json()) as { user: UserDto | null }).user;
 
@@ -24,7 +43,8 @@ describe('회원가입', () => {
     expect(res.status).toBe(201);
     const { user } = (await res.json()) as { user: UserDto };
     expect(user).toMatchObject({ email: 'new.user@example.com', nickname: '새회원', avatar: DEFAULT_AVATAR });
-    expect(Object.keys(user).sort()).toEqual(['avatar', 'createdAt', 'email', 'id', 'nickname']);
+    expect(Object.keys(user).sort()).toEqual(['avatar', 'createdAt', 'email', 'emailVerified', 'id', 'nickname']);
+    expect(user.emailVerified).toBe(false);
     expect(client.cookies.has('gt_session')).toBe(true);
     expect((await sessionUser(client))?.id).toBe(user.id);
 
@@ -297,6 +317,7 @@ describe('비밀번호 재설정', () => {
 
   it('메일의 링크로 새 비밀번호를 설정하면 모든 세션이 끊기고, 토큰은 한 번만 쓸 수 있다', async () => {
     const { client, email } = await signUp(app);
+    mails.length = 0; // 가입할 때 온 인증 메일은 여기서 보지 않는다
     const res = await new Client(app).post('/api/auth/password-reset/request', { email: email.toUpperCase() });
     expect(res.status).toBe(204);
     expect(mails).toHaveLength(1);
@@ -351,5 +372,166 @@ describe('비밀번호 재설정', () => {
     expect(second).not.toBe(first);
     expect((await new Client(app).post('/api/auth/password-reset/confirm', { token: first, newPassword: 'reset-password-999' })).status).toBe(400);
     expect((await new Client(app).post('/api/auth/password-reset/confirm', { token: second, newPassword: 'reset-password-999' })).status).toBe(204);
+  });
+});
+
+describe('이메일 인증', () => {
+  const verifyMails = () => mails.filter((m) => m.subject.includes('이메일 주소를 확인'));
+  const tokenOf = (mail: { text: string }) => new URL(mail.text.match(/https?:\/\/\S+/)![0]).searchParams.get('token')!;
+  const confirm = (token: unknown, client = new Client(app)) => client.post('/api/auth/email-verification/confirm', { token });
+
+  it('가입하면 인증 메일이 가고, DB 에는 24시간짜리 토큰의 해시만 남는다', async () => {
+    const { user, email } = await signUp(app, {}, { verified: false });
+    expect(user.emailVerified).toBe(false);
+    expect(verifyMails()).toHaveLength(1);
+    expect(verifyMails()[0]!.to).toBe(email);
+    expect(verifyMails()[0]!.text).toContain(`${WEB_ORIGIN}/verify-email?token=`);
+    const token = tokenOf(verifyMails()[0]!);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/); // 256비트 무작위 값
+
+    const [stored] = await db.select().from(emailVerificationTokens);
+    expect(stored).toMatchObject({ tokenHash: sha256Hex(token), userId: user.id, email, usedAt: null });
+    expect(stored!.tokenHash).not.toBe(token);
+    const ttl = stored!.expiresAt.getTime() - Date.now();
+    expect(ttl).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    expect(ttl).toBeGreaterThan(24 * 60 * 60 * 1000 - 60_000);
+  });
+
+  it('메일의 링크로 인증하면 emailVerified 가 true 가 되고, 로그인하지 않은 브라우저에서 열어도 된다', async () => {
+    const { client } = await signUp(app, {}, { verified: false });
+    const res = await confirm(tokenOf(verifyMails()[0]!)); // 세션 없는 다른 브라우저
+    expect(res.status).toBe(204);
+    expect((await sessionUser(client))!.emailVerified).toBe(true);
+    const [row] = await db.select().from(users);
+    expect(row!.emailVerifiedAt).toBeInstanceOf(Date);
+  });
+
+  it('토큰은 한 번만 쓸 수 있다 (동시에 여러 번 보내도 한 번만 성공)', async () => {
+    await signUp(app, {}, { verified: false });
+    const token = tokenOf(verifyMails()[0]!);
+    const results = await Promise.all([1, 2, 3, 4].map(() => confirm(token)));
+    expect(results.map((r) => r.status).sort()).toEqual([204, 400, 400, 400]);
+    const again = await confirm(token);
+    expect(again.status).toBe(400);
+    expect(await errorCode(again)).toBe('INVALID_TOKEN');
+  });
+
+  it('만료된 토큰, 엉뚱한 토큰, 형식이 틀린 요청은 거부하고 인증 상태는 그대로다', async () => {
+    const { client } = await signUp(app, {}, { verified: false });
+    const token = tokenOf(verifyMails()[0]!);
+    await db.update(emailVerificationTokens).set({ expiresAt: new Date(Date.now() - 1000) });
+
+    const expired = await confirm(token);
+    expect(expired.status).toBe(400);
+    expect(await errorCode(expired)).toBe('INVALID_TOKEN');
+    const bogus = await confirm('not-a-real-token');
+    expect(bogus.status).toBe(400);
+    expect(await errorCode(bogus)).toBe('INVALID_TOKEN');
+    for (const bad of [undefined, '', 'x'.repeat(201), 123]) expect((await confirm(bad)).status).toBe(400);
+    expect((await sessionUser(client))!.emailVerified).toBe(false);
+  });
+
+  it('토큰을 발급한 뒤 계정의 이메일이 달라졌다면 그 토큰으로는 인증되지 않는다', async () => {
+    const { client, user } = await signUp(app, {}, { verified: false });
+    const token = tokenOf(verifyMails()[0]!);
+    await db.update(users).set({ email: 'changed@example.com' }).where(eq(users.id, user.id));
+    expect((await confirm(token)).status).toBe(400);
+    expect((await sessionUser(client))!.emailVerified).toBe(false);
+  });
+
+  it('다시 보내면 새 링크가 가고 이전 링크는 쓸 수 없다', async () => {
+    const { client, user } = await signUp(app, {}, { verified: false });
+    const first = tokenOf(verifyMails()[0]!);
+    const resend = await client.post('/api/auth/email-verification/resend');
+    expect(resend.status).toBe(204);
+    expect(verifyMails()).toHaveLength(2);
+    const second = tokenOf(verifyMails()[1]!);
+    expect(second).not.toBe(first);
+    expect(await db.$count(emailVerificationTokens, eq(emailVerificationTokens.userId, user.id))).toBe(1);
+
+    expect((await confirm(first)).status).toBe(400);
+    expect((await sessionUser(client))!.emailVerified).toBe(false);
+    expect((await confirm(second)).status).toBe(204);
+    expect((await sessionUser(client))!.emailVerified).toBe(true);
+  });
+
+  it('다시 보내기는 로그인이 필요하고, 이미 인증했으면 409 이며 메일을 보내지 않는다', async () => {
+    expect((await new Client(app).post('/api/auth/email-verification/resend')).status).toBe(401);
+
+    const { client } = await signUp(app);
+    mails.length = 0;
+    const res = await client.post('/api/auth/email-verification/resend');
+    expect(res.status).toBe(409);
+    expect(await errorCode(res)).toBe('ALREADY_VERIFIED');
+    expect(mails).toHaveLength(0);
+  });
+
+  it('요청 제한: 다시 보내기는 1분에 한 번, 토큰 확인은 주소당 1분에 10번', async () => {
+    const { client } = await signUp(app, {}, { verified: false });
+    rateLimit.reset();
+    rateLimit.setEnabled(true);
+    expect((await client.post('/api/auth/email-verification/resend')).status).toBe(204);
+    const tooSoon = await client.post('/api/auth/email-verification/resend');
+    expect(tooSoon.status).toBe(429);
+    expect(await errorCode(tooSoon)).toBe('RATE_LIMITED');
+    expect(verifyMails()).toHaveLength(2); // 가입 때 1통 + 다시 보내기 1통. 거절된 요청은 메일을 보내지 않는다
+
+    for (let i = 0; i < 10; i++) expect((await confirm(`guess-${i}`)).status).toBe(400);
+    expect((await confirm(tokenOf(verifyMails()[1]!))).status).toBe(429); // 맞는 토큰이어도 한도를 넘으면 받지 않는다
+    rateLimit.setEnabled(false);
+  });
+
+  it('인증 전에도 로그인·프로필·캐릭터 저장은 되지만, 전시관과 작품을 만들거나 고칠 수는 없다 (403 EMAIL_NOT_VERIFIED)', async () => {
+    const owner = await signUp(app);
+    const gallery = await createGallery(owner.client);
+    const uploaded = (await (await owner.client.upload(gallery.id, await makeImage('png'))).json()) as { id: string };
+
+    const { client, email } = await signUp(app, {}, { verified: false });
+    expect((await new Client(app).post('/api/auth/login', { email, password: PASSWORD })).status).toBe(200);
+    expect((await client.patch('/api/me', { nickname: '인증전회원', avatar: { ...DEFAULT_AVATAR, topColor: AVATAR_PALETTE.topColor[2] } })).status).toBe(200);
+    expect((await client.get('/api/me/galleries')).status).toBe(200);
+    expect((await client.get(`/api/galleries/${gallery.id}`)).status).toBe(200);
+
+    for (const res of [
+      await client.post('/api/galleries', GALLERY_INPUT),
+      await client.patch(`/api/galleries/${gallery.id}`, { title: 'x' }),
+      await client.delete(`/api/galleries/${gallery.id}`),
+      await client.put(`/api/galleries/${gallery.id}/layout`, { slots: {} }),
+      await client.upload(gallery.id, await makeImage('png')),
+      await client.patch(`/api/artworks/${uploaded.id}`, { title: 'x' }),
+      await client.delete(`/api/artworks/${uploaded.id}`),
+    ]) {
+      expect(res.status).toBe(403);
+      expect(await errorCode(res)).toBe('EMAIL_NOT_VERIFIED');
+    }
+
+    // 인증하고 나면 같은 세션으로 바로 만들 수 있다
+    expect((await confirm(tokenOf(verifyMails().at(-1)!))).status).toBe(204);
+    expect((await client.post('/api/galleries', GALLERY_INPUT)).status).toBe(201);
+  });
+
+  it('비밀번호 재설정 링크를 쓰면 그 주소의 주인임이 확인된 것이므로 이메일도 인증된다', async () => {
+    const { email } = await signUp(app, {}, { verified: false });
+    await new Client(app).post('/api/auth/password-reset/request', { email });
+    const resetToken = tokenOf(mails.filter((m) => m.subject.includes('비밀번호 재설정')).at(-1)!);
+    expect((await new Client(app).post('/api/auth/password-reset/confirm', { token: resetToken, newPassword: 'reset-password-999' })).status).toBe(204);
+
+    const client = new Client(app);
+    const login = await client.post('/api/auth/login', { email, password: 'reset-password-999' });
+    expect(((await login.json()) as { user: UserDto }).user.emailVerified).toBe(true);
+    expect((await client.post('/api/galleries', GALLERY_INPUT)).status).toBe(201);
+  });
+
+  it('메일 발송이 실패해도 가입은 되고, 다시 보내기로 복구할 수 있다', async () => {
+    const failing = makeFailingMailApp();
+    const client = new Client(failing.app);
+    const res = await client.post('/api/auth/signup', { email: 'mail-down@example.com', password: PASSWORD, nickname: '메일실패' });
+    expect(res.status).toBe(201);
+    expect(await db.$count(emailVerificationTokens)).toBe(1);
+
+    failing.setFailing(false);
+    expect((await client.post('/api/auth/email-verification/resend')).status).toBe(204);
+    expect(failing.sent).toHaveLength(1);
+    expect((await confirm(tokenOf(failing.sent[0]!))).status).toBe(204);
   });
 });

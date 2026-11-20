@@ -1,7 +1,7 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, type ExteriorStyle, type GalleryDto, type UserDto } from '@gallery-town/shared';
-import { login, logout, signup, useAuth } from '../api/auth';
+import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
 import { loadGalleriesFromApi, removeGallery, upsertGallery } from '../data/galleries';
@@ -61,32 +61,168 @@ function useSubmit() {
   return { busy, run, status };
 }
 
+/** 메일의 링크로 들어왔을 때 주소에 실려 온 토큰 */
+const mailLinkToken = (pathname: string) => (window.location.pathname === pathname ? new URLSearchParams(window.location.search).get('token') : null);
+/** 토큰을 쓴 뒤에는 주소에서 지운다 (새로고침·뒤로 가기로 다시 보내지 않도록, 주소를 복사해도 토큰이 따라가지 않도록). */
+const clearMailLink = () => window.history.replaceState(null, '', '/');
+
 export function AccountPanel() {
   const user = useAuth((s) => s.user);
   const ready = useAuth((s) => s.ready);
   const offline = useAuth((s) => s.offline);
+  // 패널이 열려 있는 동안에는 주소를 정리한 뒤에도 인증 결과를 계속 보여 준다.
+  const [verifyToken] = useState(() => mailLinkToken('/verify-email'));
 
   if (!ready) return <p className="panel-note">로그인 상태를 확인하고 있습니다…</p>;
   if (offline) {
     return (
       <>
         <p>서버에 연결할 수 없어 로그인과 내 전시관 기능을 쓸 수 없습니다.</p>
-        <p className="panel-note">광장과 운영자 전시관은 그대로 둘러볼 수 있습니다. 개발 환경이라면 API 서버(npm run dev:api)와 데이터베이스(npm run db:up)가 켜져 있는지 확인하세요.</p>
+        <p className="panel-note">지금 보이는 전시관은 예시이거나 마지막으로 받아 온 내용입니다. 둘러볼 수는 있지만 저장되지는 않습니다. 연결되면 자동으로 다시 시도합니다.</p>
+        {import.meta.env.DEV && <p className="panel-note">개발 환경: API 서버(npm run dev:api)와 데이터베이스(npm run db:up)가 켜져 있는지 확인하세요.</p>}
       </>
     );
   }
-  if (!user) return <AuthForms />;
   return (
     <>
-      <MyGallery user={user} />
-      <Profile user={user} />
+      {verifyToken && <VerifyEmailLink token={verifyToken} />}
+      {!user ? (
+        <AuthForms />
+      ) : !user.emailVerified ? (
+        <>
+          <VerifyEmailNotice user={user} />
+          <Profile user={user} />
+        </>
+      ) : (
+        <>
+          <MyGallery user={user} />
+          <Profile user={user} />
+        </>
+      )}
     </>
+  );
+}
+
+// ── 이메일 인증 ──────────────────────────────────────────
+/** 같은 토큰을 두 번 보내지 않는다 (개발 모드의 이중 실행, 패널을 닫았다 여는 경우). */
+const verifyAttempts = new Map<string, Promise<void>>();
+
+/** 메일의 인증 링크로 들어온 경우: 토큰을 서버에 보내고 결과를 알려 준다. */
+function VerifyEmailLink({ token }: { token: string }) {
+  const user = useAuth((s) => s.user);
+  const [state, setState] = useState<'working' | 'done' | 'failed'>('working');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    let attempt = verifyAttempts.get(token);
+    if (!attempt) {
+      attempt = api
+        .confirmEmailVerification(token)
+        .then(() => refreshUser())
+        .then(() => undefined);
+      verifyAttempts.set(token, attempt);
+    }
+    attempt.then(
+      () => {
+        clearMailLink();
+        if (alive) setState('done');
+      },
+      (e: unknown) => {
+        if (!(e instanceof ApiError) || e.status !== 0) clearMailLink(); // 연결 문제였다면 새로고침으로 다시 시도할 수 있게 둔다
+        if (alive) {
+          setError(message(e));
+          setState('failed');
+        }
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
+  if (state === 'working') return <p className="panel-note">이메일 인증을 확인하고 있습니다…</p>;
+  if (state === 'done' || user?.emailVerified) {
+    return (
+      <p className="form-notice verify-result" role="status">
+        {state === 'done' ? '이메일 인증을 마쳤습니다.' : '이미 이메일 인증을 마친 계정입니다.'} {user ? '이제 전시관을 만들고 사진을 올릴 수 있습니다.' : '로그인하면 전시관을 만들 수 있습니다.'}
+      </p>
+    );
+  }
+  return (
+    <p className="form-error verify-result" role="alert">
+      {error} {!user && '로그인한 뒤 인증 메일을 다시 받을 수 있습니다.'}
+    </p>
+  );
+}
+
+/** 가입은 했지만 아직 이메일을 확인하지 않은 회원에게 보여 주는 안내 */
+function VerifyEmailNotice({ user }: { user: UserDto }) {
+  const { busy, run, status } = useSubmit();
+
+  // 다른 탭이나 메일 앱에서 인증을 마치고 돌아오면 바로 반영한다.
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === 'visible') void refreshUser().catch(() => undefined);
+    };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, []);
+
+  return (
+    <section className="verify-box">
+      <h3>이메일 인증이 필요합니다</h3>
+      <p>
+        <strong>{user.email}</strong> 로 인증 메일을 보냈습니다. 메일의 링크를 누르면 전시관을 만들고 사진을 올릴 수 있습니다. 링크는 24시간 동안 한 번만 쓸 수 있습니다.
+      </p>
+      <p className="panel-note">인증 전에도 광장과 전시관 둘러보기, 캐릭터 꾸미기는 그대로 할 수 있습니다.</p>
+      {import.meta.env.DEV && <p className="panel-note">개발 환경: 메일은 실제로 발송되지 않고 Mailpit(http://localhost:8025)에 쌓입니다.</p>}
+      {status}
+      <div className="row">
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const fresh = await refreshUser();
+              if (fresh && !fresh.emailVerified) return '아직 인증되지 않았습니다. 메일의 링크를 눌러 주세요.';
+            })
+          }
+        >
+          인증을 마쳤어요
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              try {
+                await api.resendEmailVerification();
+              } catch (e) {
+                // 그사이 다른 곳에서 인증을 마친 경우
+                if (e instanceof ApiError && e.code === 'ALREADY_VERIFIED') return void (await refreshUser());
+                throw e;
+              }
+              return '인증 메일을 다시 보냈습니다. 이전에 받은 링크는 더 쓸 수 없습니다.';
+            })
+          }
+        >
+          인증 메일 다시 보내기
+        </button>
+      </div>
+    </section>
   );
 }
 
 // ── 로그인·회원가입·비밀번호 재설정 ───────────────────────
 function AuthForms() {
-  const resetToken = window.location.pathname === '/reset-password' ? new URLSearchParams(window.location.search).get('token') : null;
+  const [resetToken] = useState(() => mailLinkToken('/reset-password'));
+  const sessionExpired = useAuth((s) => s.sessionExpired);
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot' | 'reset'>(resetToken ? 'reset' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -103,9 +239,10 @@ function AuthForms() {
         await signup({ email, password, nickname });
       } else if (mode === 'forgot') {
         await api.requestPasswordReset(email);
-        return '가입된 주소라면 비밀번호를 다시 정하는 메일을 보냈습니다. (개발 환경에서는 Mailpit http://localhost:8025 에서 확인)';
+        return `가입된 주소라면 비밀번호를 다시 정하는 메일을 보냈습니다. 링크는 30분 동안 쓸 수 있습니다.${import.meta.env.DEV ? ' (개발 환경: Mailpit http://localhost:8025 에서 확인)' : ''}`;
       } else if (resetToken) {
         await api.confirmPasswordReset(resetToken, password);
+        clearMailLink();
         setMode('login');
         setPassword('');
         return '비밀번호를 바꿨습니다. 새 비밀번호로 로그인하세요.';
@@ -138,13 +275,18 @@ function AuthForms() {
       )}
       {mode === 'login' && (
         <>
+          {sessionExpired && (
+            <p className="form-error" role="alert">
+              로그인이 만료되었습니다. 방금 하려던 작업은 저장되지 않았습니다. 다시 로그인해 주세요.
+            </p>
+          )}
           {emailField}
           {passwordField('비밀번호', 'current-password')}
         </>
       )}
       {mode === 'signup' && (
         <>
-          <p className="panel-note">가입하면 내 전시관을 만들 수 있고, 지금 꾸민 캐릭터 모습이 계정에 저장됩니다.</p>
+          <p className="panel-note">가입하면 지금 꾸민 캐릭터 모습이 계정에 저장됩니다. 입력한 주소로 인증 메일을 보내 드리며, 메일의 링크를 눌러야 내 전시관을 만들 수 있습니다.</p>
           {emailField}
           <Field label="별명" hint={`${LIMITS.nicknameMin}~${LIMITS.nicknameMax}자. 전시관에 '만든 이'로 표시됩니다`}>
             <input autoComplete="nickname" required minLength={LIMITS.nicknameMin} maxLength={LIMITS.nicknameMax} value={nickname} onChange={(e) => setNickname(e.target.value)} />
@@ -577,9 +719,9 @@ function ArtworkRow({ artwork, busy, run, onChanged }: { artwork: GalleryDto['ar
   );
 }
 
-/** 주소가 비밀번호 재설정 링크이면 패널을 자동으로 연다. */
-export function useResetLink(): void {
+/** 주소가 메일의 링크(비밀번호 재설정, 이메일 인증)이면 패널을 자동으로 연다. */
+export function useMailLinks(): void {
   useEffect(() => {
-    if (window.location.pathname === '/reset-password') useGame.getState().setPanel('my');
+    if (window.location.pathname === '/reset-password' || window.location.pathname === '/verify-email') useGame.getState().setPanel('my');
   }, []);
 }

@@ -18,6 +18,7 @@ export const errorBody = (code: string, message: string): ApiErrorBody => ({ err
 export const badRequest = (message = '요청 내용이 올바르지 않습니다.') => new ApiError(400, 'BAD_REQUEST', message);
 export const unauthorized = (message = '로그인이 필요합니다.') => new ApiError(401, 'UNAUTHORIZED', message);
 export const forbidden = (message = '이 작업을 할 권한이 없습니다.') => new ApiError(403, 'FORBIDDEN', message);
+export const emailNotVerified = () => new ApiError(403, 'EMAIL_NOT_VERIFIED', '이메일 인증을 마친 뒤에 이용할 수 있습니다. 가입할 때 받은 메일의 링크를 눌러 주세요.');
 export const notFound = (message = '찾을 수 없습니다.') => new ApiError(404, 'NOT_FOUND', message);
 export const conflict = (code: string, message: string) => new ApiError(409, code, message);
 export const payloadTooLarge = (message: string) => new ApiError(413, 'PAYLOAD_TOO_LARGE', message);

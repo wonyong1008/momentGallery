@@ -8,7 +8,7 @@ import { db } from './db/client';
 import { sessions, users, type UserRow } from './db/schema';
 import { env } from './env';
 import { randomToken, sha256Hex } from './lib/crypto';
-import { unauthorized } from './lib/errors';
+import { emailNotVerified, unauthorized } from './lib/errors';
 
 export type AppEnv = { Variables: { user: UserRow | null; sessionId: string | null } };
 
@@ -82,6 +82,14 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
+/** 이메일 인증을 마친 회원만 통과시킨다 (전시관·작품을 만들고 고치는 요청). 로그인 전이면 401, 인증 전이면 403. */
+export const requireVerified = createMiddleware<AppEnv>(async (c, next) => {
+  const user = c.get('user');
+  if (!user) throw unauthorized();
+  if (!user.emailVerifiedAt) throw emailNotVerified();
+  await next();
+});
+
 export function currentUser(c: Context<AppEnv>): UserRow {
   const user = c.get('user');
   if (!user) throw unauthorized();
@@ -93,5 +101,6 @@ export const toUserDto = (user: UserRow): UserDto => ({
   email: user.email,
   nickname: user.nickname,
   avatar: normalizeAvatar(user.avatar),
+  emailVerified: user.emailVerifiedAt !== null,
   createdAt: user.createdAt.toISOString(),
 });
