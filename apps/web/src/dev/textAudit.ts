@@ -14,6 +14,8 @@ export interface TextAuditOptions {
   heights?: number[];
   /** 눈이 이 범위(걸어 다닐 수 있는 곳) 안에 있을 때만 센다 */
   inside?: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** NPC 도 가리는 물체로 친다 (지금 서 있는 자리 기준). blockedBy 에 'NPC' 로 나온다. 기본은 환경만 본다 */
+  npcs?: boolean;
 }
 
 export interface TextAuditEntry {
@@ -37,6 +39,12 @@ function isShown(obj: THREE.Object3D): boolean {
   return true;
 }
 
+/** three/NpcCrowd 가 그린 캐릭터인지 (그 무리를 감싼 그룹에 표시가 있다) */
+function isNpc(obj: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = obj; o; o = o.parent) if (o.userData.npc) return true;
+  return false;
+}
+
 export function auditTexts(scene: THREE.Scene, opts: TextAuditOptions = {}): TextAuditEntry[] {
   scene.updateMatrixWorld(true);
   const texts: THREE.Mesh[] = [];
@@ -49,7 +57,13 @@ export function auditTexts(scene: THREE.Scene, opts: TextAuditOptions = {}): Tex
     if (mat.map?.userData.fit) texts.push(mesh);
     // 깊이를 쓰지 않는 빛 번짐, 거의 투명한 것, 캐릭터(aMix 속성), 셰이더로 그리는 하늘·물은 가리는 물체로 치지 않는다.
     if (!mat.depthWrite || mat.blending !== THREE.NormalBlending || (mat.transparent && mat.opacity < 0.5)) return;
-    if (mesh.geometry.getAttribute('aMix') || mat.type === 'ShaderMaterial') return;
+    if (mat.type === 'ShaderMaterial') return;
+    if (mesh.geometry.getAttribute('aMix')) {
+      // 캐릭터: 내 캐릭터는 치지 않는다. NPC 는 opts.npcs 를 켰을 때만 — 지금 서 있는 자리에서 글자를 가리는지 본다
+      if (!opts.npcs || !isNpc(mesh)) return;
+      // 움직이는 인스턴스 메시는 처음 계산해 둔 경계 구가 지금 위치와 달라 광선 검사에서 빠진다. 지금 위치로 다시 계산한다
+      (mesh as unknown as THREE.InstancedMesh).computeBoundingSphere();
+    }
     occluders.push(mesh);
   });
 
@@ -97,7 +111,10 @@ export function auditTexts(scene: THREE.Scene, opts: TextAuditOptions = {}): Tex
                 const o = hit.object as THREE.Mesh;
                 const m = materialOf(o) as THREE.Material & { color?: THREE.Color };
                 const at = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
-                const key = `${o.geometry.type}${(o as unknown as THREE.InstancedMesh).isInstancedMesh ? '[inst]' : ''} #${m.color?.getHexString() ?? '-'} @${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`;
+                // NPC 는 따로 표시한다 (나무·화분 같은 다른 인스턴스 메시와 구분)
+                const key = o.geometry.getAttribute('aMix')
+                  ? 'NPC'
+                  : `${o.geometry.type}${(o as unknown as THREE.InstancedMesh).isInstancedMesh ? '[inst]' : ''} #${m.color?.getHexString() ?? '-'} @${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`;
                 blockedBy[key] = (blockedBy[key] ?? 0) + 1;
               }
             }

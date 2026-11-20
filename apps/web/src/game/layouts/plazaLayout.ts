@@ -3,9 +3,9 @@
 import { CATEGORIES } from '../../data/categories';
 import { listGalleriesByCategory } from '../../data/galleries';
 import type { Category, Gallery } from '../../data/types';
-import type { Collider } from '../collision';
+import { isBlocked, type Collider } from '../collision';
 import { INFO_SIGN, signBoardParts } from '../signboard';
-import { BUILDING, facadeColliders, link, type SceneLayout, type Spawn, type Waypoint } from './common';
+import { benchSeats, BUILDING, facadeColliders, facadeSpots, link, type KeepClear, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
 
 export const PLAZA_RADIUS = 30;
 export const FOUNTAIN_RADIUS = 3.6;
@@ -140,15 +140,47 @@ function build(): PlazaLayout {
     link(waypoints, i, SLOT_COUNT + i);
     link(waypoints, SLOT_COUNT + i, SLOT_COUNT * 2 + i);
   }
-  // 건물 앞 지점은 건물을 바라보며 머무는 자리
-  buildings.forEach((b, k) => {
-    waypoints[SLOT_COUNT * 2 + k * 2 + 1].look = { x: b.x, z: b.z };
-  });
+
+  // NPC 가 찾아가는 자리
+  const bounds = { type: 'circle' as const, r: PLAZA_RADIUS };
+  const signFront = { x: infoSign.x + Math.sin(infoSign.rotY) * 1.6, z: infoSign.z + Math.cos(infoSign.rotY) * 1.6 };
+  const keepClear: KeepClear[] = [
+    // 시작 지점과 안내판 앞: 처음 온 사람이 안내판을 읽는 자리라 관람객이 멈춰 서지 않는다
+    { x: 0, z: 13, r: 2.4 },
+    { ...signFront, r: 3.4 },
+    { x: infoSign.x, z: infoSign.z, r: 3.2 },
+  ];
+  const spots: NpcSpot[] = [];
+  // 분수 가장자리에 서서 물을 바라보는 자리 (안내판 둘레는 뺀다)
+  for (let i = 0; i < 10; i++) {
+    const p = polar((i + 0.5) * ((Math.PI * 2) / 10), FOUNTAIN_RADIUS + 1.05);
+    if (keepClear.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r)) continue;
+    if (isBlocked(p.x, p.z, 0.45, colliders, bounds)) continue;
+    spots.push({ kind: 'rest', ...p, face: { x: 0, z: 0 }, pitch: 0.12, sweep: 0.45, group: `fountain:${i}` });
+  }
+  benches.forEach((b, i) => spots.push(...benchSeats(b, `bench:${i}`)));
+  // 전시관 건물: 문과, 건물을 올려다보는 자리 (문 앞 길과 입간판 앞은 비켜 선다)
+  for (const b of buildings) {
+    spots.push(
+      ...facadeSpots(b, `gallery:${b.gallery.id}`, 2.5, [
+        { x: -2.7, z: 3.7 },
+        { x: 3.7, z: 4.3 },
+      ]),
+    );
+  }
+  // 거리 입구: 아치를 지나 걸어 나가며 사라진다
+  for (const g of gates) {
+    const a = Math.atan2(g.x, g.z);
+    spots.push({ kind: 'gate', ...polar(a, GATE_RADIUS - 2.4), inner: polar(a, GATE_RADIUS + 2.2), group: `gate:${g.category.id}` });
+  }
 
   return {
-    bounds: { type: 'circle', r: PLAZA_RADIUS },
+    kind: 'plaza',
+    bounds,
     colliders,
     waypoints,
+    spots,
+    keepClear,
     defaultSpawn: { x: 0, z: 13, yaw: Math.PI },
     gates,
     buildings,

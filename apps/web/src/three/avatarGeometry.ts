@@ -459,14 +459,18 @@ export function avatarMaterial(): THREE.MeshStandardMaterial {
   material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aMix;\nattribute vec3 iColA;\nattribute vec3 iColB;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aMix;\nattribute vec3 iColA;\nattribute vec3 iColB;\nattribute float iFade;\nvarying float vFade;')
       .replace(
         '#include <color_vertex>',
-        '#include <color_vertex>\n\tvec3 gtSlot = aMix.x < 0.5 ? vec3( 1.0 ) : ( aMix.x < 1.5 ? iColA : iColB );\n\tvColor.rgb = mix( vColor.rgb * gtSlot, vec3( 1.0 ), aMix.y );',
+        '#include <color_vertex>\n\tvec3 gtSlot = aMix.x < 0.5 ? vec3( 1.0 ) : ( aMix.x < 1.5 ? iColA : iColB );\n\tvColor.rgb = mix( vColor.rgb * gtSlot, vec3( 1.0 ), aMix.y );\n\tvFade = iFade;',
       );
-    // 그늘진 쪽이 탁해지지 않도록 제 색을 조금 더해 준다 (장난감 같은 부드러운 느낌)
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * 0.14;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFade;')
+      // 나타나고 사라지는 캐릭터(문을 드나드는 NPC): 반투명으로 그리지 않고 화면의 점을 솎아 낸다. 정렬이 필요 없고 불투명 재질 하나로 끝난다
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n\tif ( vFade < 0.995 && fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) > vFade ) discard;')
+      // 그늘진 쪽이 탁해지지 않도록 제 색을 조금 더해 준다 (장난감 같은 부드러운 느낌)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * 0.14;');
   };
-  material.customProgramCacheKey = () => 'gallery-town-avatar';
+  material.customProgramCacheKey = () => 'gallery-town-avatar-2';
   return material;
 }

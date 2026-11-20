@@ -7,14 +7,13 @@ import { hashString, makeRng } from '../game/rng';
 import { Gate } from '../three/Gate';
 import { GalleryBuilding, VacantLot } from '../three/GalleryBuilding';
 import type { InstanceItem } from '../three/Instanced';
+import { NPC_BASE_COUNT } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { useEnvironment, useGame } from '../store';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
 import { Benches, FlowerBeds, Lamps, OutdoorEnvironment, styleTrees, Trees, type FlowerSpot, type TreeItem } from '../three/Scenery';
 import { TextPlane } from '../three/TextPlane';
-
-const NPC_COUNT = 6;
 
 export function StreetScene({ category }: { category: Category }) {
   const path = `/street/${category.id}`;
@@ -135,7 +134,7 @@ export function StreetScene({ category }: { category: Category }) {
       <Lamps items={lamps} />
       <Benches items={layout.benches} />
 
-      <NpcCrowd waypoints={layout.waypoints} count={NPC_COUNT} seed={hashString(category.id) % 1000} />
+      <NpcCrowd stage={layout} count={NPC_BASE_COUNT.street} seed={hashString(category.id) % 1000} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} />
     </>
   );

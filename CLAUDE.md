@@ -16,7 +16,7 @@
 - 외부 에셋은 원 제공처에서 CC0 가 확인된 것만 쓰고 `docs/ASSET_LICENSES.md` 에 기록한다 (D-038). 전시 작품 이미지는 한 장씩 확인한다 (D-080): 위키미디어 공용은 파일 페이지가 CC0 이고 올린 사람의 자작("Own work")이며 제한 표시가 없는 것, 미술관은 작품 기록이 CC0 인 것(클리블랜드 미술관 Open Access). Unsplash·Pexels·Pixabay 라이선스, CC BY, "퍼블릭 도메인"으로만 표시된 것(NASA 등)은 CC0 가 아니다. 요청 제한(429)이나 봇 확인에 걸리면 간격을 늘려 기다리고 우회하지 않는다.
 - 작품의 제목·설명에는 출처가 말하는 것만 적는다 (D-084). 사진 설명에 없는 장소 이름을 짐작해 붙이지 않는다.
 - 비밀값을 저장소에 넣지 않는다. `.env` 는 Git 에서 제외되고 `.env.example` 에는 로컬 개발용 기본값만 둔다.
-- NPC 는 실제 접속자로 위장하지 않는다 (이름표에 항상 "NPC").
+- NPC 는 실제 접속자로 위장하지 않는다 (이름표에 항상 "NPC", 객체에 `actor: 'npc'`). 접속자 수를 보여 주게 되더라도 NPC 는 세지 않는다 (D-089).
 - 3D 환경을 새로 만들거나 고칠 때의 품질 기준 (D-071): ① 물체끼리 부자연스럽게 겹치지 않는다 ② 글자는 잘리지 않고 읽힌다 ③ 건물·가구를 자연스럽게 놓는다 ④ 캐릭터 이동과 출입구 동선을 막지 않는다 ⑤ 카메라 시점·거리에 따라 중요한 글자나 출입구가 가리지 않는다 ⑥ 공중에 떠 있거나 바닥을 뚫는 물체가 없다 ⑦ 렌더링 성능을 유지한다. 고친 장면에서 `await __audit()` 와 `await __perf()`(전후)를 PC·모바일 크기에서 돌리고, 발견한 문제와 결과를 PROGRESS 에 적는다.
 - 글자가 가릴 때 글자를 다른 물체보다 앞에 그리는 방식(깊이 검사 끄기, renderOrder)으로 해결하지 않는다. 가리는 모델의 위치와 구조를 고친다 (D-068).
 - 그래픽 기준은 `docs/design-references/` 의 시안 — 캐릭터는 `gallery-town-avatar-reference.png`, 환경은 `gallery-town-environment-reference.png` (D-048). 상자만 쌓은 임시 그래픽을 결과물로 내지 않는다. 삼각형·드로우콜이 늘어나는 변경은 `__perf()` 로 전후를 재서 PROGRESS 에 적는다.
@@ -32,7 +32,8 @@
   - 업로드: `lib/images.ts` 가 실제 디코딩으로 형식을 확인하고 WebP 로 다시 인코딩한다. 파일은 `/api/files/*` 로만 제공.
   - 요청 로그: `lib/requestLog.ts` 가 요청마다 한 줄(메서드·경로·상태·시간)을 남긴다. 쿼리 문자열·헤더·본문은 로그에 넣지 않는다 (D-052). 테스트에서는 꺼진다.
   - CORS 는 켜지 않는다. 웹은 개발 서버의 `/api` 프록시로 같은 출처처럼 부른다 (D-026, D-054).
-- `apps/web/src/game/` 은 three.js·React 없이 동작하는 순수 로직이고 단위 테스트 대상이다. 장면의 좌표·충돌체·NPC 경로는 `game/layouts/*` 에서만 정의한다.
+- `apps/web/src/game/` 은 three.js·React 없이 동작하는 순수 로직이고 단위 테스트 대상이다. 장면의 좌표·충돌체·NPC 경로와 NPC 자리는 `game/layouts/*` 에서만 정의한다.
+- NPC (D-085~D-090): 배치(`SceneLayout`)의 `spots`(view·look·rest·sit·door·gate)가 NPC 가 찾아가는 자리이고 `keepClear` 는 멈춰 서지 않는 곳이다. 벤치·건물·문·액자를 더하거나 옮기면 그 배치 모듈에서 자리도 함께 만든다 (`benchSeats`, `facadeSpots`, `artViewSpots`). 행동은 `game/npc/npcSim.ts`(상태 9가지 + 계획), 길은 `game/npc/nav.ts`, 이름·외형은 `game/npc/looks.ts`(플레이어의 팔레트에서 고른다), 인원과 이름표 거리는 `game/npc/population.ts`. 그리는 쪽은 `three/NpcCrowd.tsx` 하나다. 전시관의 감상 자리는 액자 한가운데 앞(플레이어의 자리)과 명패를 읽는 시선을 비켜 둔다 — 자리 규칙을 고치면 `layouts.test.ts` 의 "명패로 가는 시선을 막지 않는다"·"감상 자리가 유효하다" 테스트를 본다. NPC 행동을 고치면 `npcSim.test.ts` 의 장시간 테스트(장애물 안으로 들어가지 않음, 겹쳐 서지 않음)가 지켜지는지 본다. 걷는 동안 충돌 계산을 매 프레임 하지 않는다 — 길을 장애물 밖으로 내고, 밀려난 구간에서만 푼다 (D-086).
 - 3D 글자는 `three/TextPlane.tsx`(벽·판에 붙이는 글자 면)나 `three/SignBoard.tsx`(지지대로 세워 둔 안내판)로만 만든다. 글자를 판 안에 앉히는 계산은 `game/textLayout.ts` 가 한다 (줄 나눔 → 줄임 → 마지막에만 말줄임표, D-069). 길어질 수 있는 글자(전시관·작품 제목, 별명)에는 `wrap`·`wrapSub` 와 여백(`padX`)을 준다. 안내판의 지지대는 판 양옆에 세운다 — 치수는 `game/signboard.ts`.
 - 건물 정면 앞에 놓는 것(현관 기둥, 화분, 입간판, 제목 간판)의 자리는 `game/layouts/common.ts` 의 `facadeProps(양식)` 에서만 정한다. `three/GalleryBuilding.tsx` 의 모양과 광장·거리의 충돌체(`facadeColliders`)가 같은 값을 쓴다 (D-070). 클래식 양식은 벽 앞에 기둥이 있으므로 기둥 뒤에 글자를 두지 않는다.
 - 전시관 내부에서 방의 가운데 줄(x = 0)에는 천장등이 달려 있고 문 위에 이름표가 있다. 이 줄에 매다는 것은 이름표를 가리지 않는 높이로 둔다 (D-072).
@@ -41,7 +42,7 @@
 - 캔버스(R3F) 안에서는 라우터 훅을 쓰지 않는다. 장면 전환은 `game/nav.ts`.
 - 저장 실패를 숨기지 않는다. 서버 응답을 받기 전에 화면에 먼저 반영하는 값(지금은 캐릭터 외형)은 저장 결과를 화면에 보여 준다 (`api/auth.ts` 의 `avatarSync`). 예시 데이터를 보여 주는 중인지와 서버 연결 상태는 `store.ts` 의 `gallerySource`·`serverReachable` 이고 `api/client.ts` 가 갱신한다 (D-060, D-061).
 - 매 프레임 바뀌는 값은 모듈 객체(`game/input.ts`, `game/playerState.ts`), UI·설정 상태는 zustand(`store.ts`), 로그인 상태는 `api/auth.ts`.
-- 캐릭터는 플레이어·NPC 모두 `three/CharacterCrowd.tsx`(관절 단위 조각별 InstancedMesh), 모델은 `three/avatarGeometry.ts`(코드로 만든 것, 치수는 `game/characterDims.ts`). 색·체형·헤어스타일은 인스턴스별 값으로만 바꾼다 — 캐릭터마다 재질이나 지오메트리를 만들지 않는다. 걸음 빠르기는 `game/gait.ts`.
+- 캐릭터는 플레이어·NPC 모두 `three/CharacterCrowd.tsx`(관절 단위 조각별 InstancedMesh), 모델은 `three/avatarGeometry.ts`(코드로 만든 것, 치수는 `game/characterDims.ts`). 색·체형·헤어스타일은 인스턴스별 값으로만 바꾼다 — 캐릭터마다 재질이나 지오메트리를 만들지 않는다. 걸음 빠르기는 `game/gait.ts`. 자세(앉기 `sit`·`seatY`, 고개 `headYaw`·`headPitch`)와 나타난 정도(`fade`)도 캐릭터 상태의 값이다. 재질에 인스턴스 속성을 더하면 `customProgramCacheKey` 의 값을 바꾼다 (같은 키로 이전 셰이더가 재사용된다).
 - 외형 항목(체형, 헤어스타일, 팔레트)을 늘릴 때는 `packages/shared` 의 목록에 더한다. 서버가 같은 목록으로 검증하고, 저장된 값이 남아 있으므로 팔레트 색은 빼지 않는다.
 - 품질 단계에 따라 달라지는 것은 `game/quality.ts` 의 설정값을 `useQuality()` 로 읽어 쓴다. 기기를 직접 판별하는 코드를 흩어 놓지 않는다.
 - 야외의 색·밝기(하늘, 햇빛, 잎·꽃 색 등)는 `game/environment.ts` 의 시간대·계절 설정을 `useEnvironment()` 로 읽어 쓴다. 장면 코드에 색을 직접 적지 않는다.
@@ -53,8 +54,8 @@
 
 ## 검증 요령
 
-- 개발 모드 콘솔: `__gt`(플레이어 위치·입력·스토어), `__gl`(렌더러), `await __perf()`(FPS·드로우콜·텍스처 메모리), `await __audit()`(글자 면 점검).
-- `__audit()` 는 장면 안의 글자 면마다 `fit`(줄인 배율·줄 수·`truncated`)과, 그 앞 여러 자리에서 쏜 광선이 다른 물체에 막힌 비율(`blockedPct`, 정면만은 `frontBlockedPct`)과 막은 물체(`blockedBy`)를 돌려준다. 걸어 다닐 수 있는 범위만 보려면 `inside: { minX, maxX, minZ, maxZ }`, 실내에서 멀리까지 보려면 `dists: [2, 4, 7, 10, 14, 18], heights: [1.4, 2.3, 3]` 을 준다. 멀리 있는 건물은 세부(간판)를 그리지 않으므로 가까이 간 뒤에 잰다. 캐릭터를 옮길 때는 `__gt.input.moveTarget = { x, z }`(걸어감), 시점은 `__gt.input.camYaw`·`camPitch`·`camDist`.
+- 개발 모드 콘솔: `__gt`(플레이어 위치·입력·스토어), `__gl`(렌더러), `await __perf()`(FPS·드로우콜·텍스처 메모리), `await __audit()`(글자 면 점검), `__npc`(지금 장면의 NPC 시뮬레이션: `__npc.npcs` 의 `state`·`lastPlan`·`goal`, `__npc.stage.spots`).
+- `__audit()` 는 장면 안의 글자 면마다 `fit`(줄인 배율·줄 수·`truncated`)과, 그 앞 여러 자리에서 쏜 광선이 다른 물체에 막힌 비율(`blockedPct`, 정면만은 `frontBlockedPct`)과 막은 물체(`blockedBy`)를 돌려준다. 걸어 다닐 수 있는 범위만 보려면 `inside: { minX, maxX, minZ, maxZ }`, 실내에서 멀리까지 보려면 `dists: [2, 4, 7, 10, 14, 18], heights: [1.4, 2.3, 3]` 을 준다. 전시관 안의 `inside` 는 카메라가 갈 수 있는 곳(`{ minX: -6.7, maxX: 6.7, minZ: -9.7, maxZ: 9.7 }`)으로 준다 — 벽면(±7, ±10)까지 넣으면 액자 뒤에 놓인 시점이 섞여 가림이 있는 것처럼 나온다 (D-091). NPC 는 기본으로 빼고 재며, `npcs: true` 를 주면 지금 서 있는 NPC 가 가리는 정도가 `blockedBy.NPC` 로 나온다. 멀리 있는 건물은 세부(간판)를 그리지 않으므로 가까이 간 뒤에 잰다. 캐릭터를 옮길 때는 `__gt.input.moveTarget = { x, z }`(걸어감), 시점은 `__gt.input.camYaw`·`camPitch`·`camDist`.
 - 주소를 바꾸지 않고 장면만 바꾸려면 콘솔에서 `history.pushState({}, '', '/gallery/<id>'); dispatchEvent(new PopStateEvent('popstate'))`. 페이지를 새로 고치지 않으므로 콘솔에 정의해 둔 것이 남는다.
 - 5173·8787 포트를 다른 세션의 개발 서버가 쓰고 있으면 `preview_start {name}` 은 실패한다. 그 서버가 이 저장소에서 떠 있는 것이면(`lsof -a -p <pid> -d cwd`) `preview_start {url: "http://localhost:5173/"}` 로 그대로 붙어 쓴다.
 - 메일 확인: 로컬 메일은 Mailpit(<http://127.0.0.1:8025>, API 는 `/api/v1/messages`)이 받는다. `.env` 에 `SMTP_HOST=127.0.0.1` 이 있어야 하고, 없으면 API 서버 콘솔에 출력된다. API 테스트의 `signUp()` 은 이메일 인증까지 끝난 회원을 돌려준다 (인증 전 상태는 `signUp(app, {}, { verified: false })`).
@@ -62,6 +63,7 @@
 - API·DB 확인: `curl http://127.0.0.1:8787/api/health` → `{"status":"ok","db":"ok"}` (DB 에 닿지 않으면 503). `.claude/launch.json` 에 `web`(5173)과 `api`(8787) 실행 구성이 있다.
 - 임시로 저장소를 하나 더 클론해 Docker 를 올릴 때는 폴더 이름을 다르게 한다. Compose 프로젝트·볼륨 이름이 폴더 이름에서 오므로 같으면 개발용 볼륨을 함께 쓰게 되고, 포트(5432·1025·8025)가 겹치므로 원래 스택을 먼저 내려야 한다.
 - 브라우저 창이 숨겨져 있으면 프레임이 돌지 않아 캔버스 초기화와 FPS 측정이 안 된다(초당 1~2프레임, 로딩 화면에 오래 머묾). 창을 띄운 상태에서 확인한다. Claude 데스크톱 앱의 내장 브라우저라면 미리보기 창을 화면에 띄운 뒤(show_pane preview) `requestAnimationFrame` 이 초당 60번 도는지 먼저 본다.
+- NPC 의 특정 행동(앉기, 입장)은 기다리면 나오지만 오래 걸린다. 장시간·경우의 수 검증은 `game/npc/npcSim.test.ts`(Node 에서 수 분 분량을 1초 안에 돌린다)로 하고, 브라우저에서는 `__npc.npcs` 로 상태를 찾아 그쪽으로 걸어가 모습만 확인한다. 내 캐릭터가 화면 한가운데에 있어 보려는 NPC 를 가리므로 `__gt.input.camYaw` 를 대상 방향에서 0.3 쯤 틀어 본다. 화면 캡처를 파일로 남길 때는 `__gl.domElement.toDataURL()` 을 `requestAnimationFrame` 안에서 부른다 (그리기 버퍼가 프레임이 끝나면 비워진다).
 - zsh 에서 `GID`, `UID` 는 예약 변수라 스크립트 변수명으로 쓰면 안 된다.
 - 브라우저 검증 중 `localStorage.clear()` 를 쓰지 않는다. 내장 브라우저에 남아 있는 캐릭터 외형·그래픽 품질 설정까지 지워진다. 비회원 상태를 만들려면 필요한 키(`gallery-town:avatar` 등)만 지운다.
 - 터치 기기인지는 페이지를 열 때 한 번 정한다 (`game/quality.ts` 의 `isTouch`). 모바일 크기로 에뮬레이션한 채 연 페이지는 PC 크기로 되돌려도 터치로 남아 조작 안내("E" 키 표시, 아래쪽 도움말)가 숨겨진다. PC 화면을 확인하기 전에 새로 고친다.

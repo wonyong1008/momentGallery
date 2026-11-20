@@ -9,13 +9,13 @@ import { Fountain } from '../three/Fountain';
 import { Gate } from '../three/Gate';
 import { GalleryBuilding } from '../three/GalleryBuilding';
 import { Instanced, type InstanceItem } from '../three/Instanced';
+import { NPC_BASE_COUNT } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
 import { Benches, FlowerBeds, Lamps, OutdoorEnvironment, Planters, styleTrees, Trees, type FlowerSpot, type TreeItem } from '../three/Scenery';
 import { SignBoard } from '../three/SignBoard';
 
-const NPC_COUNT = 12;
 /** 따뜻한 분홍빛 돌바닥과 크림색 산책로, 장밋빛 테두리 (참고: gallery-town-environment-reference.png) */
 const STONE = '#ecd3c0';
 const PATH = '#f8ecd9';
@@ -178,7 +178,8 @@ export function PlazaScene() {
       <Lamps items={layout.lamps} banner />
       <Benches items={layout.benches} />
 
-      <NpcCrowd waypoints={layout.waypoints} count={NPC_COUNT} seed={11} />
+      {/* 건물의 자리는 바뀌지 않으므로 NPC 는 고정된 배치(base)를 쓴다 */}
+      <NpcCrowd stage={base} count={NPC_BASE_COUNT.plaza} seed={11} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} />
     </>
   );

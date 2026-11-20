@@ -2,7 +2,7 @@
 // 양옆에 4개씩, 총 8개 부지가 있고 해당 주제의 전시관이 앞에서부터 채워진다 (큐레이터 전시 5곳 + 회원 전시 자리).
 import { listGalleriesByCategory } from '../../data/galleries';
 import type { CategoryId, Gallery } from '../../data/types';
-import { BUILDING, facadeColliders, link, type SceneLayout, type Spawn, type Waypoint } from './common';
+import { benchSeats, BUILDING, facadeColliders, facadeSpots, link, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
 
 export const STREET = { halfWidth: 7, minZ: -3, maxZ: 68, lotCount: 8, lotSpacing: 14, firstLotZ: 12 };
 const BUILDING_FRONT_X = 7.5;
@@ -65,17 +65,29 @@ export function buildStreetLayout(category: CategoryId): StreetLayout {
     }
     link(waypoints, i, zs.length + i);
   }
-  for (const lot of lots) {
-    if (!lot.gallery) continue;
-    const zi = zs.indexOf(lot.z);
-    if (zi < 0) continue;
-    waypoints[(lot.side === -1 ? 0 : zs.length) + zi].look = { x: lot.x, z: lot.z };
-  }
-
   // 쉼터 벤치: 거리 가장자리에서 길 쪽을 보고 놓는다
   const benches = BENCH_Z.flatMap((z) => [-1, 1].map((side) => ({ x: side * BENCH_X, z, rotY: side === -1 ? Math.PI / 2 : -Math.PI / 2 })));
 
+  // NPC 가 찾아가는 자리: 벤치, 전시관 문과 건물을 바라보는 자리, 광장으로 나가는 문
+  const spots: NpcSpot[] = [];
+  benches.forEach((b, i) => spots.push(...benchSeats(b, `bench:${i}`)));
+  for (const lot of lots) {
+    if (!lot.gallery) continue;
+    spots.push(
+      ...facadeSpots(lot, `gallery:${lot.gallery.id}`, 1.75, [
+        { x: -2.7, z: 2.7 },
+        { x: 3.8, z: 3.1 },
+      ]),
+    );
+  }
+  // 아치의 오른쪽으로 드나든다 (가운데는 플레이어가 들어서는 자리)
+  spots.push({ kind: 'gate', x: 1.4, z: 1.8, inner: { x: 1.4, z: -2.7 }, group: 'gate:plaza' });
+
   return {
+    kind: 'street',
+    spots,
+    // 거리에 들어서는 자리 앞에는 멈춰 서지 않는다
+    keepClear: [{ x: 0, z: 3, r: 2.2 }],
     bounds: {
       type: 'rect',
       minX: -STREET.halfWidth,

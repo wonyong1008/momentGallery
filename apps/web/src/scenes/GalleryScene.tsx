@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
-import { fitImage, FRAME_SIZE_SPECS, frameRect, normalizeDecor, wallSpot, type FramePlacement, type FrameSize, type WallId } from '@gallery-town/shared';
+import { fitImage, FRAME_SIZE_SPECS, frameRect, normalizeDecor, wallFeaturesOf, wallSpot, type FramePlacement, type FrameSize, type WallId } from '@gallery-town/shared';
 import type { Artwork, Gallery } from '../data/types';
 import { aspectOf, rememberAspect } from '../game/artworkAspects';
 import { applyDraft, galleryFrames, spotsFor, type DecorView, type FrameTarget } from '../game/decorate';
@@ -15,6 +15,7 @@ import { hashString } from '../game/rng';
 import { useGame, useQuality } from '../store';
 import { Instanced, type InstanceItem } from '../three/Instanced';
 import { DecorCamera } from '../three/DecorCamera';
+import { galleryVisitorCount } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { glowTexture, patternTexture, windowViewTexture } from '../three/proceduralTextures';
@@ -23,7 +24,6 @@ import { useFrameTexture, type ImageTexture } from '../three/useImageTexture';
 import { useSurface } from '../three/useSurface';
 import { applyDecor, FRAME_STYLE_SETTINGS, GALLERY_THEMES, type GalleryTheme } from './galleryThemes';
 
-const NPC_COUNT = 3;
 const W = ROOM.halfW * 2;
 const D = ROOM.halfD * 2;
 const H = ROOM.height;
@@ -86,8 +86,9 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
     const base = draft ? (shown.layout.frames ?? {}) : galleryFrames(gallery);
     return drag && base[drag.artworkId] ? { ...base, [drag.artworkId]: drag.placement } : base;
   }, [gallery, draft, shown, drag]);
-  // 충돌체와 NPC 경로는 저장된 배치를 따른다 (꾸미는 동안 관람객이 자리를 옮길 때마다 튀지 않게).
-  const layout = useMemo(() => buildGalleryLayout(gallery.artworks, galleryFrames(gallery)), [gallery]);
+  // 충돌체와 NPC 의 감상 자리는 저장된 배치를 따른다 (꾸미는 동안 관람객이 자리를 옮길 때마다 튀지 않게).
+  // 저장하면 gallery 가 바뀌어 감상 자리가 새 배치로 다시 계산된다.
+  const layout = useMemo(() => buildGalleryLayout(gallery.artworks, galleryFrames(gallery), wallFeaturesOf(gallery.interiorTheme)), [gallery]);
   // 꾸미는 사이 전시관이 바뀌면(작품을 올리고 내림, 테마 변경) draft 를 새 작품 목록과 벽 구조에 맞춘다.
   useEffect(() => {
     useGame.getState().syncDecor(gallery);
@@ -231,7 +232,7 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
           />
         ))}
 
-      <NpcCrowd waypoints={layout.waypoints} count={NPC_COUNT} seed={hashString(gallery.id) % 1000} />
+      <NpcCrowd stage={layout} count={galleryVisitorCount(gallery.artworks.length)} seed={hashString(gallery.id) % 1000} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} indoorCeiling={H - 0.45} paused={view !== null} hideWhilePaused={view === 'free'} />
       {view && <DecorCamera view={view} room={ROOM} bounds={layout.bounds} />}
       {view && <FrameDragger view={view} />}
