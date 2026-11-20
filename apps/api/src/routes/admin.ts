@@ -5,9 +5,10 @@ import { realtime } from '../realtime/socket';
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { ADMIN_ACTION_TARGETS, ARTWORK_KINDS, ARTWORK_STATUSES, CATEGORY_SLUGS, COMMENT_KINDS, COMMENT_MODERATION_ACTIONS, COMMENT_STATUSES, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
+import { RESTRICTION_DURATIONS, ADMIN_ACTION_TARGETS, ARTWORK_KINDS, ARTWORK_STATUSES, CATEGORY_SLUGS, COMMENT_KINDS, COMMENT_MODERATION_ACTIONS, COMMENT_STATUSES, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
 import { listActions, listAdminComments, listArtworks, listCommentReports, listGalleries, listReports, listUsers, moderateArtwork, moderateComment, overview, updateCommentReport, updateReport } from '../admin';
 import { badRequest } from '../lib/errors';
+import { liftRestriction, listChatReports, listRestrictions, restrictUser, updateChatReport } from '../chatModeration';
 import { currentUser, requireAdmin, type AppEnv } from '../session';
 import { isIdLike, onInvalid } from '../validation';
 
@@ -143,6 +144,30 @@ export function adminRoutes() {
     zValidator('json', z.object({ status: z.enum(['reviewing', 'resolved', 'rejected']), note: z.string().trim().max(MODERATION_REASON_MAX).default('') }), onInvalid),
     async (c) => c.json(await updateCommentReport(currentUser(c), idParam(c), c.req.valid('json'))),
   );
+
+  // ── 채팅 신고·이용 제한 (D-152, D-153): 사용자끼리의 차단과 별개로 운영자가 거는 제한 ──
+  app.get('/chat-reports', zValidator('query', z.object({ ...paging, status: z.enum([...REPORT_STATUSES, 'open']).optional() }), onInvalid), async (c) => c.json(await listChatReports(c.req.valid('query'))));
+
+  app.patch(
+    '/chat-reports/:id',
+    zValidator('json', z.object({ status: z.enum(['reviewing', 'resolved', 'rejected']), note: z.string().trim().max(MODERATION_REASON_MAX).default('') }), onInvalid),
+    async (c) => c.json(await updateChatReport(currentUser(c), idParam(c), c.req.valid('json'))),
+  );
+
+  app.get(
+    '/restrictions',
+    zValidator('query', z.object({ ...paging, active: z.enum(['1', 'true']).optional().transform((v) => v !== undefined), userId: z.string().max(40).optional() }), onInvalid),
+    async (c) => c.json(await listRestrictions(c.req.valid('query'))),
+  );
+
+  /** 채팅 이용 제한 걸기 (사유 필수). reportId 를 주면 그 신고를 조치 완료로 닫는다 */
+  app.post(
+    '/users/:id/restrictions',
+    zValidator('json', z.object({ kind: z.literal('chat').default('chat'), duration: z.enum(Object.keys(RESTRICTION_DURATIONS) as [keyof typeof RESTRICTION_DURATIONS, ...(keyof typeof RESTRICTION_DURATIONS)[]]), reason, reportId: z.string().max(40).optional() }), onInvalid),
+    async (c) => c.json(await restrictUser(currentUser(c), idParam(c), c.req.valid('json')), 201),
+  );
+
+  app.post('/restrictions/:id/lift', zValidator('json', z.object({ reason }), onInvalid), async (c) => c.json(await liftRestriction(currentUser(c), idParam(c), c.req.valid('json').reason)));
 
   /** 관리자 조치 이력 (모든 관리자의 것). 읽기만 할 수 있다 */
   app.get(

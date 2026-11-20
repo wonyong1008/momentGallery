@@ -19,6 +19,7 @@ import { AvatarPreview } from './AvatarPreview';
 import type { Gallery } from '../data/types';
 import { ExplorePanel, ProfilePanel, useCategoryCounts } from './ExplorePanel';
 import { CommentThread } from './Social';
+import { FriendsPanel } from './Friends';
 
 const TITLES: Record<PanelId, string> = {
   my: '내 전시관',
@@ -28,6 +29,7 @@ const TITLES: Record<PanelId, string> = {
   settings: '화면 설정',
   profile: '공개 프로필',
   guestbook: '방명록',
+  friends: '친구',
 };
 
 /** gallery: 지금 들어와 있는 전시관 (방명록 패널이 쓴다). 전시관 밖이면 null */
@@ -44,6 +46,7 @@ export function Panels({ gallery }: { gallery: Gallery | null }) {
   else if (panel === 'settings') body = <SettingsPanel />;
   else if (panel === 'profile') body = <ProfilePanel />;
   else if (panel === 'guestbook') body = <GuestbookPanel gallery={gallery!} />;
+  else if (panel === 'friends') body = <FriendsPanel />;
   else body = <AccountPanel />;
 
   return (

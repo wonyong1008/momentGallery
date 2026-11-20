@@ -7,6 +7,8 @@
 import { isValidAvatar, normalizeAvatar, type AvatarCustomization } from './index';
 import { parseStreetAssignmentId } from './discovery';
 import { settleInSpace, type SceneSpace } from './spaces';
+import { CHAT_RULES, type ChatError, type ChatMessage } from './chat';
+import type { InviteDto } from './friends';
 
 /** WebSocket 주소 (웹의 개발 서버가 API 로 넘겨준다) */
 export const REALTIME_PATH = '/api/realtime';
@@ -104,6 +106,14 @@ export function roomBaseOf(target: RoomTarget): string {
   return target.kind === 'plaza' ? 'plaza' : target.kind === 'street' ? `street:${target.assignmentId}` : `gallery:${target.galleryId}`;
 }
 
+/** Room 의 이름에서 들어가려는 곳을 다시 만든다 (`roomBaseOf` 의 반대). 모양이 틀리면 null */
+export function targetOfBase(base: string): RoomTarget | null {
+  if (base === 'plaza') return { kind: 'plaza' };
+  if (base.startsWith('street:')) return { kind: 'street', assignmentId: base.slice('street:'.length) };
+  if (base.startsWith('gallery:')) return { kind: 'gallery', galleryId: base.slice('gallery:'.length) };
+  return null;
+}
+
 /** 서버가 연결을 끝내는 이유 (닫기 코드와 함께) */
 export type ByeReason =
   /** 메시지가 규칙에 맞지 않았다 */
@@ -124,7 +134,11 @@ export type DeniedReason =
   /** 그 Room 의 모든 인스턴스가 찼다 */
   | 'full'
   /** 같은 사람이 같은 Room 에 다시 들어왔다 (다른 탭) — 이전 것이 물러난다 */
-  | 'replaced';
+  | 'replaced'
+  /** 따라가기·초대: 친구가 그 채널을 떠났다 (D-155). 다른 채널에 넣지 않는다 */
+  | 'moved'
+  /** 따라가기·초대: 입장권이 없거나 만료됐거나 이미 썼다 */
+  | 'expired';
 
 // ── 메시지 ──────────────────────────────────────────────
 export type ClientMessage =
@@ -132,7 +146,7 @@ export type ClientMessage =
    * Room 에 들어간다 (이미 다른 Room 에 있으면 거기서는 나온다). seq 는 브라우저가 매기는 번호로, 답(welcome·denied)이 같은 번호를 달고 온다.
    * x·z·yaw 는 서려는 자리 — 누가 서 있으면 서버가 가까운 빈 자리로 옮겨 알려 준다. resume 은 이 탭만 아는 값.
    */
-  | { t: 'enter'; seq: number; room: RoomTarget; avatar: AvatarCustomization; x: number; z: number; yaw: number; resume: string }
+  | { t: 'enter'; seq: number; room: RoomTarget; avatar: AvatarCustomization; x: number; z: number; yaw: number; resume: string; ticket?: string; prefer?: number }
   /** 지금 Room 에서 나온다 (연결은 둔다) */
   | { t: 'leave' }
   | { t: 'move'; x: number; z: number; yaw: number; m: MoveMode }
@@ -141,7 +155,9 @@ export type ClientMessage =
    * 서버가 살아 있는지 묻는다 (D-145). 브라우저의 WebSocket 은 프로토콜의 ping 프레임을 보낼 수도, 서버가 보낸 것을 볼 수도 없어서
    * (서버의 ping 에는 브라우저가 알아서 pong 으로 답할 뿐이다) 메시지로 묻는다. 서버는 `pong` 으로 답한다
    */
-  | { t: 'ping' };
+  | { t: 'ping' }
+  /** Room 채팅 (D-150). cid 는 브라우저가 매기는 번호 — 서버가 그 글을 돌려보내거나(chat) 거절할 때(chatError) 같은 번호를 단다 */
+  | { t: 'chat'; cid: number; text: string };
 
 /** 위치 묶음의 한 줄: [공개 ID, x, z, yaw, 움직임] */
 export type StateRow = [id: string, x: number, z: number, yaw: number, m: MoveMode];
@@ -153,7 +169,7 @@ export type ServerMessage =
    * 들어가지 못했거나(seq = 그 요청), 들어와 있던 Room 에서 나오게 됐다(seq = 들어올 때의 번호). room 은 그 Room 의 이름 —
    * 브라우저는 번호와 이름이 지금 있으려는 곳과 같을 때만 따른다 (그사이 다른 곳으로 갔으면 버린다, `deniedApplies`)
    */
-  | { t: 'denied'; seq: number; reason: DeniedReason; room: string }
+  | { t: 'denied'; seq: number; reason: DeniedReason; room: string; follow?: boolean }
   | { t: 'join'; player: PresencePlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; now: number; p: StateRow[] }
@@ -162,6 +178,18 @@ export type ServerMessage =
   | { t: 'pong'; now: number }
   /** 들어와 있는 전시관의 내용이 바뀌었다 (작품이 숨겨지거나 지워짐). 브라우저는 그 전시관을 자기 권한으로 다시 받는다 (D-144) */
   | { t: 'refresh'; room: string }
+  /** 같은 채널의 채팅 글 (D-150). 보낸 사람에게는 cid 를 붙여 돌려보낸다 */
+  | { t: 'chat'; m: ChatMessage; cid?: number }
+  /** 보낸 글을 받지 않았다. retryMs 가 있으면 그만큼 뒤에 보낼 수 있다 (rate, restricted) */
+  | { t: 'chatError'; cid: number; code: ChatError; retryMs?: number }
+  /** 친구가 지금 있는 채널로 초대했다 (D-156) */
+  | { t: 'invite'; invite: InviteDto }
+  /** 받은 초대가 끝났다: 이 탭이나 다른 탭에서 수락·거절했거나, 만료됐거나, 보낸 사람이 거두었다 */
+  | { t: 'inviteGone'; id: string }
+  /** 내가 보낸 초대에 친구가 답했다 */
+  | { t: 'inviteAnswer'; id: string; accepted: boolean; name: string }
+  /** 친구 목록이 바뀌었다 (요청을 받음·수락됨·끊김). 무엇이 바뀌었는지는 담지 않는다 — 브라우저가 다시 받는다 */
+  | { t: 'social'; kind: 'friends' }
   | { t: 'bye'; reason: ByeReason };
 
 /** WebSocket 닫기 코드 (4000번대는 앱이 정한다) */
@@ -240,6 +268,8 @@ export class LinkMonitor {
 // ── 검증 ────────────────────────────────────────────────
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const RESUME = /^[A-Za-z0-9_-]{16,64}$/;
+/** 따라가기·초대 입장권 (서버가 만든 무작위 값) */
+export const TICKET_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 const ID_LIKE = /^[A-Za-z0-9_-]{1,80}$/;
 
 /** yaw 를 -π ~ π 로 */
@@ -279,7 +309,26 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     const room = parseRoomTarget(o.room);
     if (!room || !num(o.seq) || !Number.isInteger(o.seq) || o.seq < 0 || o.seq > 1e9) return null;
     if (!num(o.x) || !num(o.z) || !num(o.yaw) || !isValidAvatar(o.avatar) || typeof o.resume !== 'string' || !RESUME.test(o.resume)) return null;
-    return { t: 'enter', seq: o.seq, room, avatar: normalizeAvatar(o.avatar), x: o.x, z: o.z, yaw: o.yaw, resume: o.resume };
+    if (o.ticket !== undefined && (typeof o.ticket !== 'string' || !TICKET_PATTERN.test(o.ticket))) return null;
+    // 다시 들어갈 때 바라는 채널 (있고 자리가 있을 때만 서버가 따른다 — 보장하지 않는다)
+    if (o.prefer !== undefined && (!num(o.prefer) || !Number.isInteger(o.prefer) || o.prefer < 1 || o.prefer > REALTIME_RULES.maxInstances)) return null;
+    return {
+      t: 'enter',
+      seq: o.seq,
+      room,
+      avatar: normalizeAvatar(o.avatar),
+      x: o.x,
+      z: o.z,
+      yaw: o.yaw,
+      resume: o.resume,
+      ...(typeof o.ticket === 'string' ? { ticket: o.ticket } : {}),
+      ...(typeof o.prefer === 'number' ? { prefer: o.prefer } : {}),
+    };
+  }
+  if (o.t === 'chat') {
+    // 길이·내용은 서버가 다듬은 뒤에 본다 (chatError invalid). 여기서는 터무니없이 긴 것만 모양 오류로 끊는다
+    if (!num(o.cid) || !Number.isInteger(o.cid) || o.cid < 0 || o.cid > 1e9 || typeof o.text !== 'string' || o.text.length > CHAT_RULES.maxChars * 4) return null;
+    return { t: 'chat', cid: o.cid, text: o.text };
   }
   if (o.t === 'leave') return { t: 'leave' };
   if (o.t === 'ping') return { t: 'ping' };

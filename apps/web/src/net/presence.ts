@@ -9,6 +9,9 @@
 // - 연결이 살아 있는지는 브라우저도 살핀다 (D-145): 조용하면 `ping` 으로 묻고, 답이 없으면 스스로 끊고 간격을 늘려 가며 다시 잇는다.
 //   서버가 응답 없이 멈추면 닫힘 알림이 오지 않기 때문이다. 다시 이으면 같은 Room 에 다시 들어간다 (서버가 이전 입장을 정리한다).
 // - 볼 수 없게 된 곳(`denied gone`)과 전시관 내용의 변경(`refresh`)은 듣는 쪽에 알리기만 한다 (`onRoomGone`·`onRoomRefresh`).
+// - 친구 따라가기·초대 (D-155): 서버가 준 1회용 입장권을 그 장면의 입장에 한 번 붙인다(`joinWithTicket`). 서버가 그 채널에 넣지 못하면
+//   (친구가 떠남·가득 참·만료) 다른 채널로 들어가지 않고 `followIssue` 로 알린다 — 사용자가 "다시 시도"나 "다른 채널로 입장"을 고른다.
+// - Room 채팅·초대·친구 목록 변경 알림 (D-150, D-156): 같은 연결로 오간다. 화면의 자료는 듣는 쪽(data/chat.ts·data/friends.ts)이 가진다.
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import {
@@ -62,9 +65,26 @@ interface PresenceState {
   attempts: number;
   /** 연결은 있지만 서버의 답이 늦다 (D-145). 잠깐의 지연이면 곧 풀리고, 계속되면 끊고 다시 잇는다 */
   lagging: boolean;
+  /** 지금 들어와 있는 Room 의 이름 (`plaza` · `street:<배정 ID>` · `gallery:<ID>`). 들어와 있지 않으면 null */
+  room: string | null;
+  /**
+   * 따라가기·초대로 들어가려다 안 된 이유 (D-155). 그동안 이 장소의 어느 채널에도 들어가지 않는다 —
+   * 사용자가 "다시 시도"(retry) 또는 "다른 채널로 입장"(`enterAnyChannel`)을 고른다
+   */
+  followIssue: FollowIssue | null;
+  /** 따라가기·초대로 친구가 있는 채널에 막 들어왔다 (안내를 잠깐 띄운다) */
+  followed: { label: string; channel: number; at: number } | null;
 }
 
-export const usePresence = create<PresenceState>(() => ({ status: 'off', count: 0, version: 0, me: null, instance: 1, attempts: 0, lagging: false }));
+export interface FollowIssue {
+  reason: 'full' | 'moved' | 'expired';
+  label: string;
+  channel: number;
+  /** 같은 친구를 다시 따라가 본다 (초대였으면 없음) */
+  retry: (() => void) | null;
+}
+
+export const usePresence = create<PresenceState>(() => ({ status: 'off', count: 0, version: 0, me: null, instance: 1, attempts: 0, lagging: false, room: null, followIssue: null, followed: null }));
 
 /** 다른 실제 사용자 한 명 */
 export interface RemotePlayer {
@@ -132,6 +152,14 @@ const SIM = (() => {
 type RoomListener = (room: RoomTarget) => void;
 const goneListeners = new Set<RoomListener>();
 const refreshListeners = new Set<RoomListener>();
+/** 채팅·초대·친구 목록 알림을 듣는 쪽 */
+export type SocialMessage = Extract<ServerMessage, { t: 'chat' | 'chatError' | 'invite' | 'inviteGone' | 'inviteAnswer' | 'social' }>;
+const socialListeners = new Set<(msg: SocialMessage) => void>();
+/** 채팅 글·초대·친구 목록 변경 알림을 듣는다. 돌려주는 함수로 그만 듣는다 */
+export function onSocialMessage(fn: (msg: SocialMessage) => void): () => void {
+  socialListeners.add(fn);
+  return () => void socialListeners.delete(fn);
+}
 /** 지금 있으려는 곳을 서버가 받지 않았다: 볼 수 없게 된 전시관, 받지 않는 거리 배정 (D-144, D-146). 돌려주는 함수로 그만 듣는다 */
 export function onRoomGone(fn: RoomListener): () => void {
   goneListeners.add(fn);
@@ -157,6 +185,13 @@ let backgroundStarted = false;
 /** 열린 연결이 살아 있는지 살핀다 (D-145). 연결마다 새로 만든다 */
 let monitor: LinkMonitor | null = null;
 let lastOpenAt = -Infinity;
+/** 다음 입장에 한 번 붙일 입장권 (그 Room 일 때만). 장면을 옮기는 동안 기다린다 */
+let pendingTicket: { base: string; ticket: string; label: string; channel: number; retry: (() => void) | null; until: number } | null = null;
+/** 지금 보낸 입장 요청에 붙인 입장권의 정보 (답이 오면 쓴다) */
+let ticketInFlight: { seq: number; label: string; channel: number; retry: (() => void) | null } | null = null;
+let chatSeq = 0;
+/** 이 탭이 Room 마다 마지막으로 있던 채널 — 다시 들어갈 때 같은 채널을 바란다 (연결이 끊겼다 이어졌을 때 친구와 갈라지지 않게) */
+const lastChannel = new Map<string, number>();
 
 // 타이머는 모두 여기에 둔다 — 걸려 있는 것이 무엇인지 한눈에 보이고(__rt.debug()), 같은 것을 두 번 걸지 않는다
 const timers = { retry: 0, connect: 0, watch: 0, answer: 0, enter: 0, full: 0, leave: 0, sender: 0 };
@@ -198,7 +233,14 @@ function sendEnter(): void {
   last = null;
   lastAvatar = useGame.getState().avatar;
   presenceStats.enters++;
-  send({ t: 'enter', seq: ++seq, room: target, avatar: lastAvatar, x: round3(playerPosition.x), z: round3(playerPosition.z), yaw: round3(playerMotion.yaw), resume: resumeToken });
+  // 따라가기·초대의 입장권은 그 Room 에 들어갈 때 한 번만 붙인다
+  const base = roomBaseOf(target);
+  const ticket = pendingTicket && pendingTicket.base === base && pendingTicket.until > Date.now() ? pendingTicket : null;
+  pendingTicket = null;
+  const prefer = lastChannel.get(base);
+  const msg = { t: 'enter', seq: ++seq, room: target, avatar: lastAvatar, x: round3(playerPosition.x), z: round3(playerPosition.z), yaw: round3(playerMotion.yaw), resume: resumeToken, ...(prefer && prefer > 1 ? { prefer } : {}) };
+  ticketInFlight = ticket ? { seq, label: ticket.label, channel: ticket.channel, retry: ticket.retry } : null;
+  send(ticket ? { ...msg, ticket: ticket.ticket } : msg);
   // 답이 오지 않으면(서버가 권한을 확인하다 멈춤) 이 연결을 버리고 다시 잇는다
   after('answer', REALTIME_RULES.enterTimeoutMs, () => lost(socket, null));
 }
@@ -232,7 +274,7 @@ function lost(socket: WebSocket, code: number | null): void {
   clearRemotes();
   const reason = code === null ? null : closeReasonOf(code);
   if (!target || (reason && NO_RECONNECT.includes(reason))) {
-    usePresence.setState((s) => ({ status: 'off', me: null, count: 0, lagging: false, version: s.version + 1 }));
+    usePresence.setState((s) => ({ status: 'off', me: null, room: null, count: 0, lagging: false, version: s.version + 1 }));
     return;
   }
   // 로그인 상태가 바뀌어 서버가 끝낸 연결은 바로 다시 잇는다 (지금의 쿠키로 — 로그아웃했으면 손님으로)
@@ -240,7 +282,7 @@ function lost(socket: WebSocket, code: number | null): void {
   if (!soon) attempts++;
   // 정해진 횟수만큼 잇지 못했으면 "연결하지 못했다"고 알리고, 그 뒤로는 드문드문 다시 해 본다 (D-145)
   const gaveUp = attempts > REALTIME_RULES.reconnectGiveUpAttempts;
-  usePresence.setState((s) => ({ status: soon ? 'connecting' : gaveUp ? 'failed' : 'retrying', me: null, count: 0, lagging: false, version: s.version + 1, attempts }));
+  usePresence.setState((s) => ({ status: soon ? 'connecting' : gaveUp ? 'failed' : 'retrying', me: null, room: null, count: 0, lagging: false, version: s.version + 1, attempts }));
   after('retry', soon ? 150 : gaveUp ? REALTIME_RULES.reconnectSlowMs : reconnectDelay(attempts, Math.random()), open);
 }
 
@@ -309,10 +351,20 @@ function open(): void {
 
 function handle(msg: ServerMessage): void {
   if (msg.t === 'pong') return;
+  // 채팅·초대·친구 알림은 Room 에 들어가 있지 않아도 받는다 (초대는 어디에 있든 온다)
+  if (msg.t === 'chat' || msg.t === 'chatError' || msg.t === 'invite' || msg.t === 'inviteGone' || msg.t === 'inviteAnswer' || msg.t === 'social') {
+    // 채팅은 지금 들어와 있는 채널의 것만 (장면을 옮기는 사이에 온 앞 채널의 글은 버린다)
+    if (msg.t === 'chat' && !joined) return;
+    for (const fn of [...socialListeners]) fn(msg);
+    return;
+  }
   if (msg.t === 'welcome') {
     // 그사이 다른 곳으로 갔으면 앞 요청의 답은 버린다
     if (msg.seq !== seq) return;
     stop('answer');
+    const viaTicket = ticketInFlight && ticketInFlight.seq === msg.seq ? ticketInFlight : null;
+    ticketInFlight = null;
+    lastChannel.set(msg.room, msg.instance);
     attempts = 0;
     joined = true;
     clockOffset = msg.now - performance.now();
@@ -320,7 +372,17 @@ function handle(msg: ServerMessage): void {
     for (const p of msg.players) addRemote(p, msg.now, false);
     // 서려던 자리에 누가 있어 서버가 옮겨 준 자리로 간다 (D-138)
     if (Math.hypot(msg.you.x - playerPosition.x, msg.you.z - playerPosition.z) > 0.05) playerWarp.to = { x: msg.you.x, z: msg.you.z };
-    usePresence.setState((s) => ({ status: 'online', me: msg.you, instance: msg.instance, count: 1 + msg.players.length, version: s.version + 1, attempts: 0 }));
+    usePresence.setState((s) => ({
+      status: 'online',
+      me: msg.you,
+      room: msg.room,
+      instance: msg.instance,
+      count: 1 + msg.players.length,
+      version: s.version + 1,
+      attempts: 0,
+      followIssue: null,
+      followed: viaTicket ? { label: viaTicket.label, channel: msg.instance, at: Date.now() } : s.followed,
+    }));
     return;
   }
   if (msg.t === 'denied') {
@@ -330,7 +392,15 @@ function handle(msg: ServerMessage): void {
     stop('answer');
     joined = false;
     clearRemotes();
-    usePresence.setState((s) => ({ status: msg.reason, me: null, count: 0, version: s.version + 1 }));
+    const viaTicket = ticketInFlight && ticketInFlight.seq === msg.seq ? ticketInFlight : null;
+    ticketInFlight = null;
+    // 따라가기·초대로 그 채널에 들어가지 못했다: 다른 채널에 넣지 않고 묻는다 (D-155)
+    if (msg.follow && (msg.reason === 'full' || msg.reason === 'moved' || msg.reason === 'expired')) {
+      const reason = msg.reason;
+      usePresence.setState((s) => ({ status: 'off', me: null, room: null, count: 0, version: s.version + 1, followIssue: { reason, label: viaTicket?.label ?? '', channel: viaTicket?.channel ?? 0, retry: viaTicket?.retry ?? null } }));
+      return;
+    }
+    usePresence.setState((s) => ({ status: msg.reason as PresenceStatus, me: null, room: null, count: 0, version: s.version + 1 }));
     // 가득 찼으면 조금 뒤에 다시 들어가 본다
     if (msg.reason === 'full') {
       const at = seq;
@@ -425,13 +495,13 @@ export function setRoom(next: RoomTarget | null): void {
     stop('full');
     stop('retry');
     send({ t: 'leave' });
-    usePresence.setState((s) => ({ status: 'off', me: null, count: 0, version: s.version + 1 }));
+    usePresence.setState((s) => ({ status: 'off', me: null, room: null, count: 0, version: s.version + 1, followIssue: null }));
     return;
   }
   startBackground();
   // 잇지 못해 기다리는 중이면(다시 잇는 중·연결 실패) 그 표시를 그대로 둔다 — 장면을 옮겼다고 안내가 사라졌다 나타나지 않게
   const waiting = !ws && timers.retry !== 0;
-  if (!waiting) usePresence.setState((s) => ({ status: 'connecting', me: null, count: 0, version: s.version + 1 }));
+  if (!waiting) usePresence.setState((s) => ({ status: 'connecting', me: null, room: null, count: 0, version: s.version + 1, followIssue: null }));
   if (ws?.readyState === WebSocket.OPEN) sendEnter();
   else if (!waiting) open();
 }
@@ -486,6 +556,44 @@ export function resetPresenceConnection(): void {
   }
 }
 
+/**
+ * 따라가기·초대의 입장권으로 그 Room 의 그 채널에 들어간다 (D-155). 장면을 옮기기 전에 부른다 — 장면이 그 Room 에 들어갈 때 입장권이 붙는다.
+ * 이미 그 Room 에 있으면(같은 광장의 다른 채널) 바로 다시 들어간다. 입장권은 30초 안에만 쓴다.
+ */
+export function joinWithTicket(room: RoomTarget, ticket: string, info: { label: string; channel: number; retry?: (() => void) | null }): void {
+  pendingTicket = { base: roomBaseOf(room), ticket, label: info.label, channel: info.channel, retry: info.retry ?? null, until: Date.now() + 30_000 };
+  usePresence.setState({ followIssue: null });
+  if (target && roomBaseOf(target) === roomBaseOf(room)) {
+    if (ws?.readyState === WebSocket.OPEN) sendEnter();
+    else if (!ws) open();
+  }
+}
+
+/** 따라가기가 안 된 뒤 "다른 채널로 입장": 이 장소의 자리가 있는 채널로 들어간다 */
+export function enterAnyChannel(): void {
+  pendingTicket = null;
+  usePresence.setState({ followIssue: null, status: 'connecting' });
+  if (!target) return;
+  if (ws?.readyState === WebSocket.OPEN) sendEnter();
+  else if (!ws) open();
+}
+
+/** "친구가 있는 채널에 들어왔다" 안내를 닫는다 */
+export function dismissFollowed(): void {
+  usePresence.setState({ followed: null });
+}
+
+/**
+ * 채팅 글을 보낸다 (D-150). 보낼 곳은 서버가 정한다 — 이 연결이 지금 들어와 있는 채널이다.
+ * 보낸 번호(cid)를 돌려준다: 서버가 같은 번호로 글을 돌려보내거나(chat) 거절한다(chatError). 연결이 없으면 null.
+ */
+export function sendChat(text: string): number | null {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return null;
+  const cid = ++chatSeq;
+  send({ t: 'chat', cid, text });
+  return cid;
+}
+
 /** 지금 걸려 있는 것 (개발 모드의 확인용): 소켓의 상태와 타이머. 연결이 하나이고 타이머가 쌓이지 않는지 본다 */
 const debug = () => ({
   socket: ws ? (['connecting', 'open', 'closing', 'closed'] as const)[ws.readyState] : null,
@@ -493,7 +601,8 @@ const debug = () => ({
   seq,
   attempts,
   timers: Object.fromEntries(Object.entries(timers).map(([k, v]) => [k, v !== 0])) as Record<TimerName, boolean>,
-  listeners: { gone: goneListeners.size, refresh: refreshListeners.size },
+  listeners: { gone: goneListeners.size, refresh: refreshListeners.size, social: socialListeners.size },
+  ticket: pendingTicket ? { base: pendingTicket.base, channel: pendingTicket.channel } : null,
 });
 
 // 개발 모드: 콘솔·자동 검증에서 접속 상태를 본다 (__rt.remotes, __rt.stats, __rt.status(), __rt.debug())

@@ -19,6 +19,10 @@ export const users = pgTable(
     avatar: jsonb('avatar').$type<AvatarCustomization>().notNull(),
     role: text('role').$type<'user' | 'operator' | 'admin'>().notNull().default('user'),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+    /** 친구에게 접속 상태를 보인다 (D-149). 끄면 친구에게 늘 오프라인으로 보인다 */
+    presenceVisible: boolean('presence_visible').notNull().default(true),
+    /** 친구에게 있는 장소·채널을 보이고 따라올 수 있게 한다 (D-149) */
+    locationShared: boolean('location_shared').notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -393,6 +397,103 @@ export const commentReports = pgTable(
     check('comment_reports_reason_check', sql`${t.reason} in ('abuse', 'spam', 'privacy', 'inappropriate', 'other')`),
     check('comment_reports_status_check', sql`${t.status} in ('received', 'reviewing', 'resolved', 'rejected')`),
   ],
+);
+
+/**
+ * 친구 관계와 처리 전 요청 (D-147). 두 사람 사이에 행 하나 — user_low < user_high 로 순서를 정해 두 방향의 중복을 DB 가 막는다.
+ * pending: requested_by 가 보낸 요청(상대의 수락 전) · accepted: 친구. 거절·취소·삭제하면 행을 지운다.
+ * 회원이 지워지면 함께 지워진다 (탈퇴 정리).
+ */
+export const friendships = pgTable(
+  'friendships',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userLow: uuid('user_low').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    userHigh: uuid('user_high').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    requestedBy: uuid('requested_by').notNull(),
+    status: text('status').$type<'pending' | 'accepted'>().notNull().default('pending'),
+    createdAt: createdAt(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('friendships_pair_unique').on(t.userLow, t.userHigh),
+    index('friendships_high_idx').on(t.userHigh),
+    check('friendships_order_check', sql`${t.userLow} < ${t.userHigh}`),
+    check('friendships_requester_check', sql`${t.requestedBy} in (${t.userLow}, ${t.userHigh})`),
+    check('friendships_status_check', sql`${t.status} in ('pending', 'accepted') and ((${t.status} = 'accepted') = (${t.acceptedAt} is not null))`),
+  ],
+);
+
+/** 사용자 차단 (D-148). 한쪽이 거는 것이고 상대에게 알리지 않는다. 회원이 지워지면 함께 지워진다 */
+export const userBlocks = pgTable(
+  'user_blocks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    blockerId: uuid('blocker_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    blockedId: uuid('blocked_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('user_blocks_pair_unique').on(t.blockerId, t.blockedId), index('user_blocks_blocked_idx').on(t.blockedId), check('user_blocks_self_check', sql`${t.blockerId} <> ${t.blockedId}`)],
+);
+
+/**
+ * 채팅 신고 (D-152). 채팅은 저장하지 않으므로 신고할 때 그 글과 같은 채널에서 보낸 사람이 바로 앞에 쓴 글 몇 개(context)만 증거로 남긴다.
+ * 처리한 뒤 보존 기간이 지나면 글 내용을 지운다 (`evidence_purged_at`). 보낸 사람의 회원이 지워져도 이름은 남는다.
+ */
+export const chatReports = pgTable(
+  'chat_reports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    reporterId: uuid('reporter_id').references(() => users.id, { onDelete: 'set null' }),
+    reportedUserId: uuid('reported_user_id').references(() => users.id, { onDelete: 'set null' }),
+    reportedName: text('reported_name').notNull(),
+    reportedHandle: text('reported_handle'),
+    /** Room 이름(`plaza` · `street:<배정 ID>` · `gallery:<ID>`)과 채널, 화면에 보이던 장소 이름 */
+    room: text('room').notNull(),
+    channel: integer('channel').notNull(),
+    roomLabel: text('room_label').notNull(),
+    messageId: text('message_id').notNull(),
+    messageBody: text('message_body').notNull(),
+    messageAt: timestamp('message_at', { withTimezone: true }).notNull(),
+    /** 같은 사람이 같은 채널에서 바로 앞에 쓴 글 (최대 4개, 5분 안) */
+    context: jsonb('context').$type<{ text: string; at: string }[]>().notNull().default([]),
+    reason: text('reason').notNull(),
+    detail: text('detail').notNull().default(''),
+    status: text('status').$type<'received' | 'reviewing' | 'resolved' | 'rejected'>().notNull().default('received'),
+    handledBy: uuid('handled_by').references(() => users.id, { onDelete: 'set null' }),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+    resolutionNote: text('resolution_note'),
+    evidencePurgedAt: timestamp('evidence_purged_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('chat_reports_status_idx').on(t.status, t.createdAt),
+    index('chat_reports_reported_idx').on(t.reportedUserId),
+    uniqueIndex('chat_reports_open_unique').on(t.messageId, t.reporterId).where(sql`${t.status} in ('received', 'reviewing')`),
+    check('chat_reports_reason_check', sql`${t.reason} in ('abuse', 'spam', 'privacy', 'inappropriate', 'other')`),
+    check('chat_reports_status_check', sql`${t.status} in ('received', 'reviewing', 'resolved', 'rejected')`),
+  ],
+);
+
+/**
+ * 운영자가 거는 이용 제한 (D-153). 사용자끼리의 차단(user_blocks)과 다르다 — 서비스 전체에서 그 기능을 쓰지 못하게 한다.
+ * 지금은 채팅(`chat`)만. 풀면 lifted_at 을 적는다 (행을 지우지 않는다). 걸고 푸는 것은 조치 이력에도 남는다.
+ */
+export const userRestrictions = pgTable(
+  'user_restrictions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'chat'>().notNull(),
+    reason: text('reason').notNull(),
+    /** null 이면 풀 때까지 */
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    liftedAt: timestamp('lifted_at', { withTimezone: true }),
+    liftedBy: uuid('lifted_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [index('user_restrictions_user_idx').on(t.userId, t.kind), check('user_restrictions_kind_check', sql`${t.kind} in ('chat')`)],
 );
 
 export type UserRow = typeof users.$inferSelect;

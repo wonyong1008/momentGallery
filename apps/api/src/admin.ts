@@ -39,9 +39,9 @@ import { adminActions, artworkReports, artworks, commentReports, comments, type 
 import { conflict, notFound } from './lib/errors';
 
 type Row = Record<string, unknown>;
-const rows = async <T = Row>(query: SQL): Promise<T[]> => (await db.execute(query)).rows as T[];
-const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
-const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
+export const rows = async <T = Row>(query: SQL): Promise<T[]> => (await db.execute(query)).rows as T[];
+export const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
+export const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
 const dayText = (v: unknown): string | null => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
 /** LIKE 의 특수 문자를 글자 그대로 */
@@ -65,8 +65,8 @@ export function maskEmail(email: string): string {
   return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
 }
 
-const page = <T>(items: T[], p: { page: number; pageSize: number }, total: number): AdminPage<T> => ({ items, page: p.page, pageSize: p.pageSize, total });
-const offsetOf = (p: { page: number; pageSize: number }) => (p.page - 1) * p.pageSize;
+export const page = <T>(items: T[], p: { page: number; pageSize: number }, total: number): AdminPage<T> => ({ items, page: p.page, pageSize: p.pageSize, total });
+export const offsetOf = (p: { page: number; pageSize: number }) => (p.page - 1) * p.pageSize;
 
 // ── 대시보드 ────────────────────────────────────────────
 export async function overview(now = new Date()): Promise<AdminOverviewDto> {
@@ -105,7 +105,9 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
            (select count(*) from comments where kind = 'artwork' and deleted_at is null and moderation = 'none') as comments,
            (select count(*) from comments where kind = 'guestbook' and deleted_at is null and moderation = 'none') as guestbook,
            (select count(*) from comments where deleted_at is null and moderation = 'hidden') as hidden,
-           (select count(*) from comment_reports where status in ('received', 'reviewing')) as open_reports`);
+           (select count(*) from comment_reports where status in ('received', 'reviewing')) as open_reports,
+           (select count(*) from chat_reports where status in ('received', 'reviewing')) as open_chat_reports,
+           (select count(*) from user_restrictions where lifted_at is null and (ends_at is null or ends_at > now())) as active_restrictions`);
 
   // 추이: 날짜마다 0 으로 채운다 (데이터가 없는 날도 0 으로 보인다 — 지어낸 수는 없다)
   const trendRows = await rows(sql`
@@ -159,6 +161,8 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
     openReports: num(r?.open),
     social: { likes: num(so?.likes), comments: num(so?.comments), guestbook: num(so?.guestbook), hiddenComments: num(so?.hidden) },
     openCommentReports: num(so?.open_reports),
+    openChatReports: num(so?.open_chat_reports),
+    activeRestrictions: num(so?.active_restrictions),
     trend7: trend30.slice(-7),
     trend30,
     topGalleries: topGalleries.map((t) => ({ id: String(t.id), title: String(t.title), isCurator: Boolean(t.is_curator), visits: num(t.visits) })),
@@ -189,7 +193,10 @@ export async function listUsers(opts: { q?: string; role?: 'user' | 'admin' | 'o
   const [t] = await rows(sql`select count(*) as n from users u where ${where}`);
   const list = await rows(sql`
     select u.id, u.nickname, u.handle, u.email, u.role, u.email_verified_at, u.created_at,
-           (select count(*) from galleries g where g.owner_id = u.id) as gallery_count
+           (select count(*) from galleries g where g.owner_id = u.id) as gallery_count,
+           (select count(*) from chat_reports r where r.reported_user_id = u.id) as chat_reports,
+           (select case when bool_or(x.ends_at is null) then 'permanent' else max(x.ends_at)::text end from user_restrictions x
+              where x.user_id = u.id and x.kind = 'chat' and x.lifted_at is null and (x.ends_at is null or x.ends_at > now())) as chat_restriction
     from users u where ${where}
     order by u.created_at desc, u.id limit ${opts.pageSize} offset ${offsetOf(opts)}`);
   return page(
@@ -201,6 +208,8 @@ export async function listUsers(opts: { q?: string; role?: 'user' | 'admin' | 'o
       role: u.role as AdminUserRow['role'],
       emailVerified: u.email_verified_at !== null,
       galleryCount: num(u.gallery_count),
+      chatReports: num(u.chat_reports),
+      chatRestriction: u.chat_restriction === null || u.chat_restriction === undefined ? null : u.chat_restriction === 'permanent' ? 'permanent' : iso(u.chat_restriction),
       createdAt: iso(u.created_at),
     })),
     opts,
@@ -440,7 +449,7 @@ const commentStatusSql: Record<CommentStatus, SQL> = {
   hidden: sql`(c.deleted_at is null and c.moderation = 'hidden')`,
   deleted: sql`c.deleted_at is not null`,
 };
-const iso8 = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
+export const iso8 = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
 
 /** 댓글·방명록 목록 (지운 글·숨긴 글 포함). 작성자·전시관·작품을 한 번의 조인으로 읽는다 */
 export async function listAdminComments(opts: { q?: string; kind?: CommentKind; status?: CommentStatus; reported?: boolean; galleryId?: string; page: number; pageSize: number }): Promise<AdminPage<AdminCommentRow>> {

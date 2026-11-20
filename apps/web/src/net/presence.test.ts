@@ -372,3 +372,87 @@ describe('서버가 Room 에 대해 알려 온 것 (D-144)', () => {
     expect(refreshed).toHaveLength(1);
   });
 });
+
+describe('따라가기·초대의 입장권 (D-155)', () => {
+  it('입장권은 그 Room 에 들어갈 때 한 번만 붙고, 들어가면 "친구가 있는 채널" 안내가 뜬다', async () => {
+    const p = await load();
+    p.setRoom(PLAZA);
+    const socket = FakeSocket.all[0]!;
+    p.welcome(socket, 'plaza');
+    // 다른 Room 의 입장권은 광장 입장에 붙지 않는다 → 장면을 옮겨 그 Room 에 들어갈 때 붙는다
+    p.joinWithTicket(GALLERY, 'ticket-0000000000000001', { label: '봄 정원', channel: 2 });
+    expect(socket.of('enter')).toHaveLength(1);
+    p.setRoom(GALLERY);
+    expect(socket.lastEnter()).toMatchObject({ room: GALLERY, ticket: 'ticket-0000000000000001' });
+    socket.push({ t: 'welcome', seq: socket.lastEnter()!.seq, room: 'gallery:g_abc', instance: 2, you, players: [other], now: 1000 });
+    expect(p.status()).toMatchObject({ status: 'online', room: 'gallery:g_abc', instance: 2, followIssue: null, followed: { label: '봄 정원', channel: 2 } });
+    // 다시 들어갈 때는 입장권이 없다 (1회용). 대신 같은 채널을 바란다
+    p.setRoom(PLAZA);
+    p.setRoom(GALLERY);
+    expect(socket.lastEnter()).not.toHaveProperty('ticket');
+    expect(socket.lastEnter()).toMatchObject({ prefer: 2 });
+  });
+
+  it('같은 Room 의 다른 채널로 따라가면 장면을 옮기지 않고 바로 다시 들어간다', async () => {
+    const p = await load();
+    p.setRoom(PLAZA);
+    const socket = FakeSocket.all[0]!;
+    p.welcome(socket, 'plaza');
+    p.joinWithTicket(PLAZA, 'ticket-0000000000000002', { label: '메인 광장', channel: 3 });
+    expect(socket.of('enter')).toHaveLength(2);
+    expect(socket.lastEnter()).toMatchObject({ room: PLAZA, ticket: 'ticket-0000000000000002' });
+  });
+
+  it('그 채널에 들어가지 못하면(가득 참·떠남·만료) 다른 채널에 들어가지 않고 묻는다 — 고르기 전에는 다시 보내지 않는다', async () => {
+    const p = await load();
+    p.setRoom(PLAZA);
+    const socket = FakeSocket.all[0]!;
+    p.welcome(socket, 'plaza');
+    const retry = vi.fn();
+    p.joinWithTicket(GALLERY, 'ticket-0000000000000003', { label: '봄 정원', channel: 1, retry });
+    p.setRoom(GALLERY);
+    socket.push({ t: 'denied', seq: socket.lastEnter()!.seq, reason: 'full', room: 'gallery:g_abc', follow: true });
+    expect(p.status()).toMatchObject({ status: 'off', followIssue: { reason: 'full', label: '봄 정원', channel: 1 } });
+    // 일반 "가득 참" 과 달리 저절로 다시 들어가지 않는다 (연결은 살아 있게 서버가 답한다)
+    for (let t = 0; t < REALTIME_RULES.reconnectMaxMs + 6000; t += 3000) {
+      vi.advanceTimersByTime(3000);
+      socket.push({ t: 'pong', now: t });
+    }
+    expect(p.live()).toEqual([socket]);
+    expect(socket.of('enter')).toHaveLength(2);
+    p.status().followIssue!.retry!();
+    expect(retry).toHaveBeenCalledOnce();
+    // "다른 채널로 입장" 은 입장권 없이
+    p.enterAnyChannel();
+    expect(socket.of('enter')).toHaveLength(3);
+    expect(socket.lastEnter()).not.toHaveProperty('ticket');
+    expect(p.status().followIssue).toBeNull();
+    // 친구가 떠난 경우도 같은 흐름
+    p.joinWithTicket(GALLERY, 'ticket-0000000000000004', { label: '봄 정원', channel: 1 });
+    socket.push({ t: 'denied', seq: socket.lastEnter()!.seq, reason: 'moved', room: 'gallery:g_abc', follow: true });
+    expect(p.status().followIssue).toMatchObject({ reason: 'moved', retry: null });
+  });
+});
+
+describe('채팅과 초대 알림 (D-150, D-156)', () => {
+  it('채팅은 지금 있는 채널의 것만 듣는 쪽에 넘기고, 초대·친구 알림은 Room 밖에서도 넘긴다', async () => {
+    const p = await load();
+    const got: string[] = [];
+    p.onSocialMessage((m) => got.push(m.t));
+    p.setRoom(PLAZA);
+    const socket = FakeSocket.all[0]!;
+    socket.accept();
+    const m = { id: 'chat-1', pid: 'other', kind: 'member' as const, name: '나래', handle: 'narae', text: '안녕', at: 1 };
+    // 입장 전에 온 (앞 채널의) 글은 버린다
+    socket.push({ t: 'chat', m });
+    socket.push({ t: 'invite', invite: { id: 'invite-1', from: { nickname: '가람', handle: 'garam' }, place: { kind: 'plaza', label: '메인 광장', channel: 1 }, expiresAt: 9e15 } });
+    expect(got).toEqual(['invite']);
+    p.welcome(socket, 'plaza');
+    socket.push({ t: 'chat', m });
+    socket.push({ t: 'social', kind: 'friends' });
+    expect(got).toEqual(['invite', 'chat', 'social']);
+    // 보낼 곳은 서버가 정한다: 글과 번호만 보낸다
+    const cid = p.sendChat('반가워요');
+    expect(socket.of('chat').at(-1)).toEqual({ t: 'chat', cid, text: '반가워요' });
+  });
+});

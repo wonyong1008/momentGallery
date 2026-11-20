@@ -8,6 +8,8 @@ import { CATEGORIES, getCategory } from './data/categories';
 import { loadSession, resyncAfterReconnect, saveAvatarToAccount, useAuth } from './api/auth';
 import { fetchGallery, getGallery, loadGalleriesFromApi } from './data/galleries';
 import { wireRoomEvents } from './data/roomEvents';
+import { wireChat } from './data/chat';
+import { wireFriends } from './data/friends';
 import { prefetchStreets } from './data/streets';
 import type { Category, Gallery } from './data/types';
 import { useKeyboard, useLookControls } from './game/controls';
@@ -107,12 +109,17 @@ export function App() {
     void loadGalleriesFromApi().then((ok) => ok && prefetchStreets(CATEGORIES.map((c) => c.id)));
     // 실시간 서버가 알려 온 것(볼 수 없게 된 전시관, 내용이 바뀐 전시관, 받지 않는 거리 배정)을 화면의 자료에 반영한다 (D-144)
     const unwire = wireRoomEvents();
+    // Room 채팅(채널이 바뀌면 비움)과 친구·초대 알림 (D-150, D-156)
+    const unwireChat = wireChat();
+    const unwireFriends = wireFriends();
     // 로그인 중에 캐릭터를 꾸미면 계정에도 저장한다.
     const unsubscribe = useGame.subscribe((s, prev) => {
       if (s.avatar !== prev.avatar) saveAvatarToAccount(s.avatar);
     });
     return () => {
       unwire();
+      unwireChat();
+      unwireFriends();
       unsubscribe();
     };
   }, []);

@@ -50,6 +50,13 @@
       "when": 1795176939473,
       "tag": "0006_video_artworks",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795192042637,
+      "tag": "0007_friends_chat",
+      "breakpoints": true
     }
   ]
 }

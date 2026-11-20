@@ -133,6 +133,9 @@ export interface AdminOverviewDto {
   /** 좋아요·댓글·방명록의 수 (댓글·방명록은 지금 보이는 것만, 숨긴 것은 따로) 와 처리 전 댓글·방명록 신고 */
   social: { likes: number; comments: number; guestbook: number; hiddenComments: number };
   openCommentReports: number;
+  /** 처리 전 채팅 신고와 지금 걸려 있는 채팅 이용 제한 */
+  openChatReports: number;
+  activeRestrictions: number;
   trend7: AdminTrendPoint[];
   trend30: AdminTrendPoint[];
   topGalleries: { id: string; title: string; isCurator: boolean; visits: number }[];
@@ -155,6 +158,9 @@ export interface AdminUserRow {
   role: 'user' | 'operator' | 'admin';
   emailVerified: boolean;
   galleryCount: number;
+  /** 이 회원에 대한 채팅 신고 수와 지금 걸려 있는 채팅 이용 제한 (끝나는 시각, 풀 때까지면 'permanent') */
+  chatReports: number;
+  chatRestriction: string | null;
   createdAt: string;
 }
 
@@ -220,8 +226,8 @@ export interface AdminReportRow {
   createdAt: string;
 }
 
-/** 조치 이력의 대상: 작품·작품 신고·댓글(방명록 포함)·댓글 신고 */
-export const ADMIN_ACTION_TARGETS = ['artwork', 'report', 'comment', 'comment_report'] as const;
+/** 조치 이력의 대상: 작품·작품 신고·댓글(방명록 포함)·댓글 신고·채팅 신고·회원(이용 제한) */
+export const ADMIN_ACTION_TARGETS = ['artwork', 'report', 'comment', 'comment_report', 'chat_report', 'user'] as const;
 export type AdminActionTarget = (typeof ADMIN_ACTION_TARGETS)[number];
 
 export interface AdminActionRow {

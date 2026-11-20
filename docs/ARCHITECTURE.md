@@ -90,6 +90,10 @@ analytics_events                  행동 이벤트 원본 — 집계된 것만, 
 analytics_salts                   날짜별 방문자 해시 소금 (이틀 뒤 삭제)
 site_daily_stats                  날짜별 방문자 수(회원·비회원)·검색 수
 admin_actions                     관리자 조치 이력 — 추가만 (트리거가 UPDATE·DELETE 거절, D-110)
+friendships                       친구 관계·요청 — 두 사람 사이에 행 하나 (user_low < user_high, D-147)
+user_blocks                       사용자 차단 (D-148)
+chat_reports                      채팅 신고 증거 — 처리 90일 뒤 글 내용 삭제 (D-152)
+user_restrictions                 운영자의 이용 제한 (chat) — 풀면 lifted_at (D-153)
 ```
 
 | 테이블 | 주요 열 | 제약·인덱스 |
@@ -114,8 +118,12 @@ admin_actions                     관리자 조치 이력 — 추가만 (트리�
 | `artwork_likes` (0.12.0) | artwork_id, user_id (둘이 기본 키), created_at | 작품 좋아요. 한 회원·한 작품에 하나. 수는 세어서 얻음 (D-112) |
 | `comments` (0.12.0) | id(uuid), kind(artwork·guestbook), gallery_id, artwork_id(방명록은 null), author_id, body, deleted_at·deleted_by, moderation(none·hidden)·moderation_reason·moderated_at, created_at | 작품 댓글과 방명록 (D-113). 지운 글은 행을 남기고 표시만. 인덱스: (artwork_id, created_at, id), (gallery_id, kind, created_at, id), (author_id, created_at) |
 | `comment_reports` (0.12.0) | id, comment_id(SET NULL), kind, gallery_id, artwork_id, comment_body·author_name(신고할 때의 내용), reporter_id, reason, detail, status, handled_by·handled_at·resolution_note | 댓글·방명록 신고 (D-117). 처리 전 (comment_id, reporter_id) 부분 유일 |
+| `friendships` (0.16.0) | id(uuid), user_low, user_high, requested_by, status(pending·accepted), created_at, accepted_at | UNIQUE(user_low, user_high), CHECK(low < high, 요청자 ∈ 둘, accepted ⇔ accepted_at), 인덱스(user_high). 회원 삭제 시 CASCADE |
+| `user_blocks` (0.16.0) | id(uuid), blocker_id, blocked_id, created_at | UNIQUE(쌍), CHECK(나를 차단 불가), 인덱스(blocked_id). CASCADE |
+| `chat_reports` (0.16.0) | id, reporter_id·reported_user_id(SET NULL), reported_name·handle, room, channel, room_label, message_id, message_body, message_at, context(JSONB), reason, detail, status, handled_by·at, resolution_note, evidence_purged_at | 처리 전 (message_id, reporter_id) 부분 UNIQUE, reason·status CHECK |
+| `user_restrictions` (0.16.0) | id, user_id, kind(chat), reason, ends_at(null = 풀 때까지), created_by, created_at, lifted_at, lifted_by | kind CHECK, 인덱스(user_id, kind) |
 
-`galleries` 에는 0.12.0 에 `comments_enabled`·`guestbook_enabled`(기본 true)가 더해졌습니다 (D-115).
+`galleries` 에는 0.12.0 에 `comments_enabled`·`guestbook_enabled`(기본 true)가, `users` 에는 0.16.0 에 `presence_visible`·`location_shared`(기본 true, D-149)가 더해졌습니다 (D-115).
 
 외래 키는 대부분 `ON DELETE CASCADE` 입니다 (사용자를 지우면 전시관·작품·세션·일별 수가 함께 지워짐). 신고의 작품·신고자·처리자는 `SET NULL`, 행동 이벤트 원본과 감사 로그는 외래 키가 없습니다.
 
@@ -417,7 +425,17 @@ apps/api/scripts/realtime-bots.mjs  확인용 봇 (npm run rt:bots)
 - **여러 서버로 나눌 때**: 허브의 Room 상태와 중계를 공용 저장소·발행/구독으로 옮기면 되고 클라이언트의 메시지는 그대로입니다 (지금은 서버 한 대, Redis 없음).
 - **한계**: 서버가 아는 장애물은 큰 것뿐입니다(작은 소품은 웹에서만 막음). 사람끼리는 통과합니다. 방(인스턴스)을 고르거나 합치지 않습니다. 볼 수 없게 된 전시관은 화면에서 내리지만 이미 내려받아 그렸던 것(브라우저 메모리, 화면 캡처)과 YouTube 가 직접 주는 영상 썸네일까지 되돌릴 수는 없습니다. 전시관 주인이 꾸미기를 저장해도 들어와 있는 방문자의 화면은 새로 고칠 때까지 그대로입니다(가구의 서버 쪽 장애물만 바로 바뀜).
 
+### 5.13 친구·따라가기·초대·Room 채팅 (0.16.0, D-147~D-156)
+
+설계 전체는 [FRIENDS_CHAT.md](FRIENDS_CHAT.md).
+
+- **어디에 있나**: 규칙·DTO 는 `packages/shared/src/friends.ts`(친구·초대·입장권·오류 코드)와 `chat.ts`(채팅 한도·다듬기·신고 사유·이용 제한 기간). API 는 `apps/api/src/friends.ts`(친구·차단·공개 설정·따라가기·초대)와 `chatModeration.ts`(채팅 신고·관리자 처리·이용 제한·증거 정리), 라우트 `routes/friends.ts`(`/api` 에 붙고 미들웨어는 라우트마다), 관리자 라우트는 `routes/admin.ts`. 실시간은 기존 `realtime/hub.ts`(입장권·초대·채팅·회원 상태)와 `socket.ts`(연결을 받을 때 차단·제한을 읽음, `memberStateOf`). 웹은 `data/friends.ts`(친구 목록·초대·따라가기 이동)·`data/chat.ts`(채널의 글, 안 읽은 수)·`net/presence.ts`(입장권·`prefer`·채팅 보내기·알림 전달)·`ui/Friends.tsx`·`ui/Chat.tsx`, 관리 화면은 `admin/AdminApp.tsx` 의 "채팅 신고" 탭·"이용 제한".
+- **서버 메모리에만 있는 것**: 접속 상태(연결), 입장권(30초), 초대(2분), 채널마다 최근 채팅 100개(15분, 서버 전체 2만 개까지)와 받은 회원 목록. 서버를 다시 켜면 사라지고 브라우저가 다시 이으면 온라인이 됩니다. DB 에 있는 것은 친구·차단·공개 설정·신고·제한뿐입니다.
+- **정확한 채널**: Room 은 여전히 `<이름>#<인스턴스>` 입니다. 따라가기는 서버가 친구가 있는 인스턴스를 찾아 입장권을 만들고, 입장(`enter.ticket`)은 그 인스턴스에만 들어갑니다(`moved`·`full`·`expired` 면 거절, 다른 인스턴스를 고르지 않음). 입장권이 잡은 자리는 `roomWithSpace` 가 빈 자리로 세지 않습니다. 다시 들어갈 때의 `prefer` 는 "있고 자리가 있으면" 만 따르는 힌트입니다.
+- **채팅 경로**: 이동(`move`)은 방의 100ms 틱으로 묶고, 채팅은 받은 즉시 그 인스턴스의 다른 사람에게 보냅니다(차단 관계면 빼고). 웹은 채팅을 React 상태(`useChat`)에 넣지만 그 상태를 읽는 것은 채팅 창뿐이라 3D 장면은 다시 그려지지 않습니다. 다른 사람의 움직임은 여전히 모듈 객체(`remotePlayers`)입니다.
+- **권한**: 들어갈 권한은 따라가기·초대를 받을 때와 실제로 들어갈 때(`authorize`) 두 번 봅니다. 친구라서 생기는 권한은 없습니다 — 위치 공유는 광장·거리·전체 공개 전시관만 알리고(D-154), 비공개 전시관은 초대할 수 없습니다.
+
 ## 6. 앞으로
 
-- 실시간 다음 단계: 채팅·감정 표현, 여러 서버로 나누기 (광장·거리·전시관의 접속과 이동 동기화는 5.12절). 프로토콜은 [API.md](API.md).
+- 실시간 다음 단계: 감정 표현, 1:1 메시지, 접속 상태의 실시간 갱신, 여러 서버로 나누기(허브의 Room·입장권·초대·채팅 기록을 공용 저장소로). 광장·거리·전시관의 접속과 이동 동기화는 5.12절, 친구·채팅은 5.13절. 프로토콜은 [API.md](API.md).
 - 배포: DB 는 PostgreSQL 유지, 이미지는 `Storage` 구현 교체. 비용 검토는 [AWS_COST.md](AWS_COST.md) (DB 선택이 바뀌어 다시 계산해야 함).

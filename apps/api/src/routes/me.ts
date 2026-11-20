@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { db } from '../db/client';
 import { authIdentities, galleries, sessions, users } from '../db/schema';
+import { privacyOf, setPrivacy } from '../friends';
 import { loadGalleries } from '../galleryData';
 import { verifyPassword } from '../lib/crypto';
 import { badRequest, conflict, isUniqueViolation } from '../lib/errors';
@@ -72,6 +73,10 @@ export function meRoutes() {
       return c.body(null, 204);
     },
   );
+
+  /** 친구에게 보이는 접속 상태·위치 공개 설정 (D-149) */
+  app.get('/privacy', (c) => c.json(privacyOf(currentUser(c))));
+  app.patch('/privacy', zValidator('json', z.object({ presenceVisible: z.boolean().optional(), locationShared: z.boolean().optional() }), onInvalid), async (c) => c.json(await setPrivacy(currentUser(c), c.req.valid('json'))));
 
   app.get('/galleries', async (c) => c.json({ galleries: await loadGalleries(eq(galleries.ownerId, currentUser(c).id), { userId: currentUser(c).id }) }));
 

@@ -1,6 +1,7 @@
 // 전시관 탐색 패널: 추천 목록(관심 주제·추천·새로 공개·새롭게 발견·큐레이터), 주제별 목록, 제목 검색, 주소로 바로 가기.
 // 목록은 서버가 고르고 한 쪽씩 받는다 (모든 전시관을 한꺼번에 받지 않는다, D-102). 서버에 닿지 않으면 번들된 예시에서 고른다.
 import { useEffect, useState, type FormEvent } from 'react';
+import { ProfileFriendActions } from './Friends';
 import {
   artworkImageUrl,
   DISCOVERY_SETTINGS,
@@ -380,7 +381,7 @@ export function useCategoryCounts(): Record<CategoryId, number> | null {
 
 /**
  * 공개 프로필 패널: 그 사람의 @아이디·별명과 전체 공개 전시관 (D-103). 링크 공개·비공개 전시관은 서버가 뺀다.
- * 친구 추가·팔로우는 없다.
+ * 로그인한 회원에게는 친구 요청·차단 버튼이 함께 보인다 (D-147, D-148). 비회원은 프로필만 본다.
  */
 export function ProfilePanel() {
   const handle = useGame((s) => s.profileHandle);
@@ -423,6 +424,7 @@ export function ProfilePanel() {
           <em>@{p.handle}</em>
         </span>
       </div>
+      <ProfileFriendActions handle={p.handle} />
       <h3>전체 공개 전시관 {p.publicGalleryCount}곳</h3>
       {p.galleries.length === 0 ? <p className="panel-note">아직 전체 공개한 전시관이 없습니다.</p> : p.galleries.map((g) => <GalleryRow key={g.id} g={g} />)}
       {back}

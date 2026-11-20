@@ -11,7 +11,7 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   CATEGORY_SLUGS,
@@ -31,11 +31,11 @@ import {
   type SceneSpace,
 } from '@gallery-town/shared';
 import { db } from '../db/client';
-import { galleries, galleryLayouts, streetAssignments } from '../db/schema';
+import { galleries, galleryLayouts, streetAssignments, userBlocks, userRestrictions } from '../db/schema';
 import { env } from '../env';
 import { canView } from '../galleryData';
 import { SESSION_COOKIE, liveSessions, userOfSessionToken } from '../session';
-import { RealtimeHub, type HubStats, type Identity } from './hub';
+import { RealtimeHub, type HubStats, type Identity, type MemberState } from './hub';
 import { realtimeHooks } from './hooks';
 
 /** 보내지 못하고 쌓인 양이 이만큼이면(느린 연결) 끊는다 */
@@ -70,6 +70,23 @@ async function findGallery(id: string) {
 }
 const spaceOfGallery = (g: { layout: { furniture?: unknown } | null }): SceneSpace => gallerySpace(normalizeFurniture(g.layout?.furniture));
 
+/**
+ * 회원의 차단 관계(내가 건 것 + 나에게 걸린 것)와 지금 걸려 있는 채팅 이용 제한 (D-148, D-153).
+ * 연결을 받을 때 한 번 읽고, 바뀌면 훅(blocksChanged·chatRestrictionChanged)으로 고친다.
+ */
+export async function memberStateOf(userId: string, now = new Date()): Promise<MemberState> {
+  const rows = await db
+    .select({ blocker: userBlocks.blockerId, blocked: userBlocks.blockedId })
+    .from(userBlocks)
+    .where(or(eq(userBlocks.blockerId, userId), eq(userBlocks.blockedId, userId)));
+  const restrictions = await db
+    .select({ endsAt: userRestrictions.endsAt })
+    .from(userRestrictions)
+    .where(and(eq(userRestrictions.userId, userId), eq(userRestrictions.kind, 'chat'), isNull(userRestrictions.liftedAt), or(isNull(userRestrictions.endsAt), gt(userRestrictions.endsAt, now))));
+  const chatUntil = restrictions.length === 0 ? null : restrictions.some((r) => r.endsAt === null) ? Infinity : Math.max(...restrictions.map((r) => r.endsAt!.getTime()));
+  return { blocks: rows.map((r) => (r.blocker === userId ? r.blocked : r.blocker)), chatUntil };
+}
+
 type Access = { ok: true; base: string; space: SceneSpace } | { ok: false; reason: DeniedReason };
 
 /**
@@ -77,7 +94,7 @@ type Access = { ok: true; base: string; space: SceneSpace } | { ok: false; reaso
  * 거리: 저장된 배정이어야 하고(서버가 `GET /streets/:주제` 로 정해 저장한 것), 지금 기간이거나 바로 전 기간의 것이어야 한다 —
  * 기간이 바뀐 뒤에도 거리에 남아 있던 사람은 보던 배정의 Room 에 다시 이을 수 있고, 더 오래된 배정으로는 Room 을 만들 수 없다.
  */
-async function authorize(target: RoomTarget, userId: string | null, now = new Date()): Promise<Access> {
+export async function authorize(target: RoomTarget, userId: string | null, now = new Date()): Promise<Access> {
   if (target.kind === 'plaza') return { ok: true, base: roomBaseOf(target), space: PLAZA_SPACE };
   if (target.kind === 'street') {
     const parsed = parseStreetAssignmentId(target.assignmentId);
@@ -107,6 +124,8 @@ export const realtime = {
   stats: (): HubStats | null => current?.hub.stats() ?? null,
   /** 그 Room 에 지금 들어와 있는 실제 사람 수 (NPC 는 없다). 이름은 `plaza`·`street:<배정 ID>`·`gallery:<전시관 ID>` */
   count: (base: string): number => current?.hub.count(base) ?? 0,
+  /** 친구·초대·채팅 신고가 쓰는 허브 (실시간 서버가 붙기 전이면 null — 모두 오프라인으로 본다) */
+  hub: (): RealtimeHub | null => current?.hub ?? null,
 };
 
 export interface RealtimeOptions {
@@ -151,7 +170,10 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
       if (!origin || !env.webOrigins.includes(origin)) return reject(socket, 403, 'Forbidden');
       // ② 누구인가: 세션 쿠키로만 정한다 (없거나 틀리면 손님)
       const session = await userOfSessionToken(cookieOf(req, SESSION_COOKIE));
-      const identity: Identity = session ? { kind: 'member', userId: session.user.id, sessionId: session.sessionId, name: session.user.nickname, handle: session.user.handle ?? null } : { kind: 'guest' };
+      const identity: Identity = session
+        ? { kind: 'member', userId: session.user.id, sessionId: session.sessionId, name: session.user.nickname, handle: session.user.handle ?? null, verified: session.user.emailVerifiedAt !== null }
+        : { kind: 'guest' };
+      const state = session ? await memberStateOf(session.user.id) : undefined;
       const userId = session?.user.id ?? null;
       const address = req.socket.remoteAddress ?? 'unknown';
       wss.handleUpgrade(req, socket, head, (ws) => {
@@ -160,7 +182,9 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
         const connId = randomBytes(8).toString('hex');
         sockets.set(connId, ws);
         alive.set(connId, true);
-        hub.connect(connId, identity, address);
+        hub.connect(connId, identity, address, state);
+        // 다시 이은 탭도 아직 답하지 않은 초대를 받는다
+        if (identity.kind === 'member') for (const invite of hub.pendingInvites(identity.userId)) ws.send(JSON.stringify({ t: 'invite', invite }));
         // 입장 요청은 온 순서대로 하나씩 확인한다 (앞의 확인이 늦게 끝나 뒤의 것을 덮어쓰지 않게)
         let chain: Promise<void> = Promise.resolve();
         ws.on('message', (data, isBinary) => {
@@ -239,6 +263,12 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
     void galleryChanged(galleryId).catch(logError('전시관 접근 다시 확인 실패'));
   };
   realtimeHooks.galleryContentChanged = (galleryId) => void hub.notifyChanged(roomBaseOf({ kind: 'gallery', galleryId }));
+  realtimeHooks.blocksChanged = (a, b, blocked) => hub.setBlocked(a, b, blocked);
+  realtimeHooks.chatRestrictionChanged = (userId, until) => hub.setChatRestriction(userId, until);
+  realtimeHooks.memberVerified = (userId) => hub.setVerified(userId);
+  realtimeHooks.friendsChanged = (userIds) => {
+    for (const id of userIds) hub.notifyUser(id, { t: 'social', kind: 'friends' });
+  };
 
   // 바뀐 위치 내보내기 (인스턴스별로 묶어서)
   const ticker = setInterval(() => hub.tick(), REALTIME_RULES.tickMs);
@@ -246,6 +276,7 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
   // 반쯤 끊긴 연결이 Room 에 남아 있지 않게 한다 — 그 사람이 마지막이었다면 Room 도 함께 없어진다.
   // 브라우저가 서버를 살피는 것은 이것과 별개다 (메시지 `ping` → `pong`, D-145)
   const beat = () => {
+    hub.sweep();
     for (const [connId, ws] of sockets) {
       if (!alive.get(connId)) {
         hub.dropIdle(connId);
@@ -275,6 +306,10 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
       realtimeHooks.userSessionsEnded = () => {};
       realtimeHooks.galleryChanged = () => {};
       realtimeHooks.galleryContentChanged = () => {};
+      realtimeHooks.blocksChanged = () => {};
+      realtimeHooks.chatRestrictionChanged = () => {};
+      realtimeHooks.friendsChanged = () => {};
+      realtimeHooks.memberVerified = () => {};
       // 서버가 내려간다는 것을 알 수 있게 정상 종료 코드(1001)로 닫는다 — 브라우저는 다시 잇는다
       for (const ws of sockets.values()) ws.close(1001, 'server shutting down');
       await new Promise<void>((resolve) => wss.close(() => resolve()));

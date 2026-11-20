@@ -20,6 +20,7 @@ import { discoveryRoutes } from './routes/discovery';
 import { userRoutes } from './routes/users';
 import { videoRoutes } from './routes/videos';
 import { fileRoutes } from './routes/files';
+import { friendRoutes } from './routes/friends';
 import { galleryRoutes } from './routes/galleries';
 import { meRoutes } from './routes/me';
 import { socialRoutes } from './routes/social';
@@ -84,6 +85,7 @@ export function createApp(deps: AppDeps) {
   app.route('/api/artworks', artworkRoutes(deps));
   app.route('/api/videos', videoRoutes(deps));
   app.route('/api', socialRoutes());
+  app.route('/api', friendRoutes());
   app.route('/api/files', fileRoutes(deps));
   app.route('/api/events', eventRoutes());
   app.route('/api/admin', adminRoutes());

@@ -6,6 +6,9 @@ import type { Gallery } from '../data/types';
 import { exitGallery } from '../game/galleryExit';
 import { goTo } from '../game/nav';
 import { reconnectPresence, usePresence } from '../net/presence';
+import { useFriends } from '../data/friends';
+import { ChatDock } from './Chat';
+import { FollowChip, InviteCards } from './Friends';
 import { useGame, type PanelId } from '../store';
 import { DecorateButton, DecoratePanel } from './DecoratePanel';
 
@@ -13,6 +16,7 @@ import { DecorateButton, DecoratePanel } from './DecoratePanel';
 const MENU: { id: PanelId; label: string; icon: string }[] = [
   { id: 'my', label: '내 전시관', icon: 'M4 11 12 4l8 7v9H4z M10 20v-6h4v6' },
   { id: 'explore', label: '탐색', icon: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4' },
+  { id: 'friends', label: '친구', icon: 'M9 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M3 20c.8-3.6 3.2-5 6-5s5.2 1.4 6 5 M16 5.5a3 3 0 0 1 0 5.6 M18 15c1.6.6 2.6 2 3 4' },
   { id: 'topics', label: '주제', icon: 'M4 5h7v7H4z M13 5h7v7h-7z M4 14h7v6H4z M13 14h7v6h-7z' },
   { id: 'character', label: '캐릭터', icon: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M5 20c1-4 4-5 7-5s6 1 7 5' },
   { id: 'settings', label: '설정', icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1' },
@@ -33,6 +37,8 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
   const source = useGame((s) => s.gallerySource);
   // 꾸미기 모드에서는 메뉴·안내·전시관 카드를 치우고 꾸미기 패널만 둔다 (다른 곳으로 가다가 저장하지 않은 변경을 잃지 않게).
   const decorating = useGame((s) => Boolean(gallery && s.decor?.galleryId === gallery.id));
+  // 받은 친구 요청과 초대 (메뉴의 친구 버튼에 수를 붙인다)
+  const pending = useFriends((s) => (s.data?.incoming.length ?? 0) + s.invites.length);
 
   if (gallery && decorating) {
     return (
@@ -60,11 +66,12 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
         </div>
         <nav aria-label="주 메뉴" className="glass">
           {(gallery && source === 'server' ? [GUESTBOOK_MENU, ...MENU] : MENU).map((m) => (
-            <button type="button" key={m.id} onClick={() => setPanel(m.id)} aria-label={m.label} title={m.label}>
+            <button type="button" key={m.id} onClick={() => setPanel(m.id)} aria-label={m.id === 'friends' && pending ? `${m.label} (새 요청·초대 ${pending})` : m.label} title={m.label}>
               <svg viewBox="0 0 24 24" aria-hidden>
                 <path d={m.icon} />
               </svg>
               <span>{m.label}</span>
+              {m.id === 'friends' && pending > 0 && <b className="count-badge">{pending}</b>}
             </button>
           ))}
         </nav>
@@ -72,7 +79,10 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 
       <DataNotice />
 
+      <FollowChip />
       <PresenceChip />
+      <InviteCards />
+      <ChatDock touch={touch} place={locationLabel} />
       {/* 좁은 화면에서는 작품을 가리지 않도록 접어 둔다 */}
       {gallery && <GalleryCard key={gallery.id} gallery={gallery} startOpen={!touch && window.innerWidth >= 1100} />}
       {gallery && <DecorateButton gallery={gallery} />}
@@ -98,6 +108,9 @@ function PresenceChip() {
   const status = usePresence((s) => s.status);
   const attempts = usePresence((s) => s.attempts);
   const lagging = usePresence((s) => s.lagging);
+  const follow = usePresence((s) => s.followIssue !== null || s.followed !== null);
+  // 따라가기의 안내(FollowChip)가 먼저다
+  if (follow) return null;
   if (status === 'replaced') {
     return (
       <p className="presence-chip glass" role="status">
@@ -154,11 +167,12 @@ function PresenceCount() {
   const online = usePresence((s) => s.status === 'online');
   const count = usePresence((s) => s.count);
   const instance = usePresence((s) => s.instance);
-  if (!online || count < 2) return null;
+  if (!online) return null;
+  // 채널(같은 장소의 방) 번호는 늘 보인다 — 친구를 따라가거나 초대할 때 어느 채널인지 알 수 있게 (D-155)
   return (
-    <em className="presence-count" role="status" title="지금 같은 곳에 접속해 있는 실제 사람입니다. 이름표가 없는 캐릭터(안내 캐릭터)는 세지 않습니다">
-      <i aria-hidden />
-      지금 {count}명이 함께 {instance > 1 ? `(${instance}번째 방)` : ''}
+    <em className="presence-count" role="status" title="같은 장소도 사람이 많으면 채널로 나뉩니다. 수는 지금 이 채널에 접속해 있는 실제 사람입니다 (이름표가 없는 안내 캐릭터는 세지 않습니다)">
+      <i aria-hidden className={count < 2 ? 'alone' : undefined} />
+      {instance}채널{count >= 2 ? ` · 지금 ${count}명이 함께` : ''}
     </em>
   );
 }

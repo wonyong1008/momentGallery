@@ -1,6 +1,7 @@
 // 서버 기동: npm run dev:api
 import { serve } from '@hono/node-server';
 import { pruneAnalytics } from './analytics';
+import { purgeChatEvidence } from './chatModeration';
 import { createApp } from './app';
 import { pool } from './db/client';
 import { env } from './env';
@@ -35,7 +36,15 @@ const prune = () =>
     (r) => (r.events || r.salts) && console.log(`[analytics] 보존 기간이 지난 이벤트 ${r.events}건, 소금 ${r.salts}개를 지웠습니다`),
     (err: unknown) => console.error('[analytics] 정리 실패:', err),
   );
+// 처리한 지 90일이 지난 채팅 신고의 글 내용도 함께 지운다 (D-152)
+const purgeChat = () =>
+  purgeChatEvidence().then(
+    (n) => n && console.log(`[chat] 보존 기간이 지난 채팅 신고 증거 ${n}건을 지웠습니다`),
+    (err: unknown) => console.error('[chat] 신고 증거 정리 실패:', err),
+  );
 void prune();
+void purgeChat();
+setInterval(() => void purgeChat(), 24 * 3600_000).unref();
 setInterval(() => void prune(), 24 * 3600_000).unref();
 
 function shutdown() {

@@ -13,4 +13,12 @@ export const realtimeHooks = {
    * 그 전시관에 들어와 있는 사람의 브라우저가 전시관을 다시 받게 한다 — 이미 벽에 걸려 있던 작품이 화면에서 내려간다
    */
   galleryContentChanged: (_galleryId: string): void => {},
+  /** 두 회원 사이의 차단이 생겼거나 풀렸다 (D-148). 서로의 채팅을 받지 않게 하고, 둘 사이의 초대를 거둔다 */
+  blocksChanged: (_a: string, _b: string, _blocked: boolean): void => {},
+  /** 운영자의 채팅 이용 제한이 걸리거나 풀렸다 (D-153). until 은 끝나는 시각(ms), 풀 때까지면 Infinity, 풀렸으면 null */
+  chatRestrictionChanged: (_userId: string, _until: number | null): void => {},
+  /** 그 회원들의 친구 목록이 바뀌었다 (요청·수락·끊기). 연결된 브라우저가 목록을 다시 받게 알린다 (무엇이 바뀌었는지는 보내지 않는다) */
+  friendsChanged: (_userIds: string[]): void => {},
+  /** 그 회원이 이메일 인증을 마쳤다 (맺어 둔 연결에서 바로 채팅을 쓸 수 있게) */
+  memberVerified: (_userId: string): void => {},
 };

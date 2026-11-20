@@ -2128,3 +2128,491 @@ strong > .curator-badge {
   color: var(--warm);
   white-space: nowrap;
 }
+
+/* ── 친구·초대·채팅 (D-147~D-156) ─────────────── */
+.hud-top nav button {
+  position: relative;
+}
+.count-badge {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff7a6b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+  pointer-events: none;
+}
+.presence-count i.alone {
+  background: var(--brand);
+  box-shadow: 0 0 0 3px rgba(159, 220, 200, 0.2);
+}
+
+.friends {
+  display: grid;
+  gap: 12px;
+}
+.friends section {
+  display: grid;
+  gap: 4px;
+}
+.friends h3 {
+  margin: 6px 0 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.seg button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.seg button.selected {
+  background: var(--ink);
+  color: #1b212a;
+  font-weight: 700;
+}
+.add-friend label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.add-friend .row,
+.chat-input .row,
+.profile-actions .row,
+.invite-card .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.add-friend .row input {
+  flex: 1;
+  min-width: 0;
+}
+.add-friend-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.add-friend-results li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.add-friend-results .user-row {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.friend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.friend-avatar {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  font-style: normal;
+  font-weight: 700;
+}
+.friend-avatar.online::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #5fd18b;
+  border: 2px solid var(--solid);
+}
+.friend-name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.friend-name strong {
+  font-size: 15px;
+}
+.friend-name button.link {
+  justify-self: start;
+  padding: 0;
+  color: var(--ink);
+  font-size: inherit;
+}
+.friend-name em {
+  font-size: 12px;
+  font-style: normal;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.friend-name em.warn {
+  color: var(--warm);
+}
+.friend-name em.form-error {
+  color: #ffb1a8;
+}
+.friend-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.friend-actions button {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.friend-actions button.icon-btn {
+  padding: 7px 10px;
+}
+.friend-badge {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(95, 209, 139, 0.18);
+  color: #a7efc2;
+  font-size: 13px;
+  font-weight: 700;
+}
+.profile-actions {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+.privacy {
+  display: grid;
+  gap: 12px;
+}
+.toggle {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  cursor: pointer;
+}
+.toggle input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
+}
+.toggle span {
+  display: grid;
+  gap: 4px;
+}
+.toggle em {
+  font-size: 12px;
+  font-style: normal;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+/* 받은 초대 (오른쪽 위, 메뉴 아래) */
+.invite-stack {
+  position: fixed;
+  top: calc(max(12px, env(safe-area-inset-top)) + 64px);
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 6;
+  display: grid;
+  gap: 8px;
+  width: min(330px, calc(100vw - 24px));
+}
+.invite-card {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  animation: rise 0.18s ease-out;
+}
+.invite-card p {
+  margin: 0 0 8px;
+}
+.invite-card.small {
+  font-size: 13px;
+  padding: 9px 14px;
+}
+.invite-card .row em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--muted);
+}
+.follow-chip button.link {
+  padding: 2px 4px;
+}
+
+/* 채팅: PC 는 왼쪽 아래의 작은 창, 터치 기기는 아래에서 올라오는 패널 */
+.chat-fab {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 30px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font-weight: 700;
+}
+.chat-fab svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+}
+.chat-fab .count-badge {
+  position: static;
+  margin-left: 2px;
+}
+.chat-fab.touch {
+  left: auto;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px);
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  justify-content: center;
+}
+.chat-fab.touch .count-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+}
+.chat-dock {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 30px);
+  width: min(360px, calc(100vw - 28px));
+  height: min(340px, 46vh);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
+  z-index: 4;
+}
+.chat-dock.touch {
+  left: 0;
+  right: 0;
+  bottom: var(--kb);
+  width: auto;
+  height: min(58vh, calc(100vh - var(--kb) - 90px));
+  border-radius: 20px 20px 0 0;
+  background: var(--glass-strong);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  padding-bottom: env(safe-area-inset-bottom);
+  z-index: 8;
+}
+.chat-dock header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.chat-dock header strong {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-dock header button {
+  flex: none;
+  padding: 4px 11px;
+}
+.chat-list {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chat-system {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.chat-item {
+  display: grid;
+  gap: 2px;
+}
+.chat-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+.chat-meta em {
+  font-style: normal;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.chat-meta time {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.chat-name {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--brand);
+  white-space: nowrap;
+}
+button.chat-name {
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 4px;
+}
+.chat-item.mine .chat-name {
+  color: var(--warm);
+}
+.chat-more {
+  margin-left: auto;
+  flex: none;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+.chat-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.chat-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.chat-menu button {
+  padding: 5px 11px;
+  font-size: 12px;
+}
+.chat-menu select {
+  width: auto;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.chat-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--brand);
+}
+.chat-input {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--line);
+}
+.chat-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+}
+.chat-input button {
+  padding: 9px 14px;
+}
+.chat-error {
+  margin: 0;
+  font-size: 12px;
+  color: #ffb1a8;
+}
+.chat-count {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+}
+.chat-gate {
+  margin: 0;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+.chat-gate button.link {
+  padding: 0 4px;
+}
+@media (max-width: 640px) {
+  .friend-row {
+    flex-wrap: wrap;
+  }
+  .friend-actions {
+    width: 100%;
+    padding-left: 46px;
+    justify-content: flex-start;
+  }
+  .invite-stack {
+    left: max(12px, env(safe-area-inset-left));
+    width: auto;
+  }
+}
+/* 전역 .row button { flex: 1 } 을 이 자리들에서는 쓰지 않는다 (입력창이 넓어야 한다) */
+.add-friend .row button,
+.chat-input .row button,
+.profile-actions .row button,
+.invite-card .row button {
+  flex: none;
+}
+.hud-top nav .count-badge {
+  top: -3px;
+  right: -2px;
+}
+/* 친구 메뉴가 더해져 좁은 화면(전시관은 메뉴 7개)에서 브랜드 글자가 줄바꿈되지 않게 메뉴 버튼의 좌우 여백을 줄인다 */
+@media (max-width: 400px) {
+  .hud-top nav button {
+    padding: 9px 5px;
+  }
+  .brand strong {
+    white-space: nowrap;
+  }
+}

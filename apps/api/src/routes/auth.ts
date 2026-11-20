@@ -145,7 +145,7 @@ export function authRoutes(deps: { mailer: Mailer }) {
   app.post('/email-verification/confirm', limitByIp('verify-confirm'), zValidator('json', z.object({ token: z.string().min(1).max(200) }), onInvalid), async (c) => {
     const { token } = c.req.valid('json');
     const now = new Date();
-    await db.transaction(async (tx) => {
+    const verifiedId = await db.transaction(async (tx) => {
       // 한 번만 쓸 수 있도록 "사용 처리"와 확인을 한 문장으로 한다
       const [used] = await tx
         .update(emailVerificationTokens)
@@ -160,7 +160,10 @@ export function authRoutes(deps: { mailer: Mailer }) {
         .where(and(eq(users.id, used.userId), eq(users.email, used.email)))
         .returning({ id: users.id });
       if (!verified) throw invalidVerifyToken();
+      return verified.id;
     });
+    // 맺어 둔 실시간 연결에서도 바로 채팅을 쓸 수 있게 한다
+    realtimeHooks.memberVerified(verifiedId);
     return c.body(null, 204);
   });
 

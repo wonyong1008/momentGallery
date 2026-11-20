@@ -1,6 +1,6 @@
 // 백엔드(apps/api) 호출. 개발 서버가 /api 를 API 서버로 넘겨주므로 브라우저에는 같은 출처로 보이고,
 // 로그인 세션은 HttpOnly 쿠키로 오간다 (자바스크립트에서 토큰을 다루지 않는다).
-import type { AdminActionRow, AdminArtworkRow, AdminCommentReportRow, AdminCommentRow, ArtworkSocialDto, CommentDto, CommentKind, CommentModerationAction, CommentPageDto, CommentReportReason, LikeResultDto, AdminGalleryRow, AdminOverviewDto, AdminPage, AdminReportRow, AdminUserRow, ArtworkDto, ClientEventType, ModerationAction, ReportReason, ReportStatus, VideoCheckStatus, VideoLookupDto, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
+import type { AdminChatReportRow, AdminRestrictionRow, BlockDto, ChatReportReason, FriendRelationDto, FriendsDto, JoinTicketDto, PrivacyDto, RestrictionDuration, AdminActionRow, AdminArtworkRow, AdminCommentReportRow, AdminCommentRow, ArtworkSocialDto, CommentDto, CommentKind, CommentModerationAction, CommentPageDto, CommentReportReason, LikeResultDto, AdminGalleryRow, AdminOverviewDto, AdminPage, AdminReportRow, AdminUserRow, ArtworkDto, ClientEventType, ModerationAction, ReportReason, ReportStatus, VideoCheckStatus, VideoLookupDto, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
 import { useGame } from '../store';
 
 export class ApiError extends Error {
@@ -142,6 +142,24 @@ export const api = {
   deleteComment: (id: string) => request<void>('DELETE', `/comments/${encodeURIComponent(id)}`),
   reportComment: (id: string, input: { reason: CommentReportReason; detail: string }) => request<{ id: string }>('POST', `/comments/${encodeURIComponent(id)}/reports`, input),
 
+  // ── 친구·차단·따라가기·초대·채팅 신고 (D-147~D-156) ──
+  friends: () => request<FriendsDto>('GET', '/friends'),
+  sendFriendRequest: (handle: string) => request<FriendRelationDto>('POST', '/friends/requests', { handle }),
+  answerFriendRequest: (id: string, accept: boolean) => request<FriendRelationDto>('POST', `/friends/requests/${encodeURIComponent(id)}/${accept ? 'accept' : 'decline'}`),
+  cancelFriendRequest: (id: string) => request<void>('DELETE', `/friends/requests/${encodeURIComponent(id)}`),
+  removeFriend: (id: string) => request<void>('DELETE', `/friends/${encodeURIComponent(id)}`),
+  relation: (handle: string) => request<FriendRelationDto>('GET', `/friends/relation/${encodeURIComponent(handle)}`),
+  follow: (friendshipId: string) => request<JoinTicketDto>('POST', `/friends/${encodeURIComponent(friendshipId)}/follow`),
+  invite: (friendshipId: string) => request<{ id: string; expiresAt: number }>('POST', `/friends/${encodeURIComponent(friendshipId)}/invite`),
+  acceptInvite: (id: string) => request<JoinTicketDto>('POST', `/invites/${encodeURIComponent(id)}/accept`),
+  declineInvite: (id: string) => request<void>('POST', `/invites/${encodeURIComponent(id)}/decline`),
+  blocks: () => request<{ blocks: BlockDto[] }>('GET', '/blocks').then((r) => r.blocks),
+  block: (by: { handle: string } | { messageId: string }) => request<BlockDto>('POST', '/blocks', by),
+  unblock: (id: string) => request<void>('DELETE', `/blocks/${encodeURIComponent(id)}`),
+  privacy: () => request<PrivacyDto>('GET', '/me/privacy'),
+  setPrivacy: (input: Partial<PrivacyDto>) => request<PrivacyDto>('PATCH', '/me/privacy', input),
+  reportChat: (input: { messageId: string; reason: ChatReportReason; detail: string }) => request<{ id: string }>('POST', '/chat/reports', input),
+
   // ── 관리자 (/admin). 서버가 모든 요청에서 관리자인지 다시 확인한다 ──
   admin: {
     overview: () => request<AdminOverviewDto>('GET', '/admin/overview'),
@@ -158,6 +176,11 @@ export const api = {
     moderateComment: (id: string, input: { action: CommentModerationAction; reason: string; resolveReports?: boolean }) =>
       request<{ id: string; status: string; resolvedReportIds: string[] }>('POST', `/admin/comments/${encodeURIComponent(id)}/moderation`, input),
     updateCommentReport: (id: string, input: { status: Exclude<ReportStatus, 'received'>; note?: string }) => request<{ id: string }>('PATCH', `/admin/comment-reports/${encodeURIComponent(id)}`, input),
+    chatReports: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminChatReportRow>>('GET', `/admin/chat-reports${query(q)}`),
+    updateChatReport: (id: string, input: { status: Exclude<ReportStatus, 'received'>; note?: string }) => request<{ id: string }>('PATCH', `/admin/chat-reports/${encodeURIComponent(id)}`, input),
+    restrictions: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminRestrictionRow>>('GET', `/admin/restrictions${query(q)}`),
+    restrict: (userId: string, input: { duration: RestrictionDuration; reason: string; reportId?: string }) => request<{ id: string; endsAt: string | null }>('POST', `/admin/users/${encodeURIComponent(userId)}/restrictions`, input),
+    liftRestriction: (id: string, reason: string) => request<{ id: string }>('POST', `/admin/restrictions/${encodeURIComponent(id)}/lift`, { reason }),
   },
 };
 

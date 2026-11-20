@@ -16,7 +16,10 @@ import {
   MODERATION_ACTION_NAMES,
   REPORT_REASON_NAMES,
   REPORT_STATUS_NAMES,
+  RESTRICTION_DURATION_NAMES,
+  RESTRICTION_DURATIONS,
   VISIBILITY_NAMES,
+  type RestrictionDuration,
   type AdminArtworkRow,
   type ArtworkKind,
   type AdminCommentRow,
@@ -43,6 +46,7 @@ const SECTIONS = [
   { path: 'artworks', name: '작품' },
   { path: 'comments', name: '댓글·방명록' },
   { path: 'reports', name: '신고' },
+  { path: 'restrictions', name: '이용 제한' },
   { path: 'actions', name: '조치 이력' },
 ] as const;
 
@@ -107,6 +111,7 @@ export function AdminApp() {
         {current.path === 'artworks' && <ArtworksSection />}
         {current.path === 'comments' && <CommentsSection />}
         {current.path === 'reports' && <ReportsSection />}
+        {current.path === 'restrictions' && <RestrictionsSection />}
         {current.path === 'actions' && <ActionsSection />}
       </main>
     </div>
@@ -354,6 +359,8 @@ function Dashboard() {
             <Stat label="오늘 전시관 방문" value={data.visitsToday} />
             <Stat label="처리 전 작품 신고" value={data.openReports} to="/admin/reports" />
             <Stat label="처리 전 댓글·방명록 신고" value={data.openCommentReports} to="/admin/reports?target=comment" />
+            <Stat label="처리 전 채팅 신고" value={data.openChatReports} to="/admin/reports?target=chat" />
+            <Stat label="채팅 이용 제한 중" value={data.activeRestrictions} unit="명" to="/admin/restrictions" />
             <Stat
               label="좋아요"
               value={data.social.likes}
@@ -468,13 +475,20 @@ function Stat({ label, value, note, unit, to }: { label: string; value: number; 
 function UsersSection() {
   const f = useFilters(['q', 'role'] as const);
   const { data, error, loading, reload } = useLoad(() => api.admin.users({ ...f.values, page: f.page }), [f.values.q, f.values.role, f.page]);
+  const [restricting, setRestricting] = useState<RestrictTarget | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   return (
     <>
       <Toolbar onReload={reload} loading={loading}>
         <SearchBox value={f.values.q} onSearch={(q) => f.set({ q })} placeholder="별명·@아이디·이메일" />
         <Select label="역할" value={f.values.role} options={[['', '전체'], ['user', '회원'], ['admin', '관리자'], ['operator', '시스템']]} onChange={(role) => f.set({ role })} />
       </Toolbar>
-      <p className="muted small">이메일은 앞 두 글자만 보입니다. 관리자 지정은 화면이 아니라 서버의 `npm run admin:grant` 로만 합니다.</p>
+      <p className="muted small">이메일은 앞 두 글자만 보입니다. 관리자 지정은 화면이 아니라 서버의 `npm run admin:grant` 로만 합니다. 이용 제한은 운영팀이 거는 것이고, 회원끼리의 차단과는 별개입니다.</p>
+      {done && (
+        <p className="admin-done" role="status">
+          {done}
+        </p>
+      )}
       <DataTable
         rows={data?.items}
         error={error}
@@ -487,10 +501,204 @@ function UsersSection() {
           { label: '역할', render: (u) => <span className={`badge role-${u.role}`}>{u.role === 'user' ? '회원' : u.role === 'admin' ? '관리자' : '시스템'}</span> },
           { label: '인증', render: (u) => (u.emailVerified ? '완료' : <span className="muted">전</span>) },
           { label: '전시관', render: (u) => n(u.galleryCount), className: 'num' },
+          { label: '채팅 신고', render: (u) => (u.chatReports ? <Link to="/admin/reports?target=chat">{u.chatReports}</Link> : '0'), className: 'num' },
+          {
+            label: '채팅 제한',
+            render: (u) =>
+              u.role !== 'user' ? (
+                <span className="muted">-</span>
+              ) : u.chatRestriction ? (
+                <span className="stack">
+                  <span className="badge report-received">{restrictionUntil(u.chatRestriction)}</span>
+                  <Link to={`/admin/restrictions?userId=${u.id}`}>보기·풀기</Link>
+                </span>
+              ) : (
+                <button type="button" onClick={() => setRestricting({ userId: u.id, name: `${u.nickname}${u.handle ? ` @${u.handle}` : ''}` })}>
+                  제한
+                </button>
+              ),
+          },
           { label: '가입', render: (u) => when(u.createdAt) },
         ]}
       />
       <Pager page={data} onPage={(p) => f.set({ page: String(p) })} />
+      {restricting && (
+        <RestrictDialog
+          target={restricting}
+          onClose={() => setRestricting(null)}
+          onDone={(m) => {
+            setRestricting(null);
+            setDone(m);
+            reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// ── 채팅 이용 제한 (D-153) ──────────────────────────────
+const restrictionUntil = (v: string | null) => (v === null || v === 'permanent' ? '풀 때까지' : `${when(v)} 까지`);
+interface RestrictTarget {
+  userId: string;
+  name: string;
+  /** 채팅 신고에서 열었으면 그 신고 (조치 완료로 닫을 수 있다) */
+  reportId?: string;
+}
+
+/** 채팅 이용 제한 걸기: 기간과 사유(필수). 걸면 그 회원의 열린 연결에서도 바로 채팅이 막힌다 */
+function RestrictDialog({ target, onClose, onDone }: { target: RestrictTarget; onClose: () => void; onDone: (message: string) => void }) {
+  const [duration, setDuration] = useState<RestrictionDuration>('1d');
+  const [reason, setReason] = useState('');
+  const [closeReport, setCloseReport] = useState(Boolean(target.reportId));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (reason.trim().length < 2) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.admin.restrict(target.userId, { duration, reason: reason.trim(), reportId: closeReport ? target.reportId : undefined });
+      onDone(`${target.name} 님의 채팅을 제한했습니다 (${restrictionUntil(r.endsAt ?? 'permanent')}).`);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="restrict-title" onClick={onClose}>
+      <form className="admin-card" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}>
+        <h2 id="restrict-title">채팅 이용 제한: {target.name}</h2>
+        <p className="muted small">운영팀이 거는 제한입니다 (회원끼리의 차단과 다릅니다). 기간 동안 모든 장소에서 채팅을 쓸 수 없고, 읽기·관람은 그대로입니다. 걸고 푸는 것은 조치 이력에 남습니다.</p>
+        <label>
+          기간
+          <select value={duration} onChange={(e) => setDuration(e.target.value as RestrictionDuration)}>
+            {(Object.keys(RESTRICTION_DURATIONS) as RestrictionDuration[]).map((d) => (
+              <option key={d} value={d}>
+                {RESTRICTION_DURATION_NAMES[d]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          사유 (필수, 조치 이력에 남습니다)
+          <textarea rows={3} required minLength={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+        </label>
+        {target.reportId && (
+          <label className="check">
+            <input type="checkbox" checked={closeReport} onChange={(e) => setCloseReport(e.target.checked)} />이 신고를 "조치 완료" 로 닫기
+          </label>
+        )}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <button type="button" onClick={onClose}>
+            취소
+          </button>
+          <button type="submit" className="danger" disabled={busy || reason.trim().length < 2}>
+            제한하기
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function RestrictionsSection() {
+  const f = useFilters(['active', 'userId'] as const);
+  const active = f.values.active !== 'all';
+  const { data, error, loading, reload } = useLoad(() => api.admin.restrictions({ active: active ? '1' : undefined, userId: f.values.userId, page: f.page }), [active, f.values.userId, f.page]);
+  const [lifting, setLifting] = useState<{ id: string; name: string } | null>(null);
+  const [reason, setReason] = useState('');
+  const [done, setDone] = useState<string | null>(null);
+  const lift = async () => {
+    if (!lifting || reason.trim().length < 2) return;
+    try {
+      await api.admin.liftRestriction(lifting.id, reason.trim());
+      setDone(`${lifting.name} 님의 채팅 제한을 풀었습니다.`);
+      setLifting(null);
+      setReason('');
+      reload();
+    } catch (err) {
+      setDone(errorText(err));
+    }
+  };
+  return (
+    <>
+      <Toolbar onReload={reload} loading={loading}>
+        <Select label="상태" value={active ? '' : 'all'} options={[['', '지금 걸려 있는 것'], ['all', '전체 (풀린 것 포함)']]} onChange={(v) => f.set({ active: v })} />
+        {f.values.userId && (
+          <button type="button" className="link" onClick={() => f.set({ userId: '' })}>
+            한 회원만 보는 중 · 모두 보기
+          </button>
+        )}
+      </Toolbar>
+      <p className="muted small">채팅 이용 제한은 운영팀이 거는 것입니다. 새로 걸려면 회원 목록이나 채팅 신고에서 "제한" 을 누르세요.</p>
+      {done && (
+        <p className="admin-done" role="status">
+          {done}
+        </p>
+      )}
+      <DataTable
+        rows={data?.items}
+        error={error}
+        rowKey={(r) => r.id}
+        empty="해당하는 제한이 없습니다."
+        columns={[
+          { label: '회원', render: (r) => <span className="stack">{r.nickname}<small className="muted">{r.handle ? `@${r.handle}` : '공개 ID 없음'}</small></span> },
+          { label: '종류', render: () => '채팅' },
+          { label: '기간', render: (r) => restrictionUntil(r.endsAt) },
+          { label: '사유', render: (r) => r.reason },
+          { label: '건 사람', render: (r) => <span className="stack">{r.createdByName ?? <span className="muted">탈퇴</span>}<small className="muted">{when(r.createdAt)}</small></span> },
+          {
+            label: '상태',
+            render: (r) =>
+              r.active ? (
+                <button type="button" onClick={() => setLifting({ id: r.id, name: r.nickname })}>
+                  풀기
+                </button>
+              ) : (
+                <span className="muted">{r.liftedAt ? `풀림 · ${when(r.liftedAt)}` : '끝남'}</span>
+              ),
+          },
+        ]}
+      />
+      <Pager page={data} onPage={(p) => f.set({ page: String(p) })} />
+      {lifting && (
+        <div className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="lift-title" onClick={() => setLifting(null)}>
+          <form
+            className="admin-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void lift();
+            }}
+          >
+            <h2 id="lift-title">채팅 제한 풀기: {lifting.name}</h2>
+            <label>
+              사유 (필수, 조치 이력에 남습니다)
+              <textarea rows={3} required minLength={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+            </label>
+            <div className="dialog-actions">
+              <button type="button" onClick={() => setLifting(null)}>
+                취소
+              </button>
+              <button type="submit" className="primary" disabled={reason.trim().length < 2}>
+                풀기
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </>
   );
 }
@@ -735,7 +943,7 @@ function ModerationDialog({ target, onClose, onDone }: { target: ModerationTarge
 /** 신고는 대상에 따라 두 목록이다: 작품 / 댓글·방명록. 처리 흐름(검토 → 조치 완료·기각)은 같다 */
 function ReportsSection() {
   const f = useFilters(['target'] as const);
-  const target = f.values.target === 'comment' ? 'comment' : 'artwork';
+  const target = f.values.target === 'comment' ? 'comment' : f.values.target === 'chat' ? 'chat' : 'artwork';
   return (
     <>
       <div className="admin-tabs" role="tablist" aria-label="신고 대상">
@@ -745,8 +953,11 @@ function ReportsSection() {
         <button type="button" role="tab" aria-selected={target === 'comment'} onClick={() => f.set({ target: 'comment' })}>
           댓글·방명록 신고
         </button>
+        <button type="button" role="tab" aria-selected={target === 'chat'} onClick={() => f.set({ target: 'chat' })}>
+          채팅 신고
+        </button>
       </div>
-      {target === 'artwork' ? <ArtworkReports /> : <CommentReports />}
+      {target === 'artwork' ? <ArtworkReports /> : target === 'comment' ? <CommentReports /> : <ChatReports />}
     </>
   );
 }
@@ -1161,8 +1372,147 @@ function CommentReports() {
   );
 }
 
+/**
+ * 채팅 신고 (D-152). 채팅은 저장하지 않으므로 신고된 글과 같은 사람이 바로 앞에 쓴 글(최대 4개)만 남아 있다.
+ * 조치는 글을 숨기는 것이 아니라(이미 지나간 실시간 글이다) 보낸 사람에게 채팅 이용 제한을 거는 것이다.
+ */
+function ChatReports() {
+  const f = useFilters(['target', 'status'] as const);
+  const status = f.values.status || 'open';
+  const { data, error, loading, reload } = useLoad(() => api.admin.chatReports({ status: status === 'all' ? undefined : status, page: f.page }), [status, f.page]);
+  const [done, setDone] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [closing, setClosing] = useState<{ id: string; title: string; next: 'resolved' | 'rejected' } | null>(null);
+  const [restricting, setRestricting] = useState<RestrictTarget | null>(null);
+  const setReport = async (id: string, next: Exclude<ReportStatus, 'received'>, note = '') => {
+    setBusyId(id);
+    try {
+      await api.admin.updateChatReport(id, { status: next, note });
+      setDone(`신고를 "${REPORT_STATUS_NAMES[next]}" 로 바꿨습니다.`);
+      reload();
+    } catch (err) {
+      setDone(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+  return (
+    <>
+      <Toolbar onReload={reload} loading={loading}>
+        <Select
+          label="처리 상태"
+          value={status}
+          options={[['open', '처리 전 (접수·검토 중)'], ['all', '전체'], ...(['received', 'reviewing', 'resolved', 'rejected'] as const).map((st): [string, string] => [st, REPORT_STATUS_NAMES[st]])]}
+          onChange={(v) => f.set({ status: v === 'open' ? '' : v })}
+        />
+      </Toolbar>
+      <p className="muted small">채팅은 서버에 저장되지 않습니다. 아래 글은 신고할 때 남긴 증거(신고된 글과 같은 사람이 바로 앞에 쓴 글)이고, 처리한 뒤 90일이 지나면 지워집니다.</p>
+      {done && (
+        <p className="admin-done" role="status">
+          {done}
+        </p>
+      )}
+      <DataTable
+        rows={data?.items}
+        error={error}
+        rowKey={(r) => r.id}
+        empty="해당하는 신고가 없습니다."
+        columns={[
+          {
+            label: '글',
+            render: (r) =>
+              r.body === null ? (
+                <span className="muted">보존 기간이 지나 지움</span>
+              ) : (
+                <span className="stack comment-cell">
+                  {r.context.map((c, i) => (
+                    <small key={i} className="muted comment-text">
+                      {c.text}
+                    </small>
+                  ))}
+                  <span className="comment-text">
+                    <b>{r.body}</b>
+                  </span>
+                  <small className="muted">{when(r.messageAt)}</small>
+                </span>
+              ),
+          },
+          {
+            label: '보낸 사람',
+            render: (r) => (
+              <span className="stack">
+                {r.reportedName}
+                <small className="muted">{r.reportedHandle ? `@${r.reportedHandle}` : '공개 ID 없음'} · 신고 {r.reportedCount}건</small>
+                {r.reportedRestriction && <span className="badge report-received">채팅 제한 {restrictionUntil(r.reportedRestriction)}</span>}
+              </span>
+            ),
+          },
+          { label: '장소', render: (r) => `${r.roomLabel} · ${r.channel}채널` },
+          { label: '사유', render: (r) => <span className="stack"><b>{COMMENT_REPORT_REASON_NAMES[r.reason]}</b>{r.detail && <small>{r.detail}</small>}</span> },
+          { label: '신고자', render: (r) => r.reporterName ?? <span className="muted">탈퇴</span> },
+          { label: '접수', render: (r) => when(r.createdAt) },
+          { label: '상태', render: (r) => <span className="stack"><span className={`badge report-${r.status}`}>{REPORT_STATUS_NAMES[r.status]}</span>{r.handledByName && <small className="muted">{r.handledByName} · {r.handledAt && when(r.handledAt)}</small>}{r.resolutionNote && <small className="muted">{r.resolutionNote}</small>}</span> },
+          {
+            label: '처리',
+            render: (r) =>
+              r.status === 'received' || r.status === 'reviewing' ? (
+                <span className="actions">
+                  {r.status === 'received' && (
+                    <button type="button" disabled={busyId === r.id} onClick={() => void setReport(r.id, 'reviewing')}>
+                      검토 시작
+                    </button>
+                  )}
+                  {r.reportedUserId && !r.reportedRestriction && (
+                    <button type="button" onClick={() => setRestricting({ userId: r.reportedUserId!, name: `${r.reportedName}${r.reportedHandle ? ` @${r.reportedHandle}` : ''}`, reportId: r.id })}>
+                      채팅 제한
+                    </button>
+                  )}
+                  <button type="button" disabled={busyId === r.id} onClick={() => setClosing({ id: r.id, title: `${r.reportedName} 의 채팅`, next: 'resolved' })}>
+                    조치 완료
+                  </button>
+                  <button type="button" disabled={busyId === r.id} onClick={() => setClosing({ id: r.id, title: `${r.reportedName} 의 채팅`, next: 'rejected' })}>
+                    기각
+                  </button>
+                </span>
+              ) : (
+                <span className="muted">끝남</span>
+              ),
+          },
+        ]}
+      />
+      <Pager page={data} onPage={(p) => f.set({ page: String(p) })} />
+      {restricting && (
+        <RestrictDialog
+          target={restricting}
+          onClose={() => setRestricting(null)}
+          onDone={(m) => {
+            setRestricting(null);
+            setDone(m);
+            reload();
+          }}
+        />
+      )}
+      {closing && (
+        <ReportCloseDialog
+          title={closing.title}
+          next={closing.next}
+          subject="글"
+          onClose={() => setClosing(null)}
+          onConfirm={(note) => {
+            const c = closing;
+            setClosing(null);
+            void setReport(c.id, c.next, note);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 // ── 조치 이력 ───────────────────────────────────────────
 const ACTION_NAMES: Record<string, string> = {
+  restrict_chat: '채팅 이용 제한',
+  lift_restriction: '이용 제한 풀기',
   artwork_hide: '작품 숨김',
   artwork_remove: '작품 삭제 처리',
   artwork_restore: '작품 다시 공개',
@@ -1170,7 +1520,7 @@ const ACTION_NAMES: Record<string, string> = {
   comment_restore: '글 다시 보이기',
   report_status: '신고 상태 변경',
 };
-const TARGET_NAMES: Record<string, string> = { artwork: '작품', report: '작품 신고', comment: '댓글·방명록', comment_report: '댓글·방명록 신고' };
+const TARGET_NAMES: Record<string, string> = { artwork: '작품', report: '작품 신고', comment: '댓글·방명록', comment_report: '댓글·방명록 신고', chat_report: '채팅 신고', user: '회원 (이용 제한)' };
 const describe = (v: Record<string, unknown>) =>
   Object.entries(v)
     .filter(([k]) => k === 'status' || k === 'moderation')

@@ -112,6 +112,23 @@ export function streetRefused(assignmentId: string): void {
   for (const [category, plan] of cache) if (plan.id === assignmentId) void loadStreet(category, { force: true });
 }
 
+/**
+ * 친구를 따라 그 거리에 들어갈 때: 친구가 보고 있는 배정(앞 기간의 것일 수 있다)을 받아 그 거리의 배정으로 쓴다 (D-155).
+ * 같은 배정이어야 같은 Room 이고 같은 건물이 선다.
+ */
+export async function pinStreet(category: CategoryId, assignmentId: string): Promise<boolean> {
+  if (cache.get(category)?.id === assignmentId) return true;
+  try {
+    const dto = await api.streetAssignment(assignmentId);
+    cache.set(category, fromDto(dto));
+    upsertGalleries(dto.lots.map((l) => l.gallery));
+    useGame.getState().bumpData();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 시작할 때 모든 거리의 배정을 미리 받아 둔다 (거리에 들어갈 때 건물이 바로 서도록) */
 export function prefetchStreets(categories: readonly CategoryId[]): void {
   for (const c of categories) void loadStreet(c);

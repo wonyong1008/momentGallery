@@ -316,11 +316,46 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 서버는 요청마다 콘솔에 한 줄을 남깁니다: `[api] GET /api/galleries 200 6ms` (메서드, 경로, 상태, 걸린 시간). 쿼리 문자열·헤더·본문은 남기지 않습니다. 테스트(`NODE_ENV=test`)에서는 꺼집니다.
 
+## 친구·차단·초대·채팅 신고 (0.16.0, D-147~D-156)
+
+설계는 `docs/FRIENDS_CHAT.md`. 다른 사람의 정보는 `{ nickname, handle }` 뿐이고, 관계·요청·차단은 그 행의 ID 로 가리킵니다 (회원 ID·이메일은 내보내지 않음). 🔒 로그인, ✉️ 이메일 인증까지.
+
+| 메서드 · 경로 | 권한 | 요청 → 응답 |
+| --- | --- | --- |
+| `GET /friends` | 🔒 | → `{ friends: FriendDto[], incoming: FriendRequestDto[], outgoing: FriendRequestDto[] }`. `FriendDto` = `{ id, user, since, online, place }`, `place` = `{ kind, label, channel, followable, blocked: null|'private'|'full', room }` 또는 null (오프라인·위치 숨김·아직 어느 장소에도 없음). 링크 공개·비공개 전시관이면 `label: '전시관'`, `room: null`, `followable: false` |
+| `POST /friends/requests` | ✉️ + 내 공개 ID | `{ handle }`(@ 있어도 됨) → 201 `{ relation: 'outgoing'|'friends', id }`. 상대가 먼저 보낸 요청이 있으면 바로 `friends`. 400 나에게·`HANDLE_REQUIRED`, 404 없는 ID·운영팀, 409 `ALREADY_FRIENDS`·`ALREADY_REQUESTED`·`BLOCKED`(내가 차단함)·`TOO_MANY_FRIENDS`·`TOO_MANY_REQUESTS`, 403 `CANNOT_REQUEST`(상대가 차단함 — 이유는 알리지 않음), 429(한 시간 20·하루 50·같은 사람 하루 3) |
+| `POST /friends/requests/:id/accept` | ✉️ | → `{ relation: 'friends', id }`. 받은 요청만 (보낸 사람은 404) |
+| `POST /friends/requests/:id/decline` | 🔒 | → `{ relation: 'none', id: null }` (행을 지움, 보낸 사람에게 알리지 않음) |
+| `DELETE /friends/requests/:id` | 🔒 | 보낸 요청 취소 → 204 |
+| `DELETE /friends/:id` | 🔒 | 친구 끊기(어느 쪽이든) → 204. 둘 사이의 초대도 거둠 |
+| `GET /friends/relation/:handle` | 🔒 | → `{ relation: 'self'|'none'|'friends'|'outgoing'|'incoming'|'blocked', id }` (공개 프로필의 버튼) |
+| `POST /friends/:id/follow` | 🔒 | 친구가 있는 채널로 따라가기 → `JoinTicketDto` `{ room, channel, ticket, label, category, expiresAt }` (입장권 30초, 1회용, 그 채널의 자리를 잡아 둠). 409 `FRIEND_OFFLINE`·`LOCATION_HIDDEN`·`FRIEND_NOWHERE`·`FRIEND_MOVED`·`PLACE_PRIVATE`·`CHANNEL_FULL` — 다른 채널의 입장권을 주지 않음. 1분 20번 |
+| `POST /friends/:id/invite` | ✉️ | 내가 지금 있는 채널로 초대 → 201 `{ id, expiresAt }`. 친구의 모든 탭에 실시간 `invite`. 409 `FRIEND_OFFLINE`(접속 상태를 숨긴 친구 포함)·`NOT_IN_PLACE`, 403 `PLACE_PRIVATE`(친구가 볼 수 없는 곳 — 비공개 전시관), 429(1분 6·한 시간 60) |
+| `POST /invites/:id/accept` | 🔒 | 받은 초대 수락 → `JoinTicketDto`. 받은 사람만, 1회용. 409 `INVITE_EXPIRED`·`INVITER_MOVED`·`CHANNEL_FULL`, 403 `PLACE_PRIVATE`(그사이 볼 수 없게 됨) |
+| `POST /invites/:id/decline` | 🔒 | → 204. 보낸 사람에게 `inviteAnswer {accepted: false}` |
+| `GET /blocks` | 🔒 | → `{ blocks: [{ id, user, createdAt }] }` (내가 차단한 사람) |
+| `POST /blocks` | 🔒 | `{ handle }` 또는 `{ messageId }`(받은 채팅 글, 15분 안) → 201 `BlockDto`. 친구 관계·요청을 지우고 초대를 거두고 서로의 채팅을 막음. 같은 사람을 다시 차단해도 하나. 한 시간 30 |
+| `DELETE /blocks/:id` | 🔒 | 차단 해제 → 204 |
+| `GET /me/privacy` · `PATCH /me/privacy` | 🔒 | `{ presenceVisible, locationShared }` (D-149) |
+| `POST /chat/reports` | ✉️ | `{ messageId, reason: abuse|spam|privacy|inappropriate|other, detail? }` → 201 `{ id, status, createdAt }`. 그 글을 받은 사람만, 서버가 글을 들고 있는 동안(채널마다 최근 100개·15분). 404 못 찾음·내 글, 409 `ALREADY_REPORTED`, 429 (댓글 신고와 같은 한도) |
+
+### 관리자: 채팅 신고·이용 제한 (D-152, D-153) 🔒 관리자만
+
+| 메서드 · 경로 | 요청 → 응답 |
+| --- | --- |
+| `GET /admin/chat-reports?status=open|received|reviewing|resolved|rejected&page` | `AdminPage<AdminChatReportRow>` — 보낸 사람(이름·공개 ID·회원 ID·채팅 신고 수·지금의 채팅 제한), 장소·채널, 글(보존 기간이 지났으면 null)과 앞선 글(`context`), 사유, 신고자, 처리 |
+| `PATCH /admin/chat-reports/:id` | `{ status: reviewing|resolved|rejected, note? }`. 조치 이력(대상 `chat_report`)에는 글 내용을 적지 않음 |
+| `GET /admin/restrictions?active=1&userId&page` | `AdminPage<AdminRestrictionRow>` |
+| `POST /admin/users/:id/restrictions` | `{ duration: '1d'|'7d'|'30d'|'permanent', reason, reportId? }` → 201 `{ id, endsAt }`. 채팅 이용 제한(관리자·운영팀 계정은 400). `reportId` 면 그 신고를 조치 완료로 닫음. 그 회원의 열린 연결에도 바로 적용. 조치 이력 `restrict_chat` |
+| `POST /admin/restrictions/:id/lift` | `{ reason }` → `{ id, liftedAt }`. 조치 이력 `lift_restriction` |
+
+`GET /admin/overview` 에 `openChatReports`·`activeRestrictions`, `GET /admin/users` 의 행에 `chatReports`·`chatRestriction` 이 더해졌습니다.
+
 ## 아직 없는 것
 
-대댓글·댓글 수정·멘션·알림, 작품별 댓글 허용 설정, 회원 정지·전시관 단위 숨김, 소유자용 통계 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
+1:1 메시지(DM)·채팅 기록 보관, 대댓글·댓글 수정·멘션·알림, 작품별 댓글 허용 설정, 회원 정지·전시관 단위 숨김, 소유자용 통계 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
 
-## 실시간 (WebSocket, 0.15.0·0.15.1, D-129~D-146)
+## 실시간 (WebSocket, 0.15.0·0.15.1·0.16.0, D-129~D-156)
 
 같은 곳(메인 광장 · 주제별 전시 거리 · 전시관)에 들어와 있는 실제 사용자끼리 서로의 캐릭터를 봅니다. 규칙·메시지 모양은 `packages/shared/src/realtime.ts`, 걸을 수 있는 곳의 정의는 `packages/shared/src/spaces.ts`. 0.14.0 의 프로토콜(`?gallery=`, `hello`)과는 호환되지 않습니다.
 
@@ -356,6 +391,12 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 | S→C | `refresh` | `{ room }` — 들어와 있는 전시관의 내용이 바뀜: 작품이 숨겨지거나(주인의 비공개, 관리자의 숨김·삭제 처리·복원) 지워짐 (0.15.1, D-144). 무엇이 바뀌었는지는 담지 않습니다 — 브라우저가 `GET /galleries/:id` 를 **자기 권한으로** 다시 받습니다 |
 | C→S / S→C | `ping` / `pong` | `{}` / `{ now }` — 브라우저가 서버가 살아 있는지 묻고 서버가 답함 (0.15.1, D-145). Room 에 들어가기 전에도 답합니다. 메시지 한도에 포함 |
 | S→C | `bye` | `{ reason }` — 연결을 닫기 직전: `invalid`·`rate`·`idle`·`session`·`busy` |
+| C→S | `enter` 의 `ticket`·`prefer` | (0.16.0) `ticket`: 따라가기·초대의 입장권 — **그 채널에만** 넣고, 안 되면 `denied { reason: moved|full|expired, follow: true }` (다른 채널에 넣지 않음, D-155). `prefer`: 다시 들어갈 때 바라는 채널 1~12 — 있고 자리가 있으면 그리로 |
+| C→S | `chat` | `{ cid, text }` (0.16.0, D-150) — 지금 들어와 있는 채널에 글. 보낼 곳·이름은 서버가 정함 |
+| S→C | `chat` | `{ m: { id, pid, kind, name, handle, text, at }, cid? }` — 같은 채널의 글 (차단 관계인 사람의 글은 오지 않음). 보낸 사람에게는 `cid` 를 붙여 돌려줌 |
+| S→C | `chatError` | `{ cid, code, retryMs? }` — `login`(손님)·`verify`(인증 전)·`restricted`(운영자 제한)·`room`(채널 밖)·`rate`(한꺼번에 3, 1초에 1, 1분에 20)·`duplicate`(바로 앞 글과 같은 글 30초, 같은 글 5분에 3번)·`invalid`(빈 글·200자 넘음). 중계하지 않고 연결은 둠 |
+| S→C | `invite` · `inviteGone` · `inviteAnswer` | `{ invite: { id, from, place: { kind, label, channel }, expiresAt } }` · `{ id }` · `{ id, accepted, name }` (D-156). 다시 이은 탭은 처리 전 초대를 연결하자마자 받음 |
+| S→C | `social` | `{ kind: 'friends' }` — 친구 목록이 바뀜(요청을 받음·수락됨·끊김·차단·공개 설정). 브라우저가 `GET /friends` 로 다시 받음 |
 
 - `player`(= `PresencePlayer`): `{ id, kind: 'member' | 'guest', name, handle, avatar, x, z, yaw, m }`. `id` 는 **Room 에 들어올 때마다 새로 만드는 무작위 값**이고 회원 ID 가 아닙니다. 회원의 내부 ID·이메일·세션·접속 주소·`resume` 은 어떤 메시지에도 없습니다. 손님의 `name` 은 서버가 정한 "손님 ####" 입니다.
 - **서버의 이동 제한** (D-140): 지난 위치에서 그 시간에 갈 수 있는 거리(9.5m/s × 시간 + 0.6m)까지만 옮기고, 그 장면의 걸을 수 있는 곳 안으로 밉니다 — 광장은 반지름 30m 안과 분수·문 기둥·건물·가로등·벤치·화단 밖, 거리는 길 안과 벤치·문 기둥 밖, 전시관은 방 안과 기본 벤치·화분·주인이 놓은 가구 밖. 모양이 맞지 않는 메시지(숫자가 아닌 좌표, 팔레트 밖의 외형, 모르는 종류·Room, 이진 데이터)는 연결을 끊습니다(4003). 연결마다 한꺼번에 30개·초당 20개까지 받고, 넘는 것은 버리며 계속하면 끊습니다(4004).
@@ -368,4 +409,4 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 | 메서드 · 경로 | 응답 |
 | --- | --- |
-| `GET /admin/realtime` 🔒 관리자 | `{ enabled, connections, players, members, guests, rooms: [{room, instance, kind, players, members, guests}], sentMessages, sentBytes, receivedMessages, memory: {rssMB, heapUsedMB}, uptimeSeconds }` — 지금 이 순간의 값(서버 메모리). `connections` 는 맺어진 연결, `players` 는 Room 에 들어와 있는 사람. 누적 방문 수가 아닙니다 |
+| `GET /admin/realtime` 🔒 관리자 | `{ enabled, connections, players, members, guests, rooms: [{room, instance, kind, players, members, guests}], sentMessages, sentBytes, receivedMessages, chat: {accepted, rejected, kept}, tickets, invites, memory: {rssMB, heapUsedMB}, uptimeSeconds }` — 지금 이 순간의 값(서버 메모리). `connections` 는 맺어진 연결, `players` 는 Room 에 들어와 있는 사람. 누적 방문 수가 아닙니다 |

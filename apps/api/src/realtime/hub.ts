@@ -8,8 +8,12 @@
 // - 누구인지(회원 ID·이름)는 연결을 받을 때 서버가 세션에서 정한다. 브라우저가 보낸 메시지에서는 외형과 위치만 읽는다.
 // - 들어가도 되는 곳인지(전시관의 공개 범위, 거리 배정)는 여기서 정하지 않는다 — socket.ts 가 DB 로 확인한 뒤 enter 를 부른다.
 import {
+  CHAT_RULES,
   CLOSE_CODES,
+  FRIEND_RULES,
   REALTIME_RULES,
+  chatTextOk,
+  normalizeChatText,
   guestName,
   limitMove,
   packState,
@@ -19,6 +23,10 @@ import {
   wrapYaw,
   type AvatarCustomization,
   type ByeReason,
+  type ChatError,
+  type ChatMessage,
+  type FriendUserDto,
+  type InviteDto,
   type DeniedReason,
   type MoveMode,
   type PresencePlayer,
@@ -34,8 +42,58 @@ export interface Transport {
   close(connId: string, code: number, reason: string): void;
 }
 
-/** 연결을 받을 때 서버가 정한 신원. 브라우저가 보낸 값이 아니다. sessionId 는 그 회원의 로그인 세션(해시) — 세션이 끝나면 연결도 끝낸다 */
-export type Identity = { kind: 'member'; userId: string; sessionId: string; name: string; handle: string | null } | { kind: 'guest' };
+/**
+ * 연결을 받을 때 서버가 정한 신원. 브라우저가 보낸 값이 아니다. sessionId 는 그 회원의 로그인 세션(해시) — 세션이 끝나면 연결도 끝낸다.
+ * verified 는 이메일 인증을 마쳤는지 (채팅을 쓸 수 있는지, D-151)
+ */
+export type Identity = { kind: 'member'; userId: string; sessionId: string; name: string; handle: string | null; verified?: boolean } | { kind: 'guest' };
+
+/** 회원마다 서버가 들고 있는 것 (그 회원의 모든 연결이 함께 쓴다): 차단 관계와 운영자의 채팅 이용 제한 */
+export interface MemberState {
+  /** 이 회원이 차단했거나 이 회원을 차단한 회원 (양쪽 모두 서로의 채팅을 받지 않는다, D-148) */
+  blocks: Iterable<string>;
+  /** 채팅 이용 제한이 끝나는 시각(ms). 풀 때까지면 Infinity, 없으면 null (D-153) */
+  chatUntil: number | null;
+}
+
+/** 서버 메모리에 잠깐 두는 채팅 글 (신고 확인용, D-152). DB 에 쓰지 않는다 */
+export interface LoggedChat {
+  id: string;
+  base: string;
+  instance: number;
+  senderId: string;
+  senderHandle: string | null;
+  name: string;
+  text: string;
+  at: number;
+  /** 이 글을 받은 회원 (신고는 받은 사람만 할 수 있다) */
+  audience: Set<string>;
+}
+
+/** 따라가기·초대의 1회용 입장권 (D-155): 그 회원이 그 채널에 들어갈 때 한 번 쓴다. 쓸 때까지 자리 하나를 잡아 둔다 */
+interface Ticket {
+  token: string;
+  userId: string;
+  base: string;
+  instance: number;
+  /** 따라가는 사람 (그 사람이 채널에 남아 있어야 들어간다) */
+  targetId: string;
+  expiresAt: number;
+}
+
+interface Invite {
+  id: string;
+  fromId: string;
+  from: FriendUserDto;
+  toId: string;
+  base: string;
+  instance: number;
+  place: InviteDto['place'];
+  expiresAt: number;
+}
+
+export type TicketResult = { ok: true; ticket: string; expiresAt: number } | { ok: false; reason: 'moved' | 'full' };
+export type InviteAnswer = TicketResult | { ok: false; reason: 'expired' };
 
 /** 브라우저가 들어가겠다고 한 곳. socket.ts 가 권한을 확인한 뒤 enter 또는 deny 로 답한다 */
 export interface EnterRequest {
@@ -55,7 +113,7 @@ interface Conn {
   /** 가장 최근에 받은 입장 요청의 번호. 이보다 앞선 요청의 답은 버린다 */
   seq: number;
   /** 입장 요청을 받아 권한을 확인하는 중 */
-  entering: { avatar: AvatarCustomization; x: number; z: number; yaw: number; resume: string; base: string } | null;
+  entering: { avatar: AvatarCustomization; x: number; z: number; yaw: number; resume: string; base: string; prefer: number | null } | null;
   resume: string | null;
   avatar: AvatarCustomization | null;
   x: number;
@@ -70,6 +128,16 @@ interface Conn {
   dropped: number;
   /** 서버가 속도·범위를 고쳐 받아들인 횟수 (관찰용) */
   limited: number;
+  /** 지금 Room 에 들어온 시각 (같은 회원이 여러 탭이면 가장 최근에 들어간 곳을 그 사람의 위치로 본다) */
+  enteredAt: number;
+  /** 입장권으로 들어오려는 중이면 그 입장권 */
+  ticket: string | null;
+  /** 채팅 한도 (토큰 버킷 + 최근 1분의 보낸 시각) */
+  chatTokens: number;
+  chatTokensAt: number;
+  chatTimes: number[];
+  /** 최근에 보낸 글 (되풀이 확인, 5분) */
+  chatRecent: { text: string; at: number }[];
 }
 
 interface Room {
@@ -82,6 +150,8 @@ interface Room {
   players: Map<string, Conn>;
   /** 지난 틱 뒤로 위치가 바뀐 연결 */
   dirty: Set<string>;
+  /** 이 채널의 최근 채팅 (신고 확인용, 최대 CHAT_RULES.logPerRoom) */
+  log: LoggedChat[];
 }
 
 export interface HubStats {
@@ -95,6 +165,11 @@ export interface HubStats {
   sentMessages: number;
   sentBytes: number;
   receivedMessages: number;
+  /** 채팅: 받아 중계한 글, 거절한 글, 신고 확인용으로 메모리에 둔 글 */
+  chat: { accepted: number; rejected: number; kept: number };
+  /** 잡아 둔 입장권과 처리 전 초대 */
+  tickets: number;
+  invites: number;
 }
 
 export class RealtimeHub {
@@ -105,12 +180,26 @@ export class RealtimeHub {
   private sentMessages = 0;
   private sentBytes = 0;
   private receivedMessages = 0;
+  /** 회원 ID → 그 회원의 연결들 */
+  private byUser = new Map<string, Set<string>>();
+  /** 회원 ID → 차단 관계 (연결된 회원만) */
+  private blocks = new Map<string, Set<string>>();
+  /** 회원 ID → 채팅 이용 제한이 끝나는 시각 */
+  private chatBans = new Map<string, number>();
+  /** 글 ID → 글 (신고 확인용, CHAT_RULES.evidenceMs 동안) */
+  private messages = new Map<string, LoggedChat>();
+  private tickets = new Map<string, Ticket>();
+  private invites = new Map<string, Invite>();
+  private chatAccepted = 0;
+  private chatRejected = 0;
 
   constructor(
     private transport: Transport,
     private now: () => number = Date.now,
     /** Room 에 들어올 때 붙이는 공개 ID 를 만든다 (테스트에서는 정해진 값) */
     private newId: (connId: string) => string = () => Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8),
+    /** 입장권·초대·글의 ID 를 만든다 (실제로는 무작위 값, 테스트에서는 정해진 값) */
+    private newToken: (kind: 'ticket' | 'invite' | 'chat') => string = (kind) => `${kind}-${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 14)}`,
   ) {}
 
   // ── 연결 ──
@@ -119,9 +208,15 @@ export class RealtimeHub {
     return (this.perAddress.get(address) ?? 0) >= REALTIME_RULES.connectionsPerAddress ? 'busy' : null;
   }
 
-  /** 연결을 등록한다. 아직 어느 Room 에도 없다 — enter 로 들어간다 */
-  connect(connId: string, identity: Identity, address: string): void {
+  /** 연결을 등록한다. 아직 어느 Room 에도 없다 — enter 로 들어간다. 회원이면 차단 관계와 채팅 제한을 함께 받는다 */
+  connect(connId: string, identity: Identity, address: string, state?: MemberState): void {
     const at = this.now();
+    if (identity.kind === 'member') {
+      const set = this.byUser.get(identity.userId) ?? new Set<string>();
+      set.add(connId);
+      this.byUser.set(identity.userId, set);
+      if (state) this.setMemberState(identity.userId, state);
+    }
     this.conns.set(connId, {
       id: connId,
       identity,
@@ -142,6 +237,12 @@ export class RealtimeHub {
       tokensAt: at,
       dropped: 0,
       limited: 0,
+      enteredAt: 0,
+      ticket: null,
+      chatTokens: CHAT_RULES.burst,
+      chatTokensAt: at,
+      chatTimes: [],
+      chatRecent: [],
     });
     this.perAddress.set(address, (this.perAddress.get(address) ?? 0) + 1);
   }
@@ -154,6 +255,17 @@ export class RealtimeHub {
     const n = (this.perAddress.get(conn.address) ?? 1) - 1;
     if (n > 0) this.perAddress.set(conn.address, n);
     else this.perAddress.delete(conn.address);
+    if (conn.identity.kind === 'member') {
+      const userId = conn.identity.userId;
+      const set = this.byUser.get(userId);
+      set?.delete(connId);
+      // 그 회원의 마지막 연결이면 회원 상태도 놓는다 (다시 이으면 DB 에서 새로 읽는다)
+      if (set && set.size === 0) {
+        this.byUser.delete(userId);
+        this.blocks.delete(userId);
+        this.chatBans.delete(userId);
+      }
+    }
     this.leaveRoom(conn);
   }
 
@@ -205,8 +317,13 @@ export class RealtimeHub {
     if (msg.t === 'enter') {
       this.leaveRoom(conn);
       conn.seq = msg.seq;
-      conn.entering = { avatar: msg.avatar, x: msg.x, z: msg.z, yaw: msg.yaw, resume: msg.resume, base: roomBaseOf(msg.room) };
+      conn.entering = { avatar: msg.avatar, x: msg.x, z: msg.z, yaw: msg.yaw, resume: msg.resume, base: roomBaseOf(msg.room), prefer: msg.prefer ?? null };
+      conn.ticket = msg.ticket ?? null;
       return { seq: msg.seq, room: msg.room };
+    }
+    if (msg.t === 'chat') {
+      this.chat(conn, msg.cid, msg.text);
+      return null;
     }
     if (msg.t === 'ping') {
       // 브라우저가 서버가 살아 있는지 묻는다 (D-145). Room 에 있지 않아도 답한다
@@ -255,7 +372,9 @@ export class RealtimeHub {
     if (!conn || conn.seq !== seq || !conn.entering) return;
     const base = conn.entering.base;
     conn.entering = null;
-    this.send(connId, { t: 'denied', seq, reason, room: base });
+    const follow = conn.ticket !== null;
+    conn.ticket = null;
+    this.send(connId, follow ? { t: 'denied', seq, reason, room: base, follow } : { t: 'denied', seq, reason, room: base });
   }
 
   /**
@@ -268,6 +387,20 @@ export class RealtimeHub {
     if (!conn || conn.seq !== seq || !conn.entering) return;
     const hello = conn.entering;
     conn.entering = null;
+    const token = conn.ticket;
+    conn.ticket = null;
+
+    // 따라가기·초대의 입장권: 이 회원의 것이고, 이 Room 의 것이고, 만료되지 않았어야 한다 (D-155)
+    let ticket: Ticket | null = null;
+    if (token !== null) {
+      const t = this.tickets.get(token);
+      const userId = conn.identity.kind === 'member' ? conn.identity.userId : null;
+      if (!t || t.userId !== userId || t.base !== base || t.expiresAt <= this.now()) {
+        this.send(connId, { t: 'denied', seq, reason: 'expired', room: base, follow: true });
+        return;
+      }
+      ticket = t;
+    }
 
     // 같은 사람의 이전 입장을 정리한다: 회원은 같은 계정, 손님은 같은 탭(resume 값)
     // — 한 사람은 한 Room 에 캐릭터 하나다 (다른 탭에서 같은 곳에 들어오면 앞의 탭이 물러난다)
@@ -282,7 +415,21 @@ export class RealtimeHub {
       }
     }
 
-    const room = this.roomWithSpace(base, space);
+    let room: Room | null;
+    if (ticket) {
+      // 그 채널에만 넣는다. 친구가 떠났거나 자리가 없으면 다른 채널에 넣지 않고 알린다 — 브라우저가 사용자에게 묻는다
+      const target = this.rooms.get(`${base}#${ticket.instance}`);
+      if (!target || !this.userIn(target, ticket.targetId)) {
+        this.send(connId, { t: 'denied', seq, reason: 'moved', room: base, follow: true });
+        return;
+      }
+      if (target.players.size + this.reserved(target.key, ticket.token) >= REALTIME_RULES.roomCapacity) {
+        this.send(connId, { t: 'denied', seq, reason: 'full', room: base, follow: true });
+        return;
+      }
+      this.tickets.delete(ticket.token);
+      room = target;
+    } else room = this.roomWithSpace(base, space, hello.prefer);
     if (!room) {
       this.send(connId, { t: 'denied', seq, reason: 'full', room: base });
       return;
@@ -298,6 +445,7 @@ export class RealtimeHub {
     conn.movedAt = at;
     conn.pid = this.newId(conn.id);
     conn.room = room;
+    conn.enteredAt = at;
     const others = [...room.players.values()].map(toPlayer);
     room.players.set(conn.id, conn);
     this.send(conn.id, { t: 'welcome', seq, room: base, instance: room.instance, you: toPlayer(conn), players: others, now: at });
@@ -310,16 +458,20 @@ export class RealtimeHub {
     return out.sort((a, b) => a.instance - b.instance);
   }
 
-  /** 자리가 있는 가장 앞 인스턴스. 없으면 빈 번호로 새로 만들고, 인스턴스가 한도까지 찼으면 null */
-  private roomWithSpace(base: string, space: SceneSpace): Room | null {
+  /** 자리가 있는 가장 앞 인스턴스. 없으면 빈 번호로 새로 만들고, 인스턴스가 한도까지 찼으면 null. 입장권이 잡아 둔 자리는 빈 자리로 치지 않는다 */
+  private roomWithSpace(base: string, space: SceneSpace, prefer: number | null = null): Room | null {
     const list = this.instancesOf(base);
-    const open = list.find((r) => r.players.size < REALTIME_RULES.roomCapacity);
+    const hasSpace = (r: Room) => r.players.size + this.reserved(r.key) < REALTIME_RULES.roomCapacity;
+    // 다시 들어오는 사람이 바라는 채널 (연결이 잠깐 끊겼거나, 다녀온 곳으로 돌아왔을 때 같이 있던 사람과 다시 만나게). 없거나 찼으면 늘 하던 대로
+    const preferred = prefer === null ? undefined : list.find((r) => r.instance === prefer && hasSpace(r));
+    if (preferred) return preferred;
+    const open = list.find(hasSpace);
     if (open) return open;
     if (list.length >= REALTIME_RULES.maxInstances) return null;
     const used = new Set(list.map((r) => r.instance));
     let instance = 1;
     while (used.has(instance)) instance++;
-    const room: Room = { key: `${base}#${instance}`, base, instance, space, players: new Map(), dirty: new Set() };
+    const room: Room = { key: `${base}#${instance}`, base, instance, space, players: new Map(), dirty: new Set(), log: [] };
     this.rooms.set(room.key, room);
     return room;
   }
@@ -343,6 +495,241 @@ export class RealtimeHub {
         if (mine.length) this.send(conn.id, { t: 'state', now: at, p: mine });
       }
     }
+  }
+
+  // ── 채팅 (D-150~D-153) ──
+  /**
+   * 채팅 글을 받는다. 같은 채널(인스턴스)의 사람에게만 보낸다 — 다른 채널·다른 Room 으로는 가지 않는다.
+   * 보내는 곳은 브라우저가 정하지 않는다: 그 연결이 지금 들어와 있는 채널이다. 보낸 사람의 이름·공개 ID 는 서버가 연결을 받을 때 정한 것이다.
+   * 차단 관계인 두 사람은 서로의 글을 받지 않는다. 글은 저장하지 않고 신고 확인용으로만 잠깐 메모리에 둔다.
+   */
+  private chat(conn: Conn, cid: number, raw: string): void {
+    const reject = (code: ChatError, retryMs?: number) => {
+      this.chatRejected++;
+      this.send(conn.id, retryMs ? { t: 'chatError', cid, code, retryMs } : { t: 'chatError', cid, code });
+    };
+    const room = conn.room;
+    if (!room) return reject('room');
+    if (conn.identity.kind !== 'member') return reject('login');
+    if (!conn.identity.verified) return reject('verify');
+    const userId = conn.identity.userId;
+    const at = this.now();
+    const ban = this.chatBans.get(userId);
+    if (ban !== undefined && ban > at) return reject('restricted', Number.isFinite(ban) ? ban - at : undefined);
+    const text = normalizeChatText(raw);
+    if (!chatTextOk(text)) return reject('invalid');
+    // 한도: 한꺼번에 3개, 1초에 하나씩 채워짐 + 1분에 20개
+    conn.chatTokens = Math.min(CHAT_RULES.burst, conn.chatTokens + ((at - conn.chatTokensAt) / 1000) * CHAT_RULES.perSecond);
+    conn.chatTokensAt = at;
+    conn.chatTimes = conn.chatTimes.filter((t) => at - t < 60_000);
+    if (conn.chatTokens < 1) return reject('rate', Math.ceil(((1 - conn.chatTokens) / CHAT_RULES.perSecond) * 1000));
+    if (conn.chatTimes.length >= CHAT_RULES.perMinute) return reject('rate', 60_000 - (at - conn.chatTimes[0]!));
+    // 되풀이: 바로 앞 글과 같으면 30초 안에는 안 되고, 같은 글은 5분에 3번까지
+    conn.chatRecent = conn.chatRecent.filter((r) => at - r.at < CHAT_RULES.repeatWindowMs);
+    const key = text.toLowerCase();
+    const lastOwn = conn.chatRecent.at(-1);
+    if (lastOwn && lastOwn.text === key && at - lastOwn.at < CHAT_RULES.duplicateMs) return reject('duplicate');
+    if (conn.chatRecent.filter((r) => r.text === key).length >= CHAT_RULES.repeatLimit) return reject('duplicate');
+    conn.chatTokens -= 1;
+    conn.chatTimes.push(at);
+    conn.chatRecent.push({ text: key, at });
+    if (conn.chatRecent.length > 20) conn.chatRecent.shift();
+
+    const m: ChatMessage = { id: this.newToken('chat'), pid: conn.pid, kind: 'member', name: conn.name, handle: conn.identity.handle, text, at };
+    const audience = new Set<string>();
+    const blocked = this.blocks.get(userId);
+    const data = JSON.stringify({ t: 'chat', m } satisfies ServerMessage);
+    for (const other of room.players.values()) {
+      if (other.id === conn.id) continue;
+      const otherId = other.identity.kind === 'member' ? other.identity.userId : null;
+      if (otherId && blocked?.has(otherId)) continue;
+      if (otherId) audience.add(otherId);
+      this.sentMessages++;
+      this.sentBytes += data.length;
+      this.transport.send(other.id, data);
+    }
+    // 보낸 사람에게는 번호를 붙여 돌려준다 (보낸 것이 받아들여졌다는 뜻)
+    this.send(conn.id, { t: 'chat', m, cid });
+    this.chatAccepted++;
+    const logged: LoggedChat = { id: m.id, base: room.base, instance: room.instance, senderId: userId, senderHandle: conn.identity.handle, name: conn.name, text, at, audience };
+    room.log.push(logged);
+    this.messages.set(m.id, logged);
+    // 채널마다 최근 100개, 서버 전체 2만 개까지만 둔다 (채널의 기록에서 밀려난 글은 신고할 수 없다)
+    if (room.log.length > CHAT_RULES.logPerRoom) this.messages.delete(room.log.shift()!.id);
+    if (this.messages.size > CHAT_RULES.logTotal) this.messages.delete(this.messages.keys().next().value!);
+  }
+
+  /**
+   * 신고·차단할 글 (D-152). 그 글을 실제로 받은 회원만 찾을 수 있고, 서버가 들고 있는 동안(15분)만이다.
+   * context 는 같은 사람이 같은 채널에서 그 글 바로 앞에 쓴 글(5분 안, 최대 4개) — 다른 사람의 글은 담지 않는다.
+   */
+  chatEvidence(messageId: string, requesterId: string): { message: LoggedChat; context: { text: string; at: number }[] } | null {
+    const message = this.messages.get(messageId);
+    if (!message || this.now() - message.at > CHAT_RULES.evidenceMs || !message.audience.has(requesterId)) return null;
+    const context = [...this.messages.values()]
+      .filter((m) => m.senderId === message.senderId && m.base === message.base && m.instance === message.instance && m.at < message.at && message.at - m.at <= CHAT_RULES.contextMs)
+      .sort((a, b) => a.at - b.at)
+      .slice(-CHAT_RULES.contextCount)
+      .map((m) => ({ text: m.text, at: m.at }));
+    return { message, context };
+  }
+
+  // ── 회원 상태: 차단·채팅 제한 ──
+  /** 연결된 회원의 차단 관계와 채팅 제한을 정한다 (연결을 받을 때 DB 에서 읽어 준다) */
+  setMemberState(userId: string, state: MemberState): void {
+    this.blocks.set(userId, new Set(state.blocks));
+    if (state.chatUntil !== null) this.chatBans.set(userId, state.chatUntil);
+    else this.chatBans.delete(userId);
+  }
+
+  /** 두 사람 사이의 차단이 생겼거나 풀렸다. 연결된 쪽의 상태만 고친다. 차단이면 둘 사이의 초대도 거둔다 */
+  setBlocked(a: string, b: string, blocked: boolean): void {
+    for (const [self, other] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const set = this.blocks.get(self);
+      if (!set) continue;
+      if (blocked) set.add(other);
+      else set.delete(other);
+    }
+    if (blocked) this.dropInvitesBetween(a, b);
+  }
+
+  /** 운영자의 채팅 이용 제한이 바뀌었다 (null = 풀림) */
+  setChatRestriction(userId: string, until: number | null): void {
+    if (!this.byUser.has(userId)) return;
+    if (until === null) this.chatBans.delete(userId);
+    else this.chatBans.set(userId, until);
+  }
+
+  // ── 접속 상태·따라가기·초대 (D-149, D-155, D-156) ──
+  /** 그 회원의 실시간 연결이 있는지 (Room 에 들어가 있지 않아도) */
+  online(userId: string): boolean {
+    return (this.byUser.get(userId)?.size ?? 0) > 0;
+  }
+
+  /** 그 회원이 지금 있는 채널. 여러 탭이면 가장 최근에 들어간 곳. 어느 Room 에도 없으면 null */
+  locate(userId: string): { base: string; instance: number; kind: SceneKind; players: number; full: boolean } | null {
+    let best: Conn | null = null;
+    for (const id of this.byUser.get(userId) ?? []) {
+      const c = this.conns.get(id);
+      if (c?.room && (!best || c.enteredAt > best.enteredAt)) best = c;
+    }
+    const room = best?.room;
+    if (!room) return null;
+    return { base: room.base, instance: room.instance, kind: room.space.kind, players: room.players.size, full: room.players.size + this.reserved(room.key) >= REALTIME_RULES.roomCapacity };
+  }
+
+  /** 그 회원의 모든 연결에 보낸다 (초대·친구 목록 변경 알림) */
+  notifyUser(userId: string, msg: ServerMessage): number {
+    const ids = this.byUser.get(userId);
+    if (!ids) return 0;
+    for (const id of ids) this.send(id, msg);
+    return ids.size;
+  }
+
+  /**
+   * 따라가기 입장권을 만든다: userId 가 targetId 가 지금 있는 채널(base#instance)에 들어갈 수 있게 자리 하나를 잡아 둔다.
+   * 그 채널에 친구가 없으면 moved, 잡을 자리가 없으면 full (다른 채널을 고르지 않는다). 같은 회원의 앞선 입장권은 버린다.
+   */
+  issueTicket(userId: string, targetId: string, base: string, instance: number): TicketResult {
+    this.sweep();
+    for (const [token, t] of this.tickets) if (t.userId === userId) this.tickets.delete(token);
+    const room = this.rooms.get(`${base}#${instance}`);
+    if (!room || !this.userIn(room, targetId)) return { ok: false, reason: 'moved' };
+    // 같은 회원이 이미 그 채널에 있으면(다른 탭) 그 자리를 이어받으므로 자리가 하나 덜 든다
+    const own = [...room.players.values()].some((c) => c.identity.kind === 'member' && c.identity.userId === userId) ? 1 : 0;
+    if (room.players.size - own + this.reserved(room.key) >= REALTIME_RULES.roomCapacity) return { ok: false, reason: 'full' };
+    const token = this.newToken('ticket');
+    const expiresAt = this.now() + FRIEND_RULES.ticketMs;
+    this.tickets.set(token, { token, userId, base, instance, targetId, expiresAt });
+    return { ok: true, ticket: token, expiresAt };
+  }
+
+  /** 초대를 보낸다 (받는 사람의 모든 연결에). 같은 사람에게 보낸 앞선 초대는 거둔다. 보낸 사람이 그 채널에 있어야 한다 */
+  invite(input: { fromId: string; from: FriendUserDto; toId: string; base: string; instance: number; place: InviteDto['place'] }): InviteDto | null {
+    this.sweep();
+    const room = this.rooms.get(`${input.base}#${input.instance}`);
+    if (!room || !this.userIn(room, input.fromId)) return null;
+    for (const inv of [...this.invites.values()]) if (inv.fromId === input.fromId && inv.toId === input.toId) this.dropInvite(inv);
+    const invite: Invite = { id: this.newToken('invite'), ...input, expiresAt: this.now() + FRIEND_RULES.inviteMs };
+    this.invites.set(invite.id, invite);
+    const dto: InviteDto = { id: invite.id, from: invite.from, place: invite.place, expiresAt: invite.expiresAt };
+    this.notifyUser(input.toId, { t: 'invite', invite: dto });
+    return dto;
+  }
+
+  /**
+   * 받은 초대에 답한다. 1회용이다 — 수락·거절하면 없어지고, 받은 사람이 아니면 찾을 수 없다(expired).
+   * 수락하면 보낸 사람이 지금도 그 채널에 있을 때만 입장권을 준다 (떠났으면 moved, 자리가 없으면 full — 다른 채널로 바꾸지 않는다).
+   */
+  answerInvite(inviteId: string, userId: string, accept: boolean, name: string): InviteAnswer {
+    this.sweep();
+    const inv = this.invites.get(inviteId);
+    if (!inv || inv.toId !== userId) return { ok: false, reason: 'expired' };
+    this.dropInvite(inv);
+    this.notifyUser(inv.fromId, { t: 'inviteAnswer', id: inv.id, accepted: accept, name });
+    if (!accept) return { ok: false, reason: 'expired' };
+    return this.issueTicket(userId, inv.fromId, inv.base, inv.instance);
+  }
+
+  /** 받은 사람의 처리 전 초대 (없거나 만료됐거나 다른 사람의 것이면 null) */
+  peekInvite(inviteId: string, userId: string): { base: string; instance: number; place: InviteDto['place'] } | null {
+    this.sweep();
+    const inv = this.invites.get(inviteId);
+    return inv && inv.toId === userId ? { base: inv.base, instance: inv.instance, place: inv.place } : null;
+  }
+
+  /** 그 회원이 이메일 인증을 마쳤다 (연결을 다시 맺지 않아도 채팅을 쓸 수 있게) */
+  setVerified(userId: string): void {
+    for (const id of this.byUser.get(userId) ?? []) {
+      const c = this.conns.get(id);
+      if (c?.identity.kind === 'member') c.identity = { ...c.identity, verified: true };
+    }
+  }
+
+  /** 받은 사람이 볼 수 있는 처리 전 초대 (다시 이은 탭이 받아 간다) */
+  pendingInvites(userId: string): InviteDto[] {
+    this.sweep();
+    return [...this.invites.values()].filter((i) => i.toId === userId).map((i) => ({ id: i.id, from: i.from, place: i.place, expiresAt: i.expiresAt }));
+  }
+
+  /** 두 사람 사이의 초대를 거둔다 (차단, 친구 끊기) */
+  dropInvitesBetween(a: string, b: string): void {
+    for (const inv of [...this.invites.values()]) if ((inv.fromId === a && inv.toId === b) || (inv.fromId === b && inv.toId === a)) this.dropInvite(inv);
+  }
+
+  private dropInvite(inv: Invite): void {
+    if (!this.invites.delete(inv.id)) return;
+    this.notifyUser(inv.toId, { t: 'inviteGone', id: inv.id });
+  }
+
+  /** 그 채널에 그 회원이 있는지 */
+  private userIn(room: Room, userId: string): boolean {
+    for (const c of room.players.values()) if (c.identity.kind === 'member' && c.identity.userId === userId) return true;
+    return false;
+  }
+
+  /** 그 채널에 입장권이 잡아 둔 자리 수 (except 는 빼고 센다) */
+  private reserved(key: string, except?: string): number {
+    if (this.tickets.size === 0) return 0;
+    const at = this.now();
+    let n = 0;
+    for (const t of this.tickets.values()) if (t.token !== except && t.expiresAt > at && `${t.base}#${t.instance}` === key) n++;
+    return n;
+  }
+
+  /** 만료된 입장권·초대와 오래된 채팅 글을 치운다 (심장 박동마다, 그리고 입장권·초대를 다룰 때) */
+  sweep(): void {
+    const at = this.now();
+    for (const [token, t] of this.tickets) if (t.expiresAt <= at) this.tickets.delete(token);
+    for (const inv of [...this.invites.values()]) if (inv.expiresAt <= at) this.dropInvite(inv);
+    for (const [id, m] of this.messages) {
+      if (at - m.at <= CHAT_RULES.evidenceMs) break;
+      this.messages.delete(id);
+    }
+    for (const room of this.rooms.values()) while (room.log.length && at - room.log[0]!.at > CHAT_RULES.evidenceMs) room.log.shift();
   }
 
   // ── 다시 확인 ──
@@ -446,6 +833,9 @@ export class RealtimeHub {
       sentMessages: this.sentMessages,
       sentBytes: this.sentBytes,
       receivedMessages: this.receivedMessages,
+      chat: { accepted: this.chatAccepted, rejected: this.chatRejected, kept: this.messages.size },
+      tickets: this.tickets.size,
+      invites: this.invites.size,
     };
   }
 }

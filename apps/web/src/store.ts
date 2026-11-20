@@ -46,7 +46,7 @@ export interface Prompt {
   action: () => void;
 }
 
-export type PanelId = 'my' | 'explore' | 'topics' | 'character' | 'settings' | 'profile' | 'guestbook';
+export type PanelId = 'my' | 'explore' | 'topics' | 'character' | 'settings' | 'profile' | 'guestbook' | 'friends';
 
 const AVATAR_KEY = 'gallery-town:avatar';
 const LEGACY_KEY = 'gallery-town:character';

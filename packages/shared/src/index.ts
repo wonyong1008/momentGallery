@@ -23,6 +23,8 @@ export * from './social';
 export * from './media';
 // 실시간 멀티플레이: Room 규칙, 메시지 모양과 검증, 움직임 보간 (D-129~D-136)
 export * from './realtime';
+export * from './chat';
+export * from './friends';
 import type { ArtworkStatus } from './admin';
 import type { ArtworkKind, ArtworkVideo } from './media';
 // 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소
