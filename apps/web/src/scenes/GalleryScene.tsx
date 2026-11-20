@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { ThreeEvent } from '@react-three/fiber';
+import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
-import { normalizeDecor } from '@gallery-town/shared';
+import { fitImage, FRAME_SIZE_SPECS, frameRect, normalizeDecor, wallSpot, type FramePlacement, type FrameSize, type WallId } from '@gallery-town/shared';
 import type { Artwork, Gallery } from '../data/types';
-import { applyDraft, syncDraft, type DecorView } from '../game/decorate';
+import { aspectOf, rememberAspect } from '../game/artworkAspects';
+import { applyDraft, galleryFrames, spotsFor, type DecorView, type FrameTarget } from '../game/decorate';
 import { exitGallery } from '../game/galleryExit';
+import { input } from '../game/input';
 import { spawnFor } from '../game/nav';
-import { BENCH_SIZE, BENCHES, buildGalleryLayout, EXIT_DOOR, FRAME, FRAME_SLOTS, PLANTS, ROOM, SLOT_NAMES, viewPoint, WINDOW, type FrameSlot } from '../game/layouts/galleryLayout';
+import { BENCH_SIZE, BENCHES, buildGalleryLayout, EXIT_DOOR, frameSpot, PLANTS, ROOM, VIEW_RADIUS, viewPoint, WALL_NAMES, WINDOW } from '../game/layouts/galleryLayout';
 import { hashString } from '../game/rng';
 import { useGame, useQuality } from '../store';
 import { Instanced, type InstanceItem } from '../three/Instanced';
@@ -19,7 +21,7 @@ import { glowTexture, patternTexture, windowViewTexture } from '../three/procedu
 import { TextPlane } from '../three/TextPlane';
 import { useImageTexture, type ImageTexture } from '../three/useImageTexture';
 import { useSurface } from '../three/useSurface';
-import { applyDecor, GALLERY_THEMES, type GalleryTheme } from './galleryThemes';
+import { applyDecor, FRAME_STYLE_SETTINGS, GALLERY_THEMES, type GalleryTheme } from './galleryThemes';
 
 const NPC_COUNT = 3;
 const W = ROOM.halfW * 2;
@@ -35,9 +37,13 @@ const PENDANT_Z = [-6, 0, 6];
  * 등의 윗면을 천장 보의 아랫면(천장에서 0.47m) 높이에 맞춰 짧게 단다.
  */
 const PENDANT_TOP = 0.47;
-/** 꾸미기 모드에서 고른 작품과 옮길 수 있는 자리를 나타내는 색 */
+/** 꾸미기 모드에서 고른 작품, 옮길 수 있는 자리, 놓을 수 없는 자리를 나타내는 색 */
 const PICKED = '#ffb020';
 const TARGET = '#7fe0c3';
+const BLOCKED = '#ff5a4f';
+/** 꾸미기 모드에서 액자의 상태: 그대로 / 고른 작품 / 자리를 바꿀 수 있는 작품 / 끌고 있는데 놓을 수 없는 자리 */
+type FrameState = 'idle' | 'picked' | 'target' | 'blocked';
+const STATE_COLOR: Record<Exclude<FrameState, 'idle'>, string> = { picked: PICKED, target: TARGET, blocked: BLOCKED };
 const pickCursor = {
   onPointerOver: () => {
     document.body.style.cursor = 'pointer';
@@ -63,7 +69,10 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
   const draft = decor?.draft;
   const view: DecorView | null = decor?.view ?? null;
   const selected = decor?.selected ?? null;
-  const pickSlot = useGame((s) => s.pickDecorSlot);
+  const drag = decor?.drag ?? null;
+  const swapping = decor?.swapping ?? false;
+  const pendingSize = decor?.pendingSize ?? null;
+  const features = decor?.features;
   /** 화면에 그리는 모습: 꾸미는 중이면 draft 를 입힌 것 */
   const shown = useMemo(() => (draft ? applyDraft(gallery, draft) : gallery), [gallery, draft]);
   const { frameStyle, wallColor, floorStyle } = normalizeDecor(shown.layout);
@@ -72,12 +81,16 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
     [gallery.interiorTheme, frameStyle, wallColor, floorStyle],
   );
   const quality = useQuality();
+  /** 작품 ID → 액자 배치. 끌어서 옮기는 중인 액자는 포인터가 가리키는 임시 자리에 그린다 */
+  const frames = useMemo(() => {
+    const base = draft ? (shown.layout.frames ?? {}) : galleryFrames(gallery);
+    return drag && base[drag.artworkId] ? { ...base, [drag.artworkId]: drag.placement } : base;
+  }, [gallery, draft, shown, drag]);
   // 충돌체와 NPC 경로는 저장된 배치를 따른다 (꾸미는 동안 관람객이 자리를 옮길 때마다 튀지 않게).
-  const layout = useMemo(() => buildGalleryLayout(gallery.artworks), [gallery]);
-  // 꾸미는 사이 작품을 올리거나 내렸으면 draft 를 새 작품 목록에 맞춘다.
+  const layout = useMemo(() => buildGalleryLayout(gallery.artworks, galleryFrames(gallery)), [gallery]);
+  // 꾸미는 사이 전시관이 바뀌면(작품을 올리고 내림, 테마 변경) draft 를 새 작품 목록과 벽 구조에 맞춘다.
   useEffect(() => {
-    const current = useGame.getState().decor;
-    if (current?.galleryId === gallery.id) useGame.getState().setDecorDraft(syncDraft(current.draft, gallery));
+    useGame.getState().syncDecor(gallery);
   }, [gallery]);
   // 시작 위치는 입장할 때 한 번만 정한다 (작품을 올려 전시관 데이터가 바뀌어도 캐릭터가 문 앞으로 돌아가지 않게).
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,26 +100,29 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
   useEffect(
     () => () => {
       document.body.style.cursor = '';
+      input.dragLock = false;
     },
     [],
   );
 
-  const interactables = useMemo<Interactable[]>(
-    () => [
+  const interactables = useMemo<Interactable[]>(() => {
+    const saved = galleryFrames(gallery);
+    return [
       { id: 'exit', label: '전시관 나가기', x: EXIT_DOOR.x, z: EXIT_DOOR.z, radius: 1.9, action: () => exitGallery(gallery) },
-      ...gallery.artworks.map((a) => {
-        const v = viewPoint(FRAME_SLOTS[a.slot] ?? FRAME_SLOTS[0]);
-        return { id: `art:${a.id}`, label: `「${a.title || '작품'}」 크게 보기`, x: v.x, z: v.z, radius: 2.5, action: () => openLightbox(gallery, a) };
+      ...gallery.artworks.flatMap((a) => {
+        const placement = saved[a.id];
+        if (!placement) return [];
+        const v = viewPoint(frameSpot(placement), placement.size);
+        return [{ id: `art:${a.id}`, label: `「${a.title || '작품'}」 크게 보기`, x: v.x, z: v.z, radius: VIEW_RADIUS[placement.size], action: () => openLightbox(gallery, a) }];
       }),
-    ],
-    [gallery, openLightbox],
+    ];
+  }, [gallery, openLightbox]);
+  const placements = useMemo(() => shown.artworks.map((a) => frames[a.id]).filter((p): p is FramePlacement => Boolean(p)), [shown, frames]);
+  // 꾸미기: 고른 작품을 걸 수 있는 자리들 ("여기에 걸기"). 끄는 중이거나 자리 바꾸기 중에는 숨긴다.
+  const spots = useMemo(
+    () => (draft && features && selected && !drag && !swapping ? spotsFor(draft, selected, features, { size: pendingSize ?? undefined, aspect: aspectOf(selected) }) : []),
+    [draft, features, selected, drag, swapping, pendingSize],
   );
-  const slots = useMemo(() => shown.artworks.map((a) => FRAME_SLOTS[a.slot]).filter((s): s is FrameSlot => Boolean(s)), [shown]);
-  const emptySlots = useMemo(() => {
-    if (!view) return [];
-    const used = new Set(shown.artworks.map((a) => a.slot));
-    return FRAME_SLOTS.map((_, i) => i).filter((i) => !used.has(i));
-  }, [view, shown]);
   // 위에서 볼 때는 천장에 달린 것(보·레일·조명 기구)이 방을 가리므로 숨긴다. 조명 자체는 그대로 켜 둔다.
   const hideCeiling = view === 'top';
 
@@ -143,8 +159,8 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
       <Wall theme={theme} position={[-ROOM.halfW, H / 2, 0]} rotY={Math.PI / 2} width={D} />
       <Wall theme={theme} position={[ROOM.halfW, H / 2, 0]} rotY={-Math.PI / 2} width={D} />
 
-      <Structure theme={theme} hideCeiling={hideCeiling} />
-      <Lighting theme={theme} slots={slots} realLights={quality.shadowMapSize > 0} hideCeiling={hideCeiling} />
+      <Structure theme={theme} placements={placements} hideCeiling={hideCeiling} />
+      <Lighting theme={theme} placements={placements} realLights={quality.shadowMapSize > 0} hideCeiling={hideCeiling} />
 
       {/* 출구 문과 전시관 이름 */}
       <group position={[0, 0, ROOM.halfD - 0.02]} rotation-y={Math.PI}>
@@ -188,30 +204,37 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
       {theme.window && <ArchWindow theme={theme} />}
 
       {shown.artworks.map((a) => {
-        const slot = FRAME_SLOTS[a.slot];
-        if (!slot) return null;
+        const placement = frames[a.id];
+        if (!placement) return null;
+        const dragging = drag?.artworkId === a.id;
+        const state: FrameState = dragging && drag.issue ? 'blocked' : selected === a.id ? 'picked' : swapping && selected !== null ? 'target' : 'idle';
         return (
           <ArtFrame
             key={a.id}
             artwork={a}
-            slot={slot}
-            slotIndex={a.slot}
+            placement={placement}
             theme={theme}
             view={view}
-            picked={selected === a.id}
-            target={selected !== null && selected !== a.id}
+            state={state}
             // 관람 모드에서는 크게 보기, 꾸미기 모드에서는 고르기·자리 바꾸기
-            onOpen={view ? () => pickSlot(a.slot) : () => openLightbox(gallery, a)}
+            onOpen={view ? () => useGame.getState().pickDecorArtwork(a.id) : () => openLightbox(gallery, a)}
           />
         );
       })}
-      {emptySlots.map((i) => (
-        <EmptySlot key={i} slot={FRAME_SLOTS[i]} slotIndex={i} top={view === 'top'} target={selected !== null} onPick={() => pickSlot(i)} />
-      ))}
+      {view &&
+        spots.map((spot) => (
+          <SpotMarker
+            key={`${spot.wallId}:${spot.position.x}:${spot.position.y}:${spot.size}`}
+            spot={spot}
+            top={view === 'top'}
+            onPick={() => useGame.getState().pickDecorSpot({ wallId: spot.wallId, x: spot.position.x, y: spot.position.y })}
+          />
+        ))}
 
       <NpcCrowd waypoints={layout.waypoints} count={NPC_COUNT} seed={hashString(gallery.id) % 1000} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} indoorCeiling={H - 0.45} paused={view !== null} hideWhilePaused={view === 'free'} />
       {view && <DecorCamera view={view} room={ROOM} bounds={layout.bounds} />}
+      {view && <FrameDragger view={view} />}
     </>
   );
 }
@@ -277,10 +300,19 @@ const BAYS: { wall: 'left' | 'right' | 'back'; along: number }[] = [
   { wall: 'back', along: BAY_BACK_X },
 ];
 
+/**
+ * 액자가 걸린 자리의 벽 장식(기둥·목재 패널·벽등)은 세우지 않는다 — 큰 작품이나 옮긴 액자와 겹치지 않게 장식이 자리를 비킨다.
+ * half = 장식이 벽에서 차지하는 반폭 (m)
+ */
+function freeBays(placements: readonly FramePlacement[], half: number): typeof BAYS {
+  const rects = placements.map((p) => ({ wall: p.wallId, rect: frameRect(p) }));
+  return BAYS.filter((bay) => !rects.some(({ wall, rect }) => wall === bay.wall && rect.u0 - 0.15 < bay.along + half && rect.u1 + 0.15 > bay.along - half));
+}
+
 /** 천장 보, 벽 기둥, 목재 패널, 걸레받이·몰딩·허리 패널. 반복되는 부재는 InstancedMesh 로 그린다. */
-function Structure({ theme, hideCeiling }: { theme: GalleryTheme; hideCeiling: boolean }) {
+function Structure({ theme, placements, hideCeiling }: { theme: GalleryTheme; placements: readonly FramePlacement[]; hideCeiling: boolean }) {
   // 안쪽 벽 가운데에 창이 있는 테마는 그 자리에 기둥·패널을 세우지 않는다
-  const bays = useMemo(() => (theme.window ? BAYS.filter((b) => b.wall !== 'back') : BAYS), [theme.window]);
+  const bays = useMemo(() => freeBays(placements, theme.slats ? 1.05 : 0.25).filter((b) => !theme.window || b.wall !== 'back'), [theme.window, theme.slats, placements]);
   const beams = useMemo<InstanceItem[]>(() => {
     const out: InstanceItem[] = [];
     for (let z = -8.75; z <= 8.75; z += 2.5) out.push({ x: 0, y: H - 0.13, z, scale: [W, 0.22, 0.16] });
@@ -399,8 +431,17 @@ const SPOT_TILT = 0.62;
 const RAIL_OUT = 1.7;
 const RAIL_Y = H - 0.36;
 
+/** 작품 하나를 비추는 스포트라이트의 수와 벽을 따라 벌리는 간격(그림 폭에 대한 비율), 빛 웅덩이의 크기 */
+const SPOTS: Record<FrameSize, { offsets: number[]; pool: number }> = {
+  small: { offsets: [0], pool: 2.6 },
+  medium: { offsets: [0], pool: 4.2 },
+  large: { offsets: [-0.25, 0.25], pool: 3.8 },
+  // 메인 작품: 세 개의 등이 폭 전체를 고르게 비춘다
+  hero: { offsets: [-0.33, 0, 0.33], pool: 4.2 },
+};
+
 /** 레일 조명(레일·스포트라이트), 바닥의 빛 웅덩이, 천장 조명, 벽등 */
-function Lighting({ theme, slots, realLights, hideCeiling }: { theme: GalleryTheme; slots: FrameSlot[]; realLights: boolean; hideCeiling: boolean }) {
+function Lighting({ theme, placements, realLights, hideCeiling }: { theme: GalleryTheme; placements: readonly FramePlacement[]; realLights: boolean; hideCeiling: boolean }) {
   const { rails, stems, heads, pools } = useMemo(() => {
     const r: InstanceItem[] = [];
     const st: InstanceItem[] = [];
@@ -416,12 +457,22 @@ function Lighting({ theme, slots, realLights, hideCeiling }: { theme: GalleryThe
       for (const z of [-rz, -rz / 3, rz / 3, rz]) st.push({ x: s * rx, y: (H + RAIL_Y) / 2, z, scale: [1, H - RAIL_Y, 1] });
       for (const x of [-rx / 3, rx / 3]) st.push({ x, y: (H + RAIL_Y) / 2, z: s * rz, scale: [1, H - RAIL_Y, 1] });
     }
-    for (const s of slots) {
-      h.push({ x: s.x + s.nx * RAIL_OUT, y: RAIL_Y - 0.03, z: s.z + s.nz * RAIL_OUT, rotY: s.rotY });
-      p.push({ x: s.x + s.nx * 1.5, y: 0.012, z: s.z + s.nz * 1.5, scale: 4.2 });
+    const seen = new Set<string>();
+    for (const placement of placements) {
+      const spot = SPOTS[placement.size];
+      const { w } = fitImage(placement);
+      for (const offset of spot.offsets) {
+        const s = wallSpot(placement.wallId, placement.position.x + offset * w);
+        // 위아래로 나란히 건 작은 액자들은 등 하나를 함께 쓴다
+        const key = `${placement.wallId}:${Math.round(s.x * 2)}:${Math.round(s.z * 2)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        h.push({ x: s.x + s.nx * RAIL_OUT, y: RAIL_Y - 0.03, z: s.z + s.nz * RAIL_OUT, rotY: s.rotY });
+        p.push({ x: s.x + s.nx * 1.5, y: 0.012, z: s.z + s.nz * 1.5, scale: spot.pool });
+      }
     }
     return { rails: r, stems: st, heads: h, pools: p };
-  }, [slots]);
+  }, [placements]);
   const geo = useMemo(() => {
     // 레일에 매달려 작품 쪽으로 기운 원통형 등
     const body = mergeGeometries([
@@ -432,7 +483,7 @@ function Lighting({ theme, slots, realLights, hideCeiling }: { theme: GalleryThe
     return { body, lens };
   }, []);
   useEffect(() => () => Object.values(geo).forEach((g) => g.dispose()), [geo]);
-  const sconces = useMemo<InstanceItem[]>(() => (theme.sconces ? BAYS.map((bay) => ({ ...onWall(bay.wall, bay.along, 0.1), y: 2.7 })) : []), [theme.sconces]);
+  const sconces = useMemo<InstanceItem[]>(() => (theme.sconces ? freeBays(placements, 0.6).map((bay) => ({ ...onWall(bay.wall, bay.along, 0.1), y: 2.7 })) : []), [theme.sconces, placements]);
   const stripes = patternTexture('stripes', 1, 2);
   const glow = glowTexture();
 
@@ -681,167 +732,348 @@ function ArchWindow({ theme }: { theme: GalleryTheme }) {
 
 interface ArtFrameProps {
   artwork: Artwork;
-  slot: FrameSlot;
-  slotIndex: number;
+  placement: FramePlacement;
   theme: GalleryTheme;
   /** 꾸미기 모드의 카메라. 관람 모드면 null */
   view: DecorView | null;
-  /** 꾸미기: 옮기려고 고른 작품 */
-  picked: boolean;
-  /** 꾸미기: 다른 작품을 고른 상태라 누르면 그 작품과 자리가 바뀐다 */
-  target: boolean;
+  state: FrameState;
   onOpen: () => void;
 }
 
-function ArtFrame({ artwork, slot, slotIndex, theme, view, picked, target, onOpen }: ArtFrameProps) {
+/** 크기에 따라 달라지는 것: 작품 벽 조명의 번짐, 명패의 글자 크기와 해상도 */
+const FRAME_LOOK: Record<FrameSize, { wash: number; washOpacity: number; plaqueFont: number; plaquePx: number; plaquePad: number }> = {
+  small: { wash: 0.5, washOpacity: 0.9, plaqueFont: 26, plaquePx: 260, plaquePad: 12 },
+  // 보통 크기의 명패 글자 높이는 약 0.17m 로 감상 자리(2.4m 앞)에서 읽힌다
+  medium: { wash: 1, washOpacity: 1, plaqueFont: 34, plaquePx: 200, plaquePad: 18 },
+  large: { wash: 1.1, washOpacity: 1.05, plaqueFont: 38, plaquePx: 200, plaquePad: 20 },
+  // 메인 작품은 벽 조명을 넓고 조금 더 밝게 둔다
+  hero: { wash: 1.25, washOpacity: 1.2, plaqueFont: 42, plaquePx: 200, plaquePad: 22 },
+};
+
+function ArtFrame({ artwork, placement, theme, view, state, onOpen }: ArtFrameProps) {
   const image = useImageTexture(artwork.imageUrl);
   const [hover, setHover] = useState(false);
-  // 이미지 비율을 유지하면서 슬롯 최대 크기 안에 맞춘다.
-  const aspect = image?.aspect ?? FRAME.maxW / FRAME.maxH;
-  const w = Math.min(FRAME.maxW, FRAME.maxH * aspect);
-  const h = w / aspect;
-  const border = (theme.frame.border ?? 0.21) * 2;
+  // 사진 비율을 기억해 둔다: 꾸미기 모드가 벽에서 차지하는 자리를 사진 모양에 맞춰 잡는다.
+  useEffect(() => {
+    if (image) rememberAspect(artwork.id, image.aspect);
+  }, [artwork.id, image]);
+  const spec = FRAME_SIZE_SPECS[placement.size];
+  const look = FRAME_LOOK[placement.size];
+  const slot = frameSpot(placement);
+  // 이미지 비율을 유지하면서 그 크기의 그림 상자 안에 맞춘다 (늘이거나 자르지 않는다).
+  const { w, h } = fitImage(placement, image?.aspect);
+  // 작품마다 고른 액자 스타일이 있으면 그것을, 없으면 전시관의 액자(테마 또는 꾸미기에서 고른 것)를 쓴다.
+  const frame = placement.frameStyle ? FRAME_STYLE_SETTINGS[placement.frameStyle].frame : theme.frame;
+  // 테두리 두께와 깊이는 액자 크기를 따라간다 (작은 액자는 가늘고 얕게, 큰 액자는 굵고 깊게).
+  const b = (frame.border ?? 0.21) * spec.scale;
+  const depth = 0.06 + 0.04 * spec.scale;
+  const front = 0.01 + depth;
+  const picked = state === 'picked' || state === 'blocked';
   // 고른 작품은 벽에서 조금 떠오른다.
   const lift = picked ? 0.14 : 0.02;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    // 시점을 돌리려고 드래그한 경우는 클릭으로 보지 않는다.
+    // 시점을 돌리거나 액자를 끌어서 옮긴 경우는 클릭으로 보지 않는다.
     if (e.delta > 6) return;
     onOpen();
   };
+  // 꾸미기: 고른 액자를 누른 채 끌면 벽을 따라(다른 벽으로도) 옮겨진다.
+  const handleDown = view && picked ? (e: ThreeEvent<PointerEvent>) => beginFrameDrag(e, artwork.id) : undefined;
 
   return (
     <>
-      <group position={[slot.x + slot.nx * lift, FRAME.centerY, slot.z + slot.nz * lift]} rotation-y={slot.rotY}>
+      <group position={[slot.x + slot.nx * lift, placement.position.y, slot.z + slot.nz * lift]} rotation-y={slot.rotY}>
         {/* 작품을 비추는 벽 조명 */}
-        <mesh position={[0, 0.3, 0.005]}>
-          <planeGeometry args={[w + 3.2, h + 3.8]} />
-          <meshBasicMaterial map={glowTexture()} color={theme.lightColor} transparent opacity={theme.wash} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <mesh position={[0, 0.3 * look.wash, 0.005]}>
+          <planeGeometry args={[w + 3.2 * look.wash, h + 3.8 * look.wash]} />
+          <meshBasicMaterial map={glowTexture()} color={theme.lightColor} transparent opacity={Math.min(1, theme.wash * look.washOpacity)} depthWrite={false} blending={THREE.AdditiveBlending} />
         </mesh>
-        {/* 꾸미기: 고른 작품과 바꿀 수 있는 작품의 테두리 */}
-        {(picked || target) && (
+        {/* 꾸미기: 고른 작품, 자리를 바꿀 수 있는 작품, 놓을 수 없는 자리의 테두리 */}
+        {state !== 'idle' && (
           <mesh position-z={0.04}>
-            <planeGeometry args={[w + border + 0.22, h + border + 0.22]} />
-            <meshBasicMaterial color={picked ? PICKED : TARGET} transparent opacity={picked ? 1 : 0.75} toneMapped={false} />
+            <planeGeometry args={[w + b * 2 + 0.22, h + b * 2 + 0.22]} />
+            <meshBasicMaterial color={STATE_COLOR[state]} transparent opacity={state === 'target' ? 0.75 : 1} toneMapped={false} />
           </mesh>
         )}
         <mesh
-          position-z={0.06}
+          position-z={0.01 + depth / 2}
           castShadow
           onClick={handleClick}
+          onPointerDown={handleDown}
           onPointerOver={() => {
             setHover(true);
-            document.body.style.cursor = 'pointer';
+            document.body.style.cursor = view && picked ? 'grab' : 'pointer';
           }}
           onPointerOut={() => {
             setHover(false);
             document.body.style.cursor = '';
           }}
         >
-          <boxGeometry args={[w + border, h + border, 0.1]} />
-          <meshStandardMaterial color={hover ? '#f0c060' : theme.frame.color} roughness={theme.frame.metal ? 0.35 : 0.55} metalness={theme.frame.metal ? 0.65 : 0.05} />
+          <boxGeometry args={[w + b * 2, h + b * 2, depth]} />
+          <meshStandardMaterial color={hover && !view ? '#f0c060' : frame.color} roughness={frame.metal ? 0.35 : 0.55} metalness={frame.metal ? 0.65 : 0.05} />
         </mesh>
         {/* 액자 안쪽 턱: 테두리에 깊이가 생긴다 */}
-        <mesh position-z={0.085}>
-          <boxGeometry args={[w + 0.36, h + 0.36, 0.07]} />
-          <meshStandardMaterial color={theme.frame.color} roughness={0.7} metalness={theme.frame.metal ? 0.4 : 0} />
+        <mesh position-z={front + 0.01 - 0.035}>
+          <boxGeometry args={[w + b * 1.72, h + b * 1.72, 0.07]} />
+          <meshStandardMaterial color={frame.color} roughness={0.7} metalness={frame.metal ? 0.4 : 0} />
         </mesh>
         {/* 넓은 흰 매트 */}
-        <mesh position-z={0.122}>
-          <planeGeometry args={[w + 0.3, h + 0.3]} />
-          <meshStandardMaterial color={theme.frame.mat} roughness={1} />
+        <mesh position-z={front + 0.012}>
+          <planeGeometry args={[w + b * 1.43, h + b * 1.43]} />
+          <meshStandardMaterial color={frame.mat} roughness={1} />
         </mesh>
-        <mesh position-z={0.126}>
+        <mesh position-z={front + 0.016}>
           <planeGeometry args={[w, h]} />
           {/* key 로 재질을 새로 만든다: 이미 만들어진 재질에 map 만 끼워 넣으면 셰이더가 다시 컴파일되지 않는다. */}
           <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
         </mesh>
-        {/* 작품 명패: 긴 제목은 두 줄로 나누고, 그래도 넘치면 글자를 줄인다 */}
+        {/* 작품 명패: 액자 크기에 맞춘 판. 긴 제목은 두 줄로 나누고, 그래도 넘치면 글자를 줄인다 */}
         <TextPlane
-          position={[0, -h / 2 - 0.36 - border / 2, 0.085]}
-          size={PLAQUE.size}
-          text={{ lines: [artwork.title || '제목 없음'], color: theme.plaque.text, bg: theme.plaque.bg, radius: 10, fontSize: PLAQUE.fontSize, bold: false, padX: 18, wrap: 2, pxPerUnit: PLAQUE.pxPerUnit }}
+          position={[0, -h / 2 - b - spec.plaque.gap - spec.plaque.h / 2, 0.085]}
+          size={[spec.plaque.w, spec.plaque.h]}
+          text={{ lines: [artwork.title || '제목 없음'], color: theme.plaque.text, bg: theme.plaque.bg, radius: 10, fontSize: look.plaqueFont, bold: false, padX: look.plaquePad, wrap: 2, pxPerUnit: look.plaquePx }}
         />
       </group>
-      {view === 'top' && <SlotCard slot={slot} slotIndex={slotIndex} image={image} title={artwork.title || '제목 없음'} state={picked ? 'picked' : target ? 'target' : 'idle'} onPick={onOpen} />}
+      {view === 'top' && <FloorCard placement={placement} image={image} title={artwork.title || '제목 없음'} state={state} onPick={onOpen} onDown={handleDown} />}
     </>
   );
 }
 
-/** 작품 명패의 크기(m)와 글자. 글자 높이는 약 0.17m 로 감상 자리(2.4m 앞)에서 읽힌다 */
-const PLAQUE = { size: [1.9, 0.36] as [number, number], fontSize: 34, pxPerUnit: 200 };
-
 // ── 꾸미기 모드의 자리 표시 ─────────────────────────────
-/** 자리 카드: 벽에서 떨어진 거리, 카드와 그림의 크기(m) */
-const CARD = { out: 1.45, w: 2.4, h: 2.24, picW: 2.2, picH: 1.56, labelH: 0.36 };
+/** 바닥 카드의 크기(m): 액자 크기를 따라간다 */
+const CARD: Record<FrameSize, { w: number; h: number }> = {
+  small: { w: 1.15, h: 1.1 },
+  medium: { w: 2.2, h: 2.06 },
+  large: { w: 2.6, h: 2.4 },
+  hero: { w: 3.4, h: 3 },
+};
+
+/** 바닥 카드의 가운데가 벽에서 떨어진 거리. 위아래 두 줄로 건 작은 액자는 윗줄을 벽 가까이, 아랫줄을 그 앞에 놓아 겹치지 않게 한다 */
+function cardOut(placement: FramePlacement): number {
+  const near = 0.3 + CARD[placement.size].h / 2;
+  if (placement.size !== 'small') return near;
+  return placement.position.y >= 2.7 ? near : placement.position.y <= 1.75 ? near + 1.2 : near + 0.6;
+}
 
 /**
- * 위에서 보기용 자리 카드. 벽에 걸린 액자는 위에서 보면 비스듬해 잘 보이지 않으므로,
- * 그 자리 앞 바닥에 작품과 자리 번호를 눕혀 보여 준다. 그림의 위쪽이 화면의 위쪽(방의 안쪽)을 향한다.
+ * 위에서 보기용 바닥 카드. 벽에 걸린 액자는 위에서 보면 비스듬해 잘 보이지 않으므로,
+ * 그 자리 앞 바닥에 작품을 눕혀 보여 준다. 그림의 위쪽이 화면의 위쪽(방의 안쪽)을 향한다.
  */
-function SlotCard({ slot, slotIndex, image, title, state, onPick }: { slot: FrameSlot; slotIndex: number; image: ImageTexture | null; title: string | null; state: 'idle' | 'picked' | 'target'; onPick: () => void }) {
-  const aspect = image?.aspect ?? CARD.picW / CARD.picH;
-  const w = Math.min(CARD.picW, CARD.picH * aspect);
+function FloorCard({
+  placement,
+  image,
+  title,
+  state,
+  onPick,
+  onDown,
+}: {
+  placement: FramePlacement;
+  image: ImageTexture | null;
+  title: string;
+  state: FrameState;
+  onPick: () => void;
+  onDown?: (e: ThreeEvent<PointerEvent>) => void;
+}) {
+  const slot = frameSpot(placement);
+  const card = CARD[placement.size];
+  const k = card.w / CARD.medium.w;
+  const picW = card.w - 0.2 * k;
+  const labelH = 0.36 * k;
+  const picH = card.h - labelH - 0.3 * k;
+  const aspect = image?.aspect ?? picW / picH;
+  const w = Math.min(picW, picH * aspect);
   const h = w / aspect;
-  const picY = (CARD.h - CARD.picH) / 2 - 0.1;
-  const labelY = -CARD.h / 2 + CARD.labelH / 2 + 0.1;
-  const empty = title === null;
+  const picY = (card.h - picH) / 2 - 0.1 * k;
+  const labelY = -card.h / 2 + labelH / 2 + 0.1 * k;
+  const out = cardOut(placement);
   const click = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (e.delta > 6) return;
     onPick();
   };
   return (
-    <group position={[slot.x + slot.nx * CARD.out, 0.03, slot.z + slot.nz * CARD.out]} rotation-x={-Math.PI / 2}>
-      <mesh onClick={click} {...pickCursor}>
-        <planeGeometry args={[CARD.w, CARD.h]} />
-        <meshBasicMaterial color={state === 'picked' ? PICKED : state === 'target' ? TARGET : empty ? '#3a4350' : '#fffdf8'} transparent opacity={empty && state === 'idle' ? 0.55 : 0.96} toneMapped={false} />
+    <group position={[slot.x + slot.nx * out, 0.03, slot.z + slot.nz * out]} rotation-x={-Math.PI / 2}>
+      <mesh onClick={click} onPointerDown={onDown} {...pickCursor}>
+        <planeGeometry args={[card.w, card.h]} />
+        <meshBasicMaterial color={state !== 'idle' ? STATE_COLOR[state] : '#fffdf8'} transparent opacity={0.96} toneMapped={false} />
       </mesh>
-      {empty ? (
-        <TextPlane position={[0, picY, 0.01]} size={[CARD.picW, CARD.picH]} text={{ lines: ['＋'], color: '#ffffff', bg: 'rgba(20,26,34,0.5)', border: 'rgba(255,255,255,0.85)', radius: 18, fontSize: 84, bold: false }} />
-      ) : (
-        <mesh position={[0, picY, 0.01]}>
-          <planeGeometry args={[w, h]} />
-          <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
-        </mesh>
-      )}
-      <TextPlane
-        position={[0, labelY, 0.01]}
-        size={[CARD.picW, CARD.labelH]}
-        text={{ lines: [`${slotIndex + 1} · ${title ?? '빈 자리'}`], color: '#1f2630', bg: 'rgba(255,255,255,0.92)', radius: 12, fontSize: 30 }}
-      />
+      <mesh position={[0, picY, 0.01]}>
+        <planeGeometry args={[w, h]} />
+        <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
+      </mesh>
+      <TextPlane position={[0, labelY, 0.01]} size={[picW, labelH]} text={{ lines: [title], color: '#1f2630', bg: 'rgba(255,255,255,0.92)', radius: 12, fontSize: 30, pxPerUnit: 128 / k }} />
     </group>
   );
 }
 
-/** 꾸미기 모드에서만 보이는 빈 자리: 벽에는 점선 느낌의 빈 액자, 위에서 볼 때는 바닥 카드 */
-function EmptySlot({ slot, slotIndex, top, target, onPick }: { slot: FrameSlot; slotIndex: number; top: boolean; target: boolean; onPick: () => void }) {
+/**
+ * 꾸미기 모드에서 고른 작품을 걸 수 있는 자리. 누르면 그 자리로 옮긴다.
+ * 둘러보기에서는 벽에 그 크기의 빈 액자로, 위에서 보기에서는 그 앞 바닥의 카드로 보인다.
+ * 자리가 많을 수 있어(작은 액자는 20곳 넘게) 자리마다 판 하나만 그리고 텍스처도 작게 만든다.
+ */
+function SpotMarker({ spot, top, onPick }: { spot: FramePlacement; top: boolean; onPick: () => void }) {
+  const slot = frameSpot(spot);
   const click = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (e.delta > 6) return;
     onPick();
   };
-  return (
-    <>
+  const look = { color: '#ffffff', subColor: '#ffffff', bg: 'rgba(46,150,120,0.55)', border: TARGET, radius: 16 };
+  if (top) {
+    const card = CARD[spot.size];
+    const out = cardOut(spot);
+    return (
       <TextPlane
-        position={[slot.x + slot.nx * 0.03, FRAME.centerY, slot.z + slot.nz * 0.03]}
-        rotation-y={slot.rotY}
-        size={[1.9, 1.42]}
+        position={[slot.x + slot.nx * out, 0.025, slot.z + slot.nz * out]}
+        rotation-x={-Math.PI / 2}
+        size={[card.w, card.h]}
         onClick={click}
         {...pickCursor}
-        text={{
-          lines: [target ? '여기에 걸기' : '빈 자리', `${slotIndex + 1} · ${SLOT_NAMES[slotIndex]}`],
-          color: '#ffffff',
-          subColor: '#ffffff',
-          bg: target ? 'rgba(46,150,120,0.6)' : 'rgba(20,26,34,0.4)',
-          border: target ? TARGET : 'rgba(255,255,255,0.8)',
-          radius: 16,
-          fontSize: 44,
-          subScale: 0.5,
-        }}
+        text={{ ...look, lines: ['＋'], fontSize: 64, bold: false, pxPerUnit: 128 / card.w }}
       />
-      {top && <SlotCard slot={slot} slotIndex={slotIndex} image={null} title={null} state={target ? 'target' : 'idle'} onPick={onPick} />}
-    </>
+    );
+  }
+  const { w, h } = fitImage(spot);
+  const small = spot.size === 'small';
+  return (
+    <TextPlane
+      position={[slot.x + slot.nx * 0.03, spot.position.y, slot.z + slot.nz * 0.03]}
+      rotation-y={slot.rotY}
+      size={[w, h]}
+      onClick={click}
+      {...pickCursor}
+      text={{ ...look, lines: small ? ['＋'] : ['＋ 여기에 걸기', WALL_NAMES[spot.wallId]], fontSize: small ? 60 : 44, subScale: 0.5, bold: !small, pxPerUnit: small ? 128 : Math.min(128, 300 / w) }}
+    />
   );
+}
+
+// ── 꾸미기: 끌어서 옮기기 ───────────────────────────────
+/** 지금 누르고 있는 액자 (game/input.ts). 액자나 바닥 카드를 누르면 시작하고, 조금 움직인 뒤부터 옮기기로 본다 */
+const pointerDrag = input.frameDrag;
+/** 끄는 동안 위치를 맞추는 간격(m)과, 그 크기의 기본 높이에 달라붙는 거리 */
+const DRAG_GRID = 0.25;
+const ROW_MAGNET = 0.22;
+
+function beginFrameDrag(e: ThreeEvent<PointerEvent>, artworkId: string): void {
+  e.stopPropagation();
+  Object.assign(pointerDrag, { artworkId, pointerId: e.pointerId, startX: e.nativeEvent.clientX, startY: e.nativeEvent.clientY, active: false, grab: null });
+  // 액자를 끄는 동안에는 화면(시점·위에서 보기)이 따라 움직이지 않게 한다.
+  input.dragLock = true;
+}
+
+/** 위에서 보기: 바닥의 한 점에서 가장 가까운 벽. 지금 벽에 조금 더 머무르게 해 경계에서 떨리지 않게 한다 */
+function nearestWall(x: number, z: number, current: WallId | null): WallId {
+  const dist: Record<WallId, number> = { back: z + ROOM.halfD, front: ROOM.halfD - z, left: x + ROOM.halfW, right: ROOM.halfW - x };
+  let best: WallId = 'back';
+  let bestD = Infinity;
+  for (const id of Object.keys(dist) as WallId[]) {
+    const d = dist[id] - (id === current ? 0.8 : 0);
+    if (d < bestD) {
+      best = id;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * 고른 액자를 끌어서 옮긴다. 포인터가 가리키는 벽의 한 점(둘러보기) 또는 가장 가까운 벽(위에서 보기)으로
+ * 임시 자리를 계산해 미리 보여 주고, 놓으면 걸 수 있는 자리일 때만 옮긴다.
+ */
+function FrameDragger({ view }: { view: DecorView }) {
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const hit = new THREE.Vector3();
+    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    /** 화면의 한 점이 가리키는 벽 위의 자리 */
+    const targetOf = (clientX: number, clientY: number, currentWall: WallId): FrameTarget | null => {
+      const rect = gl.domElement.getBoundingClientRect();
+      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const { origin, direction } = ray.ray;
+      if (view === 'top') {
+        if (!ray.ray.intersectPlane(floor, hit)) return null;
+        const wallId = nearestWall(hit.x, hit.z, currentWall);
+        return { wallId, x: wallId === 'back' || wallId === 'front' ? hit.x : hit.z };
+      }
+      // 둘러보기: 광선이 방 안에서 처음 만나는 벽
+      let best: (FrameTarget & { t: number }) | null = null;
+      const walls: [WallId, 'x' | 'z', number][] = [
+        ['back', 'z', -ROOM.halfD],
+        ['front', 'z', ROOM.halfD],
+        ['left', 'x', -ROOM.halfW],
+        ['right', 'x', ROOM.halfW],
+      ];
+      for (const [wallId, axis, at] of walls) {
+        const d = direction[axis];
+        if (Math.abs(d) < 1e-6) continue;
+        const t = (at - origin[axis]) / d;
+        if (t <= 0 || (best && t >= best.t)) continue;
+        hit.copy(direction).multiplyScalar(t).add(origin);
+        if (Math.abs(hit.x) > ROOM.halfW + 0.01 || Math.abs(hit.z) > ROOM.halfD + 0.01) continue;
+        best = { t, wallId, x: axis === 'z' ? hit.x : hit.z, y: hit.y };
+      }
+      return best;
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const id = pointerDrag.artworkId;
+      if (id === null || e.pointerId !== pointerDrag.pointerId) return;
+      if (!pointerDrag.active && Math.hypot(e.clientX - pointerDrag.startX, e.clientY - pointerDrag.startY) < 6) return;
+      const game = useGame.getState();
+      const shownAt = game.decor?.drag?.artworkId === id ? game.decor.drag.placement : game.decor?.draft.frames[id];
+      if (!shownAt) return;
+      const target = targetOf(e.clientX, e.clientY, shownAt.wallId);
+      if (!target) return;
+      if (!pointerDrag.active) {
+        pointerDrag.active = true;
+        document.body.style.cursor = 'grabbing';
+        // 처음 누른 점이 액자 가운데에서 얼마나 벗어나 있었는지 (누른 곳 기준 — 첫 움직임이 멀리 튀어도 어긋나지 않게)
+        const held = targetOf(pointerDrag.startX, pointerDrag.startY, shownAt.wallId);
+        pointerDrag.grab = held && held.wallId === shownAt.wallId ? { du: held.x - shownAt.position.x, dv: held.y === undefined ? 0 : held.y - shownAt.position.y } : { du: 0, dv: 0 };
+      }
+      const grab = pointerDrag.grab ?? { du: 0, dv: 0 };
+      const x = Math.round((target.x - grab.du) / DRAG_GRID) * DRAG_GRID;
+      let y: number | undefined;
+      if (target.y !== undefined) {
+        y = target.y - grab.dv;
+        const size = (game.decor?.selected === id && game.decor.pendingSize) || shownAt.size;
+        const row = FRAME_SIZE_SPECS[size].rows.reduce((a, r) => (Math.abs(r - y!) < Math.abs(a - y!) ? r : a));
+        if (Math.abs(row - y) < ROW_MAGNET) y = row;
+      }
+      game.dragDecorTo(id, { wallId: target.wallId, x, y });
+    };
+    /** 끌기를 끝낸다. commit 이면 걸 수 있는 자리일 때 옮기고, 아니면 원래 자리로 */
+    const release = (commit: boolean) => {
+      if (pointerDrag.active) {
+        useGame.getState().endDecorDrag(commit);
+        document.body.style.cursor = '';
+      }
+      pointerDrag.artworkId = null;
+      pointerDrag.active = false;
+      input.dragLock = false;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (pointerDrag.artworkId !== null && e.pointerId === pointerDrag.pointerId) release(e.type === 'pointerup');
+    };
+    // 창이 가려지거나 포인터를 놓친 경우에도 화면이 잠긴 채로 남지 않게 한다
+    const cancel = () => release(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', cancel);
+      release(false);
+    };
+  }, [camera, gl, view]);
+  return null;
 }

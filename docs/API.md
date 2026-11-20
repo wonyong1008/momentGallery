@@ -80,7 +80,7 @@
 | `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, isPublic}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT` |
 | `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto` |
 | `DELETE /galleries/:id` 🔒 | — | 204. 작품과 저장된 이미지 파일도 삭제 |
-| `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 자리}, frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기") |
+| `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 번호}, frames?: {작품ID: 액자 배치}, frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기"). 걸 수 없는 배치는 400 |
 
 - 전시관 ID 는 바뀌지 않습니다. 운영자 전시관은 `world-landscapes` 같은 이름, 사용자 전시관은 `g_` + 무작위 12자.
 - `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `wood·white·classic·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
@@ -88,11 +88,12 @@
 
 ### 꾸미기 (`PUT /galleries/:id/layout`)
 
-주인이 전시관 안에서 바꾼 작품 자리와 액자·벽·바닥을 저장합니다. `gallery_layouts.layout_data`(JSONB)에 들어가고 `GalleryDto.layout` 으로 누구에게나 내려갑니다.
+주인이 전시관 안에서 바꾼 액자 배치(크기·벽·위치)와 액자·벽·바닥을 저장합니다. `gallery_layouts.layout_data`(JSONB)에 들어가고 `GalleryDto.layout` 으로 누구에게나 내려갑니다.
 
 | 필드 | 값 | 생략하면 | `null` 이면 |
 | --- | --- | --- | --- |
-| `slots` | `{작품ID: 0~9}` | 지금 배치 유지 | (허용 안 함) |
+| `slots` | `{작품ID: 0~9}` | 지금 번호 유지 | (허용 안 함) |
+| `frames` | `{작품ID: 액자 배치}` (아래) | 지금 배치 유지 | 지워서 이전 형식(정해진 자리 10곳)으로 |
 | `frameStyle` | `black·wood·gold·white` | 그대로 | 지워서 테마의 액자로 |
 | `wallColor` | 정해진 14색 중 하나 (`WALL_COLORS`) | 그대로 | 지워서 테마의 벽으로 |
 | `floorStyle` | `oak·walnut·tile·concrete·carpet` | 그대로 | 지워서 테마의 바닥으로 |
@@ -101,18 +102,41 @@
 - `slots` 를 보낼 때: 빠진 작품은 빈 자리 중 가장 앞에 배정합니다. 이 전시관에 없는 작품·중복된 자리·범위 밖 자리는 400.
 - 목록에 없는 색·스타일은 400 입니다 (임의의 문자열을 저장하지 않습니다).
 - 주인만 저장할 수 있습니다: 로그인 전 401, 이메일 인증 전 403 `EMAIL_NOT_VERIFIED`, 남의 공개 전시관 403 `FORBIDDEN`, 남의 비공개 전시관 404.
-- 응답의 `layout` 은 `{version: 1, slots, frameStyle?, wallColor?, floorStyle?}`. 고르지 않은 항목은 빠져 있고 화면은 내부 테마(`interiorTheme`)의 기본 모습을 씁니다.
+- 응답의 `layout` 은 `{version: 1 | 2, slots, frames?, frameStyle?, wallColor?, floorStyle?}`. 고르지 않은 항목은 빠져 있고 화면은 내부 테마(`interiorTheme`)의 기본 모습을 씁니다.
+
+#### 액자 배치 (`frames`, layout version 2)
+
+```json
+{ "wallId": "left", "size": "hero", "position": { "x": 0, "y": 2.75 }, "rotation": 0, "frameStyle": "gold", "aspect": 1.778 }
+```
+
+| 필드 | 값 |
+| --- | --- |
+| `wallId` | `back`(안쪽 벽, z = −10) · `left`(x = −7) · `right`(x = 7) · `front`(문 쪽 벽, z = 10) |
+| `size` | `small`(그림 최대 1.2×0.9m) · `medium`(2.4×1.8m) · `large`(3.0×2.2m) · `hero`(4.4×2.6m) |
+| `position.x` | 벽을 따라간 위치(m). 안쪽·문 쪽 벽에서는 월드 X, 왼쪽·오른쪽 벽에서는 월드 Z. 5cm 단위로 맞춥니다 |
+| `position.y` | 그림 가운데의 높이(m) |
+| `rotation` | 벽면 위의 기울기(도). 지금은 0 만 받습니다 (생략 가능) |
+| `frameStyle` | (선택) 이 작품만의 액자 스타일. 없으면 전시관의 `frameStyle` |
+| `aspect` | (선택) 사진의 가로/세로 비율. 벽에서 차지하는 자리를 사진 모양에 맞춰 잡습니다. 없으면 그 크기의 가장 넓은 자리 |
+
+- **version 1 과 2**: `frames` 를 한 번도 저장하지 않은 전시관은 `version: 1` 이고 응답에 `frames` 가 없습니다 — 작품은 `artworks[].slot` 번호의 예전 자리 10곳에 보통 크기로 걸립니다. `frames` 를 저장하면 `version: 2` 가 되고 응답의 `frames` 에 **모든 작품**의 배치가 들어옵니다. 읽는 쪽은 `packages/shared` 의 `resolveFrames` 로 두 형식을 같은 모양으로 풉니다.
+- **보낸 작품의 배치만 바뀝니다.** 빠진 작품은 저장된 배치를 그대로 두고, 배치가 없던 작품은 번호의 예전 자리(막혀 있으면 가까운 빈 자리)에 겁니다.
+- **검증** (`packages/shared/src/framing.ts`, 화면과 같은 규칙): 액자끼리 겹치거나 최소 간격보다 가까움, 벽 끝·높이 제한을 벗어남, 문·이름표·창을 가림 → 400. 메시지에 어느 작품이 왜 안 되는지 들어 있습니다. 이 전시관에 없는 작품, 목록에 없는 벽·크기·스타일도 400.
+- version 2 에서 `slots` 는 작품의 순서(대표 사진)만 정합니다. 액자는 움직이지 않습니다.
+- 내부 테마를 바꾸면(`PATCH /galleries/:id` 의 `interiorTheme`) 벽 구조가 달라질 수 있습니다(`wood`·`sage` 는 안쪽 벽 가운데에 창). 걸 수 없게 된 액자는 서버가 가까운 빈 자리로 옮겨 저장합니다.
 
 ## 작품
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
 | `GET /galleries/:id/artworks` | — | `{artworks: ArtworkDto[]}` |
-| `POST /galleries/:id/artworks` 🔒 | multipart: `image`(파일), `title`, `description`, `slot?` | 201 `ArtworkDto`. 409 `ARTWORK_LIMIT` / `SLOT_TAKEN`, 413, 415 |
-| `PATCH /artworks/:id` 🔒 | `{title?, description?, sortOrder?, slot?}` | `ArtworkDto`. `slot` 을 이미 쓰는 자리로 바꾸면 두 작품의 자리가 서로 바뀜 |
+| `POST /galleries/:id/artworks` 🔒 | multipart: `image`(파일), `title`, `description`, `slot?` | 201 `ArtworkDto`. 409 `ARTWORK_LIMIT` / `SLOT_TAKEN` / `NO_WALL_SPACE`, 413, 415 |
+| `PATCH /artworks/:id` 🔒 | `{title?, description?, sortOrder?, slot?}` | `ArtworkDto`. `slot` 을 이미 쓰는 번호로 바꾸면 두 작품의 번호가 서로 바뀜 |
 | `DELETE /artworks/:id` 🔒 | — | 204. 이미지 파일도 삭제 |
 
-- `title` 1~60자, `description` 0~300자, `slot` 0~9 (전시관 안에서 겹치지 않음). `slot` 을 생략하면 빈 자리 중 가장 앞.
+- `title` 1~60자, `description` 0~300자, `slot` 0~9 (전시관 안에서 겹치지 않음). `slot` 을 생략하면 빈 번호 중 가장 앞.
+- `slot` 은 이전 형식(layout version 1) 전시관에서는 액자의 자리(정해진 10곳)이고, 액자를 따로 배치한 전시관(version 2)에서는 작품의 순서일 뿐입니다 — 액자는 `PUT /galleries/:id/layout` 의 `frames` 로 옮깁니다. version 2 전시관에 작품을 올리면 서버가 빈 자리를 찾아 겁니다 (그 번호의 예전 자리 → 가까운 빈 자리 → 작은 액자). 어디에도 걸 수 없으면 409 `NO_WALL_SPACE`. 작품을 지우면 그 배치도 함께 지워집니다.
 - **업로드 처리**: 파일 이름과 Content-Type 을 믿지 않고 실제로 디코딩해 JPEG·PNG·WebP 인지 확인합니다. EXIF 방향을 반영한 뒤 긴 변 1600px 이하의 WebP 로 다시 인코딩해 저장하므로 촬영 위치 같은 메타데이터가 남지 않습니다. 저장 이름은 서버가 만든 무작위 값입니다.
 - `imageUrl`: 운영자 작품은 웹의 정적 경로(`/seed/…`), 올린 작품은 `/api/files/galleries/<전시관ID>/<무작위>.webp`.
 

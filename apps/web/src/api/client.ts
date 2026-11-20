@@ -84,8 +84,8 @@ export const api = {
   createGallery: (input: GalleryInput) => request<GalleryDto>('POST', '/galleries', input),
   updateGallery: (id: string, input: Partial<GalleryInput>) => request<GalleryDto>('PATCH', `/galleries/${encodeURIComponent(id)}`, input),
   deleteGallery: (id: string) => request<void>('DELETE', `/galleries/${encodeURIComponent(id)}`),
-  /** 꾸미기 저장. 보낸 항목만 바뀌고, 꾸미기 항목에 null 을 주면 내부 테마의 기본 모습으로 돌아간다 */
-  saveLayout: (id: string, layout: { slots?: GalleryLayoutData['slots'] } & { [K in keyof GalleryDecor]?: GalleryDecor[K] | null }) =>
+  /** 꾸미기 저장. 보낸 항목만 바뀌고, 꾸미기 항목에 null 을 주면 내부 테마의 기본 모습으로 돌아간다. frames 는 작품별 액자 배치(벽·위치·크기) */
+  saveLayout: (id: string, layout: { slots?: GalleryLayoutData['slots']; frames?: GalleryLayoutData['frames'] | null } & { [K in keyof GalleryDecor]?: GalleryDecor[K] | null }) =>
     request<GalleryDto>('PUT', `/galleries/${encodeURIComponent(id)}/layout`, layout),
 
   uploadArtwork: (galleryId: string, input: { image: File; title: string; description: string }) => {

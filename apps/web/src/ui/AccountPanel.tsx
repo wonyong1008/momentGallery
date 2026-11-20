@@ -1,11 +1,11 @@
 // "내 전시관" 패널: 로그인·회원가입, 내 프로필, 내 전시관 만들기·고치기, 작품 올리기와 배치.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type GalleryDto, type UserDto } from '@gallery-town/shared';
+import { DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto } from '@gallery-town/shared';
 import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
 import { loadGalleriesFromApi, removeGallery, upsertGallery } from '../data/galleries';
-import { SLOT_NAMES } from '../game/layouts/galleryLayout';
+import { FRAME_SIZE_NAMES, SLOT_NAMES, WALL_NAMES } from '../game/layouts/galleryLayout';
 import { goTo } from '../game/nav';
 import { GALLERY_THEMES } from '../scenes/galleryThemes';
 import { useGame } from '../store';
@@ -644,7 +644,7 @@ function Artworks({ gallery, onChanged }: { gallery: GalleryDto; onChanged: () =
         작품 {gallery.artworks.length} / {LIMITS.artworksPerGallery}
       </h3>
       {ordered.map((a) => (
-        <ArtworkRow key={a.id} artwork={a} busy={busy} run={run} onChanged={onChanged} />
+        <ArtworkRow key={a.id} artwork={a} placed={gallery.layout.frames?.[a.id]} busy={busy} run={run} onChanged={onChanged} />
       ))}
       {status}
       {full ? (
@@ -685,7 +685,20 @@ function Artworks({ gallery, onChanged }: { gallery: GalleryDto; onChanged: () =
   );
 }
 
-function ArtworkRow({ artwork, busy, run, onChanged }: { artwork: GalleryDto['artworks'][number]; busy: boolean; run: (fn: () => Promise<string | void>) => Promise<void>; onChanged: () => Promise<void> }) {
+function ArtworkRow({
+  artwork,
+  placed,
+  busy,
+  run,
+  onChanged,
+}: {
+  artwork: GalleryDto['artworks'][number];
+  /** 꾸미기에서 따로 정한 액자 배치 (없으면 정해진 자리 10곳 중 하나) */
+  placed: FramePlacement | undefined;
+  busy: boolean;
+  run: (fn: () => Promise<string | void>) => Promise<void>;
+  onChanged: () => Promise<void>;
+}) {
   const [title, setTitle] = useState(artwork.title);
   const [description, setDescription] = useState(artwork.description);
   const dirty = title !== artwork.title || description !== artwork.description;
@@ -702,14 +715,21 @@ function ArtworkRow({ artwork, busy, run, onChanged }: { artwork: GalleryDto['ar
         <input aria-label="제목" placeholder="제목" maxLength={LIMITS.artworkTitleMax} value={title} onChange={(e) => setTitle(e.target.value)} />
         <input aria-label="설명" placeholder="설명" maxLength={LIMITS.artworkDescriptionMax} value={description} onChange={(e) => setDescription(e.target.value)} />
         <div className="row">
-          {/* 걸 자리. 이미 작품이 있는 자리를 고르면 서로 자리를 바꾼다. */}
-          <select aria-label="걸 자리" value={artwork.slot} disabled={busy} onChange={(e) => void save({ slot: Number(e.target.value) })}>
-            {SLOT_NAMES.map((name, i) => (
-              <option key={name} value={i}>
-                {name}
-              </option>
-            ))}
-          </select>
+          {placed ? (
+            // 꾸미기에서 크기와 자리를 정한 전시관: 자리는 꾸미기에서 옮긴다
+            <span className="artwork-place" title="크기와 자리는 꾸미기에서 바꿀 수 있습니다">
+              {WALL_NAMES[placed.wallId]} · {FRAME_SIZE_NAMES[placed.size].name}
+            </span>
+          ) : (
+            // 걸 자리. 이미 작품이 있는 자리를 고르면 서로 자리를 바꾼다.
+            <select aria-label="걸 자리" value={artwork.slot} disabled={busy} onChange={(e) => void save({ slot: Number(e.target.value) })}>
+              {SLOT_NAMES.map((name, i) => (
+                <option key={name} value={i}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
           {dirty && (
             <button type="button" disabled={busy} onClick={() => void save({ title, description })}>
               저장

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLOOR_STYLES, FRAME_STYLES, INTERIOR_THEMES, WALL_COLORS, normalizeDecor } from '@gallery-town/shared';
+import { FLOOR_STYLES, FRAME_STYLES, INTERIOR_THEMES, MAX_FRAME_BORDER, WALL_COLORS, normalizeDecor, wallFeaturesOf } from '@gallery-town/shared';
 import { applyDecor, FLOOR_STYLE_SETTINGS, FRAME_STYLE_SETTINGS, GALLERY_THEMES } from './galleryThemes';
 
 describe('전시관 꾸미기 설정', () => {
@@ -8,6 +8,16 @@ describe('전시관 꾸미기 설정', () => {
     expect(Object.keys(FLOOR_STYLE_SETTINGS).sort()).toEqual([...FLOOR_STYLES].sort());
     for (const id of FRAME_STYLES) expect(FRAME_STYLE_SETTINGS[id].name).not.toBe('');
     for (const id of FLOOR_STYLES) expect(FLOOR_STYLE_SETTINGS[id].swatch).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('액자 자리 계산이 쓰는 값이 테마의 실제 모습과 맞는다', () => {
+    for (const id of INTERIOR_THEMES) {
+      // 창이 있는 테마: 안쪽 벽 가운데에는 액자를 걸 수 없다 (packages/shared 의 WINDOW_THEMES)
+      expect(wallFeaturesOf(id).window, id).toBe(Boolean(GALLERY_THEMES[id].window));
+      // 자리는 가장 두꺼운 테두리 기준으로 잡는다. 그보다 두꺼운 액자가 있으면 옆 액자와 겹칠 수 있다
+      expect(GALLERY_THEMES[id].frame.border ?? 0.21, id).toBeLessThanOrEqual(MAX_FRAME_BORDER);
+    }
+    for (const id of FRAME_STYLES) expect(FRAME_STYLE_SETTINGS[id].frame.border ?? 0.21, id).toBeLessThanOrEqual(MAX_FRAME_BORDER);
   });
 
   it('벽 색 목록은 겹치지 않는 6자리 색이다', () => {

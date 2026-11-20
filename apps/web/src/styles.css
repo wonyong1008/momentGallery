@@ -955,6 +955,14 @@ button.danger {
   background: #ffb347;
 }
 
+/* 내 전시관 패널: 꾸미기에서 정한 액자 자리 (벽 · 크기) */
+.artwork-place {
+  flex: 1;
+  align-self: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 /* ── 전시관 꾸미기 ─────────────────────────── */
 .decor-enter {
   position: absolute;
@@ -1057,31 +1065,130 @@ button.danger {
   box-shadow: 0 0 0 3px #ffb020;
   border-color: transparent;
 }
-.decor-slots {
+/* 고른 작품의 액자: 크기·벽·위치·액자 스타일 */
+.decor-frame {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
+  gap: 9px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 176, 32, 0.55);
 }
-.decor-slots button {
-  padding: 8px 0;
-  border-radius: 10px;
-  border-style: dashed;
-  font-weight: 700;
+.decor-frame-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.decor-frame-head img {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.decor-frame-head div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.decor-frame-head strong {
   font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.decor-slots button.taken {
-  border-style: solid;
-  background: rgba(255, 255, 255, 0.16);
+.decor-frame-head span {
+  font-size: 12px;
+  color: var(--muted);
 }
-.decor-slots button.selected {
-  border-style: solid;
+.decor-close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 13px;
+}
+.decor-field {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: start;
+  gap: 8px;
+}
+.decor-field > span {
+  padding-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.decor-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 5px;
+}
+.decor-seg.wrap {
+  display: flex;
+  flex-wrap: wrap;
+}
+.decor-seg button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.decor-seg.wrap button {
+  flex: 1 1 auto;
+}
+.decor-seg button.selected {
+  background: var(--warm);
   border-color: transparent;
-  background: #ffb020;
   color: #2a2118;
 }
-.decor-slots button:disabled {
-  opacity: 0.45;
-  cursor: default;
+/* 지금 자리에서는 걸 수 없어 걸 자리를 고르기를 기다리는 크기 */
+.decor-seg button.pending {
+  border-style: dashed;
+  border-color: #7fe0c3;
+  color: #7fe0c3;
+}
+.decor-seg .frame-chip {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 4px solid;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.decor-swap {
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.decor-swap.selected {
+  background: #7fe0c3;
+  border-color: transparent;
+  color: #12332a;
+}
+.decor-status {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(127, 224, 195, 0.14);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.decor-status.blocked {
+  background: rgba(255, 90, 79, 0.2);
+  color: #ffd9d5;
 }
 .decor-options {
   display: grid;
@@ -1196,13 +1303,18 @@ button.danger {
     width: 44px;
     height: 44px;
   }
-  .decor-slots {
-    grid-template-columns: repeat(10, 1fr);
-    gap: 4px;
+  .decor-frame {
+    gap: 7px;
+    padding: 8px;
   }
-  .decor-slots button {
-    padding: 6px 0;
-    font-size: 13px;
+  .decor-frame-head img {
+    width: 36px;
+    height: 36px;
+  }
+  .decor-seg button {
+    min-height: 32px;
+    padding: 5px 7px;
+    font-size: 12.5px;
   }
   .decor-panel footer .row button {
     padding: 9px 10px;

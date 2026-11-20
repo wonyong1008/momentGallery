@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { AVATAR_PALETTE, DEFAULT_AVATAR, normalizeAvatar, type AvatarCustomization } from '@gallery-town/shared';
 import type { Artwork, Gallery } from './data/types';
-import { artworkAt, draftOf, moveToSlot, type DecorDraft, type DecorView } from './game/decorate';
+import { wallFeaturesOf, type FramePlacement, type FrameSize, type FrameStyle, type PlacementIssue, type WallFeatures, type WallId } from '@gallery-town/shared';
+import { aspectOf } from './game/artworkAspects';
+import { draftOf, moveFrame, moveFrameToWall, nudgeFrame, placementAt, resizeFrame, setFrameStyleOf, swapFrames, syncDraft, type DecorDraft, type DecorView, type FrameEdit, type FrameTarget } from './game/decorate';
 import { DEFAULT_SEASON, DEFAULT_TIME, isSeason, isTimeOfDay, SEASON_SETTINGS, TIME_SETTINGS, type Season, type SeasonSettings, type TimeOfDay, type TimeSettings } from './game/environment';
 import { detectDefaultQuality, QUALITY_LEVELS, type QualityLevel, type QualitySettings } from './game/quality';
 
@@ -60,9 +62,19 @@ function devParam<T>(name: string, check: (v: unknown) => v is T, fallback: T): 
 export interface DecorState {
   galleryId: string;
   draft: DecorDraft;
-  /** 옮기려고 고른 작품 */
+  /** 옮기거나 크기를 바꾸려고 고른 작품 */
   selected: string | null;
   view: DecorView;
+  /** 이 전시관의 벽 구조 (내부 테마에 따라 창이 있다) */
+  features: WallFeatures;
+  /** 지금 자리에서는 걸 수 없어, 걸 자리를 고르기를 기다리는 크기 */
+  pendingSize: FrameSize | null;
+  /** 자리 바꾸기: 다음에 누르는 작품과 자리를 바꾼다 */
+  swapping: boolean;
+  /** 마지막으로 하려던 것이 안 된 이유 (화면에 보여 준다). artworkId 는 그 자리에 걸 수 없었던 작품 */
+  issue: (PlacementIssue & { blocked?: string }) | null;
+  /** 끌어서 옮기는 중인 액자의 임시 자리. issue 가 있으면 놓을 수 없는 자리다 */
+  drag: { artworkId: string; placement: FramePlacement; issue: PlacementIssue | null } | null;
 }
 
 interface GameState {
@@ -90,10 +102,26 @@ interface GameState {
   startDecor: (gallery: Gallery) => void;
   endDecor: () => void;
   setDecorDraft: (draft: DecorDraft) => void;
+  /** 꾸미는 사이 전시관이 바뀌면(작품을 올리고 내림, 테마 변경) draft 와 벽 구조를 맞춘다 */
+  syncDecor: (gallery: Gallery) => void;
   setDecorView: (view: DecorView) => void;
   selectDecorArtwork: (artworkId: string | null) => void;
-  /** 액자 자리를 눌렀을 때: 고른 작품이 없으면 그 자리의 작품을 고르고, 있으면 그 자리로 옮긴다(작품이 있으면 서로 바꾼다) */
-  pickDecorSlot: (slot: number) => void;
+  /** 작품(벽의 액자, 바닥 카드, 목록)을 눌렀을 때: 고르거나 놓고, 자리 바꾸기 중이면 고른 작품과 자리를 바꾼다 */
+  pickDecorArtwork: (artworkId: string) => void;
+  /** "여기에 걸기" 자리를 눌렀을 때: 고른 작품을 그 자리로 옮긴다 (기다리던 크기가 있으면 그 크기로) */
+  pickDecorSpot: (target: FrameTarget) => void;
+  /** 고른 작품의 크기를 바꾼다. 지금 자리에서 안 되면 바꾸지 않고 걸 자리를 고르게 한다 */
+  requestDecorSize: (size: FrameSize) => void;
+  moveDecorToWall: (wallId: WallId) => void;
+  /** 고른 작품을 조금 옮긴다 (du = 벽을 따라, dv = 위아래, m) */
+  nudgeDecor: (du: number, dv: number) => void;
+  /** 고른 작품을 같은 벽의 그 위치·높이로 옮긴다 (벽 가운데, 줄 맞추기) */
+  moveDecorTo: (target: { x?: number; y?: number }) => void;
+  setDecorFrameStyle: (style: FrameStyle | null) => void;
+  toggleDecorSwap: () => void;
+  /** 끌어서 옮기기: 포인터가 가리키는 자리를 임시로 보여 주고(drag), 놓으면 걸 수 있는 자리일 때만 옮긴다 */
+  dragDecorTo: (artworkId: string, target: FrameTarget) => void;
+  endDecorDrag: (commit: boolean) => void;
   /** 이 전시관에 들어가면 바로 꾸미기 모드를 연다 ("내 전시관" 패널에서 꾸미기를 누른 경우) */
   decorRequest: string | null;
   setDecorRequest: (galleryId: string | null) => void;
@@ -106,6 +134,16 @@ interface GameState {
   /** 마지막 API 요청이 서버에 닿았는지. 아직 요청한 적이 없으면 null */
   serverReachable: boolean | null;
   setServerReachable: (ok: boolean) => void;
+}
+
+/** 끌어다 놓을 때, 겹치는 자리면 이 거리(m) 안의 가장 가까운 빈 자리에 붙인다 */
+const DRAG_SNAP = 0.6;
+
+/** 고른 작품의 액자를 바꾼다. 안 되면 draft 는 그대로 두고 이유만 남긴다 */
+function editSelected(decor: DecorState | null, edit: (decor: DecorState, artworkId: string) => FrameEdit): Partial<GameState> | GameState {
+  if (!decor?.selected || !Object.hasOwn(decor.draft.frames, decor.selected)) return {};
+  const result = edit(decor, decor.selected);
+  return { decor: { ...decor, draft: result.draft, pendingSize: result.issue ? decor.pendingSize : null, swapping: false, issue: result.issue, drag: null } };
 }
 
 export const useGame = create<GameState>((set) => ({
@@ -125,20 +163,79 @@ export const useGame = create<GameState>((set) => ({
     set({ avatar });
   },
   decor: null,
-  // 위에서 보기로 시작한다: 방 전체와 액자 자리 10곳이 한눈에 들어온다.
-  startDecor: (gallery) => set({ decor: { galleryId: gallery.id, draft: draftOf(gallery), selected: null, view: 'top' }, decorRequest: null, prompt: null, lightbox: null, panel: null }),
+  // 위에서 보기로 시작한다: 방 전체와 벽마다 걸린 작품이 한눈에 들어온다.
+  startDecor: (gallery) =>
+    set({
+      decor: { galleryId: gallery.id, draft: draftOf(gallery), selected: null, view: 'top', features: wallFeaturesOf(gallery.interiorTheme), pendingSize: null, swapping: false, issue: null, drag: null },
+      decorRequest: null,
+      prompt: null,
+      lightbox: null,
+      panel: null,
+    }),
   endDecor: () => set((s) => (s.decor ? { decor: null } : s)),
-  setDecorDraft: (draft) => set((s) => (s.decor && s.decor.draft !== draft ? { decor: { ...s.decor, draft } } : s)),
-  setDecorView: (view) => set((s) => (s.decor && s.decor.view !== view ? { decor: { ...s.decor, view } } : s)),
-  selectDecorArtwork: (selected) => set((s) => (s.decor && s.decor.selected !== selected ? { decor: { ...s.decor, selected } } : s)),
-  pickDecorSlot: (slot) =>
+  setDecorDraft: (draft) => set((s) => (s.decor && s.decor.draft !== draft ? { decor: { ...s.decor, draft, pendingSize: null, swapping: false, issue: null, drag: null } } : s)),
+  syncDecor: (gallery) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor || decor.galleryId !== gallery.id) return s;
+      const draft = syncDraft(decor.draft, gallery);
+      const features = wallFeaturesOf(gallery.interiorTheme);
+      const selected = decor.selected && Object.hasOwn(draft.frames, decor.selected) ? decor.selected : null;
+      if (draft === decor.draft && features.window === decor.features.window && selected === decor.selected) return s;
+      return { decor: { ...decor, draft, features, selected, drag: null } };
+    }),
+  setDecorView: (view) => set((s) => (s.decor && s.decor.view !== view ? { decor: { ...s.decor, view, drag: null } } : s)),
+  selectDecorArtwork: (selected) => set((s) => (s.decor && s.decor.selected !== selected ? { decor: { ...s.decor, selected, pendingSize: null, swapping: false, issue: null, drag: null } } : s)),
+  pickDecorArtwork: (artworkId) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor || !Object.hasOwn(decor.draft.frames, artworkId)) return s;
+      if (decor.swapping && decor.selected && decor.selected !== artworkId) {
+        const result = swapFrames(decor.draft, decor.selected, artworkId, decor.features);
+        return { decor: { ...decor, draft: result.draft, swapping: Boolean(result.issue), issue: result.issue ? { ...result.issue, blocked: result.blocked } : null } };
+      }
+      const selected = decor.selected === artworkId ? null : artworkId;
+      return { decor: { ...decor, selected, pendingSize: null, swapping: false, issue: null, drag: null } };
+    }),
+  pickDecorSpot: (target) => set((s) => editSelected(s.decor, (decor, id) => moveFrame(decor.draft, id, target, decor.features, { size: decor.pendingSize ?? undefined, aspect: aspectOf(id) }))),
+  requestDecorSize: (size) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor?.selected) return s;
+      const result = resizeFrame(decor.draft, decor.selected, size, decor.features, aspectOf(decor.selected));
+      // 지금 자리에서 안 되면 다른 작품을 건드리지 않고, 그 크기를 걸 수 있는 자리를 고르게 한다
+      return { decor: { ...decor, draft: result.draft, pendingSize: result.issue ? size : null, swapping: false, issue: result.issue, drag: null } };
+    }),
+  moveDecorToWall: (wallId) => set((s) => editSelected(s.decor, (decor, id) => moveFrameToWall(decor.draft, id, wallId, decor.features, aspectOf(id)))),
+  nudgeDecor: (du, dv) => set((s) => editSelected(s.decor, (decor, id) => nudgeFrame(decor.draft, id, du, dv, decor.features, aspectOf(id)))),
+  moveDecorTo: (target) =>
+    set((s) =>
+      editSelected(s.decor, (decor, id) => {
+        const current = decor.draft.frames[id];
+        return moveFrame(decor.draft, id, { wallId: current.wallId, x: target.x ?? current.position.x, y: target.y ?? current.position.y }, decor.features, { aspect: aspectOf(id) });
+      }),
+    ),
+  setDecorFrameStyle: (style) => set((s) => (s.decor?.selected ? { decor: { ...s.decor, draft: setFrameStyleOf(s.decor.draft, s.decor.selected, style) } } : s)),
+  toggleDecorSwap: () => set((s) => (s.decor?.selected ? { decor: { ...s.decor, swapping: !s.decor.swapping, pendingSize: null, issue: null } } : s)),
+  dragDecorTo: (artworkId, target) =>
     set((s) => {
       const decor = s.decor;
       if (!decor) return s;
-      const occupant = artworkAt(decor.draft, slot);
-      if (!decor.selected) return occupant ? { decor: { ...decor, selected: occupant } } : s;
-      if (occupant === decor.selected) return { decor: { ...decor, selected: null } };
-      return { decor: { ...decor, draft: moveToSlot(decor.draft, decor.selected, slot), selected: null } };
+      const at = placementAt(decor.draft, artworkId, target, decor.features, { size: (decor.selected === artworkId && decor.pendingSize) || undefined, aspect: aspectOf(artworkId), snap: DRAG_SNAP });
+      if (!at) return s;
+      const prev = decor.drag;
+      if (prev && prev.artworkId === artworkId && prev.issue?.code === at.issue?.code && prev.placement.wallId === at.placement.wallId && prev.placement.position.x === at.placement.position.x && prev.placement.position.y === at.placement.position.y) return s;
+      return { decor: { ...decor, drag: { artworkId, placement: at.placement, issue: at.issue } } };
+    }),
+  endDecorDrag: (commit) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor?.drag) return s;
+      const { artworkId, placement, issue } = decor.drag;
+      if (!commit) return { decor: { ...decor, drag: null } };
+      // 걸 수 없는 자리에 놓으면 원래 자리로 돌아가고 이유를 보여 준다
+      if (issue) return { decor: { ...decor, drag: null, issue } };
+      return { decor: { ...decor, draft: { ...decor.draft, frames: { ...decor.draft.frames, [artworkId]: placement } }, drag: null, pendingSize: null, issue: null } };
     }),
   decorRequest: null,
   setDecorRequest: (decorRequest) => set({ decorRequest }),

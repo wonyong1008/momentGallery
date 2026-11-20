@@ -1,9 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { LIMITS } from '@gallery-town/shared';
+import { FRAME_SIZE_SPECS, legacyPlacement, validateFrames, wallFeaturesOf, type FramePlacement } from '@gallery-town/shared';
 import type { Gallery } from '../data/types';
-import { applyDraft, artworkAt, draftOf, isDirty, layoutRequestOf, moveToSlot, setDecorItem, syncDraft, topViewCamera, topViewPan } from './decorate';
+import {
+  applyDraft,
+  draftOf,
+  framesChanged,
+  galleryFrames,
+  isDirty,
+  layoutRequestOf,
+  moveFrame,
+  moveFrameToWall,
+  nudgeFrame,
+  placementAt,
+  resizeFrame,
+  setDecorItem,
+  setFrameStyleOf,
+  spotsFor,
+  swapFrames,
+  syncDraft,
+  topViewCamera,
+  topViewPan,
+} from './decorate';
 
-function makeGallery(slots: number[], layout: Partial<Gallery['layout']> = {}): Gallery {
+function makeGallery(slots: number[], layout: Partial<Gallery['layout']> = {}, interiorTheme: Gallery['interiorTheme'] = 'wood'): Gallery {
   const artworks = slots.map((slot, i) => ({ id: `a${i + 1}`, title: `작품 ${i + 1}`, description: '', imageUrl: `/img/${i + 1}.webp`, slot, sortOrder: i }));
   return {
     id: 'g_test',
@@ -12,7 +31,7 @@ function makeGallery(slots: number[], layout: Partial<Gallery['layout']> = {}): 
     title: '테스트 전시관',
     description: '',
     category: 'photo',
-    interiorTheme: 'wood',
+    interiorTheme,
     exterior: 'cottage',
     exteriorColor: '#f6e3c5',
     isPublic: true,
@@ -25,55 +44,39 @@ function makeGallery(slots: number[], layout: Partial<Gallery['layout']> = {}): 
   };
 }
 
+const wood = wallFeaturesOf('wood');
+const white = wallFeaturesOf('white');
+const legacy = (slot: number) => legacyPlacement(slot)!;
+const frame = (wallId: FramePlacement['wallId'], size: FramePlacement['size'], x: number, y = FRAME_SIZE_SPECS[size].centerY): FramePlacement => ({ wallId, size, position: { x, y }, rotation: 0 });
+
 describe('꾸미기 draft', () => {
   it('전시관의 저장된 모습에서 시작하고, 처음에는 바뀐 것이 없다', () => {
     const gallery = makeGallery([0, 3, 7], { frameStyle: 'gold', wallColor: '#2f3a5f' });
     const draft = draftOf(gallery);
-    expect(draft).toEqual({ slots: { a1: 0, a2: 3, a3: 7 }, frameStyle: 'gold', wallColor: '#2f3a5f' });
+    expect(draft).toEqual({ slots: { a1: 0, a2: 3, a3: 7 }, frames: { a1: legacy(0), a2: legacy(3), a3: legacy(7) }, frameStyle: 'gold', wallColor: '#2f3a5f' });
     expect(isDirty(draft, gallery)).toBe(false);
     expect(applyDraft(gallery, draft).artworks).toEqual(gallery.artworks);
   });
 
+  it('이전 형식(자리 번호만 있는 전시관)은 예전 자리 10곳에 보통 크기로 풀린다', () => {
+    const gallery = makeGallery([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const frames = galleryFrames(gallery);
+    expect(Object.keys(frames)).toEqual(gallery.artworks.map((a) => a.id));
+    gallery.artworks.forEach((a) => expect(frames[a.id]).toEqual(legacy(a.slot)));
+    // 같은 전시관 객체에는 같은 결과를 돌려준다 (장면을 다시 그리지 않게)
+    expect(galleryFrames(gallery)).toBe(frames);
+  });
+
+  it('새 형식으로 저장된 배치는 그대로 읽는다', () => {
+    const frames = { a1: frame('back', 'hero', 0), a2: { ...frame('left', 'small', -2, 3.2), frameStyle: 'gold' as const, aspect: 0.75 } };
+    const gallery = makeGallery([0, 1], { version: 2, frames }, 'white');
+    expect(galleryFrames(gallery)).toEqual(frames);
+    expect(isDirty(draftOf(gallery), gallery)).toBe(false);
+  });
+
   it('목록에 없는 꾸미기 값은 버린다 (테마 기본 모습)', () => {
     const gallery = makeGallery([0], { frameStyle: 'neon' as never, wallColor: '#123456', floorStyle: 'lava' as never });
-    expect(draftOf(gallery)).toEqual({ slots: { a1: 0 } });
-  });
-
-  it('빈 자리로 옮기면 그 작품만 움직인다', () => {
-    const gallery = makeGallery([0, 1]);
-    const moved = moveToSlot(draftOf(gallery), 'a1', 5);
-    expect(moved.slots).toEqual({ a1: 5, a2: 1 });
-    expect(artworkAt(moved, 5)).toBe('a1');
-    expect(artworkAt(moved, 0)).toBeNull();
-    expect(isDirty(moved, gallery)).toBe(true);
-  });
-
-  it('작품이 있는 자리로 옮기면 서로 자리를 바꾼다', () => {
-    const gallery = makeGallery([0, 1, 2]);
-    const swapped = moveToSlot(draftOf(gallery), 'a1', 2);
-    expect(swapped.slots).toEqual({ a1: 2, a2: 1, a3: 0 });
-    // 다시 바꾸면 원래대로 돌아오고 바뀐 것이 없다고 본다
-    const back = moveToSlot(swapped, 'a1', 0);
-    expect(back.slots).toEqual({ a1: 0, a2: 1, a3: 2 });
-    expect(isDirty(back, gallery)).toBe(false);
-  });
-
-  it('같은 자리·범위 밖 자리·없는 작품은 무시한다', () => {
-    const draft = draftOf(makeGallery([0, 1]));
-    expect(moveToSlot(draft, 'a1', 0)).toBe(draft);
-    expect(moveToSlot(draft, 'a1', LIMITS.frameSlots)).toBe(draft);
-    expect(moveToSlot(draft, 'a1', -1)).toBe(draft);
-    expect(moveToSlot(draft, 'a1', 1.5)).toBe(draft);
-    expect(moveToSlot(draft, 'nope', 3)).toBe(draft);
-    expect(moveToSlot(draft, 'toString', 3)).toBe(draft);
-  });
-
-  it('여러 번 옮겨도 자리가 겹치지 않는다', () => {
-    const gallery = makeGallery([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    let draft = draftOf(gallery);
-    for (let i = 0; i < 60; i++) draft = moveToSlot(draft, `a${(i % 10) + 1}`, (i * 7 + 3) % 10);
-    expect(new Set(Object.values(draft.slots)).size).toBe(10);
-    expect(Object.keys(draft.slots).sort()).toEqual(gallery.artworks.map((a) => a.id).sort());
+    expect(draftOf(gallery)).toEqual({ slots: { a1: 0 }, frames: { a1: legacy(0) } });
   });
 
   it('꾸미기 항목을 바꾸고 null 로 되돌린다', () => {
@@ -82,35 +85,41 @@ describe('꾸미기 draft', () => {
     draft = setDecorItem(draft, 'floorStyle', 'walnut');
     draft = setDecorItem(draft, 'frameStyle', 'white');
     expect(isDirty(draft, gallery)).toBe(true);
-    expect(applyDraft(gallery, draft).layout).toEqual({ version: 1, slots: { a1: 0 }, wallColor: '#a5403c', floorStyle: 'walnut', frameStyle: 'white' });
+    expect(applyDraft(gallery, draft).layout).toEqual({ version: 2, slots: { a1: 0 }, frames: { a1: legacy(0) }, wallColor: '#a5403c', floorStyle: 'walnut', frameStyle: 'white' });
 
     draft = setDecorItem(draft, 'wallColor', null);
     draft = setDecorItem(draft, 'floorStyle', null);
     draft = setDecorItem(draft, 'frameStyle', null);
-    expect(draft).toEqual({ slots: { a1: 0 } });
+    expect(draft).toEqual({ slots: { a1: 0 }, frames: { a1: legacy(0) } });
     expect(isDirty(draft, gallery)).toBe(false);
   });
 
   it('미리 보기는 원래 전시관을 바꾸지 않는다', () => {
     const gallery = makeGallery([0, 1]);
     const before = JSON.stringify(gallery);
-    const shown = applyDraft(gallery, setDecorItem(moveToSlot(draftOf(gallery), 'a2', 9), 'wallColor', '#3f6b57'));
-    expect(shown.artworks.map((a) => a.slot)).toEqual([0, 9]);
+    const moved = moveFrame(draftOf(gallery), 'a2', { wallId: 'right', x: 6 }, wood);
+    expect(moved.issue).toBeNull();
+    const shown = applyDraft(gallery, setDecorItem(moved.draft, 'wallColor', '#3f6b57'));
+    expect(shown.layout.frames?.a2).toMatchObject({ wallId: 'right', position: { x: 6, y: 2.25 } });
     expect(shown.layout.wallColor).toBe('#3f6b57');
     expect(JSON.stringify(gallery)).toBe(before);
-    // 자리가 그대로인 작품은 같은 객체를 돌려준다 (액자를 다시 그리지 않게)
+    // 작품 객체는 그대로다 (사진을 다시 불러오지 않게)
     expect(shown.artworks[0]).toBe(gallery.artworks[0]);
   });
 
   it('꾸미는 사이 작품이 늘거나 줄어도 draft 가 어긋나지 않는다', () => {
     const gallery = makeGallery([0, 1, 2]);
-    const draft = moveToSlot(draftOf(gallery), 'a1', 4); // a1:4, a2:1, a3:2
+    // a1 을 오른쪽 벽 가운데(예전 5번 자리)로 옮겨 둔다
+    const draft = moveFrame(draftOf(gallery), 'a1', { wallId: 'right', x: 0 }, wood).draft;
 
-    // a2 를 내리고, 새 작품 a4 가 서버에서 4번 자리(이미 a1 을 옮겨 둔 곳)를 받은 경우
-    const changed: Gallery = { ...gallery, artworks: [gallery.artworks[0], gallery.artworks[2], { ...gallery.artworks[1], id: 'a4', slot: 4 }] };
+    // a2 를 내리고, 새 작품 a4 가 서버에서 5번 자리(a1 을 옮겨 둔 곳)를 받은 경우
+    const changed: Gallery = { ...gallery, artworks: [gallery.artworks[0], gallery.artworks[2], { ...gallery.artworks[1], id: 'a4', slot: 5 }] };
     const synced = syncDraft(draft, changed);
-    expect(synced.slots).toEqual({ a1: 4, a3: 2, a4: 0 });
-    expect(layoutRequestOf(draft, changed).slots).toEqual({ a1: 4, a3: 2, a4: 0 });
+    expect(Object.keys(synced.frames).sort()).toEqual(['a1', 'a3', 'a4']);
+    expect(synced.frames.a1).toBe(draft.frames.a1);
+    // 새 작품은 겹치지 않는 자리에 걸린다
+    expect(validateFrames(synced.frames, wood)).toBeNull();
+    expect(synced.slots).toEqual({ a1: 0, a3: 2, a4: 5 });
     // 달라진 것이 없으면 같은 객체를 돌려준다
     expect(syncDraft(synced, changed)).toBe(synced);
   });
@@ -118,7 +127,172 @@ describe('꾸미기 draft', () => {
   it('저장 요청은 고르지 않은 항목을 null 로 보내 테마 기본으로 되돌린다', () => {
     const gallery = makeGallery([2, 5], { frameStyle: 'gold', floorStyle: 'tile' });
     const draft = setDecorItem(setDecorItem(draftOf(gallery), 'frameStyle', null), 'wallColor', '#faf8f3');
+    // 액자를 건드리지 않은 이전 형식 전시관은 frames 를 보내지 않는다 (이전 형식으로 남는다)
     expect(layoutRequestOf(draft, gallery)).toEqual({ slots: { a1: 2, a2: 5 }, frameStyle: null, wallColor: '#faf8f3', floorStyle: 'tile' });
+  });
+
+  it('액자를 바꾸면 저장 요청에 모든 작품의 배치가 실린다', () => {
+    const gallery = makeGallery([0, 1]);
+    const draft = resizeFrame(draftOf(gallery), 'a1', 'small', wood, 1.5).draft;
+    expect(framesChanged(draft, gallery)).toBe(true);
+    const request = layoutRequestOf(draft, gallery);
+    expect(Object.keys(request.frames ?? {})).toEqual(['a1', 'a2']);
+    expect(request.frames?.a1).toMatchObject({ wallId: 'back', size: 'small', position: { x: -3.5, y: 2.1 }, aspect: 1.5 });
+    expect(request.frames?.a2).toEqual(legacy(1));
+    // 이미 새 형식으로 저장된 전시관은 바꾸지 않아도 배치를 보낸다
+    const saved = makeGallery([0, 1], { version: 2, frames: request.frames });
+    expect(layoutRequestOf(draftOf(saved), saved).frames).toEqual(request.frames);
+  });
+});
+
+describe('액자 크기 바꾸기', () => {
+  it('자리가 넉넉하면 그 자리에서 크기만 바뀌고, 높이는 그 크기의 기본 높이가 된다', () => {
+    const gallery = makeGallery([4]); // 왼쪽 벽 가운데
+    const draft = draftOf(gallery);
+    for (const size of ['small', 'large', 'hero'] as const) {
+      const result = resizeFrame(draft, 'a1', size, wood);
+      expect(result.issue).toBeNull();
+      expect(result.draft.frames.a1).toMatchObject({ wallId: 'left', size, position: { x: 0, y: FRAME_SIZE_SPECS[size].centerY } });
+      expect(isDirty(result.draft, gallery)).toBe(true);
+    }
+    // 같은 크기를 다시 고르면 바뀌는 것이 없다
+    expect(resizeFrame(draft, 'a1', 'medium', wood).draft).toBe(draft);
+  });
+
+  it('옆 작품과 겹치면 바꾸지 않고 이유를 알려 준다 (다른 작품을 덮어쓰지 않는다)', () => {
+    const gallery = makeGallery([2, 4]); // 왼쪽 벽 안쪽·가운데
+    // 가운데 작품을 메인 크기로 키운다 (양옆에 여유가 있어 그 자리에서 된다)
+    const draft = resizeFrame(draftOf(gallery), 'a2', 'hero', wood).draft;
+    expect(draft.frames.a2.size).toBe('hero');
+    // 그 옆 작품까지 메인 크기로 키우면 메인 작품끼리의 간격(0.8m)이 나오지 않는다
+    const result = resizeFrame(draft, 'a1', 'hero', wood);
+    expect(result.issue).toEqual({ code: 'overlap', artworkId: 'a2' });
+    expect(result.draft).toBe(draft);
+    // 큰 크기까지는 그 자리에서 된다
+    expect(resizeFrame(draft, 'a1', 'large', wood).issue).toBeNull();
+    // 메인 크기를 걸 수 있는 다른 자리는 있다 (양옆 벽. 안쪽 벽은 창, 문 쪽 벽은 문 때문에 안 된다)
+    const spots = spotsFor(draft, 'a1', wood, { size: 'hero' }).filter((s) => s.wallId === 'right');
+    expect(spots.length).toBeGreaterThan(0);
+    expect(spotsFor(draft, 'a1', wood, { size: 'hero' }).every((s) => s.size === 'hero' && (s.wallId === 'left' || s.wallId === 'right'))).toBe(true);
+    // 그 자리를 고르면 크기와 자리가 함께 바뀐다
+    const placed = moveFrame(draft, 'a1', { wallId: spots[0].wallId, x: spots[0].position.x, y: spots[0].position.y }, wood, { size: 'hero' });
+    expect(placed.issue).toBeNull();
+    expect(placed.draft.frames.a1).toMatchObject({ wallId: 'right', size: 'hero' });
+    expect(placed.draft.frames.a2).toBe(draft.frames.a2);
+  });
+
+  it('벽 끝에 가까운 액자를 키우면 벽 안쪽으로 당겨진다', () => {
+    const gallery = makeGallery([0]);
+    const near = moveFrame(draftOf(gallery), 'a1', { wallId: 'left', x: 7.5 }, wood).draft;
+    const result = resizeFrame(near, 'a1', 'hero', wood);
+    expect(result.issue).toBeNull();
+    expect(result.draft.frames.a1.position.x).toBeLessThan(7.5);
+    expect(validateFrames(result.draft.frames, wood)).toBeNull();
+  });
+});
+
+describe('액자 옮기기', () => {
+  it('같은 벽에서 옮기고, 다른 벽으로도 옮긴다', () => {
+    const gallery = makeGallery([0, 1]);
+    const draft = draftOf(gallery);
+    const along = moveFrame(draft, 'a1', { wallId: 'back', x: -4.5 }, wood);
+    expect(along.issue).toBeNull();
+    expect(along.draft.frames.a1.position).toEqual({ x: -4.5, y: 2.25 });
+
+    const other = moveFrameToWall(draft, 'a1', 'left', wood);
+    expect(other.issue).toBeNull();
+    expect(other.draft.frames.a1).toMatchObject({ wallId: 'left', position: { x: 0, y: 2.25 } });
+  });
+
+  it('다른 액자와 겹치는 자리로는 옮기지 않는다. snap 을 주면 가까운 빈 자리에 붙인다', () => {
+    const gallery = makeGallery([0, 1], {}, 'white');
+    const draft = draftOf(gallery);
+    const blocked = moveFrame(draft, 'a1', { wallId: 'back', x: 3 }, white);
+    expect(blocked.issue).toEqual({ code: 'overlap', artworkId: 'a2' });
+    expect(blocked.draft).toBe(draft);
+
+    // a2 의 왼쪽 끝(1.98)에서 간격(0.25)과 반폭(1.52)을 뺀 0.21 → 0.2 가 가장 가까운 자리
+    const near = placementAt(draft, 'a1', { wallId: 'back', x: 0.6 }, white, { snap: 0.6 });
+    expect(near?.issue).toBeNull();
+    expect(near?.placement.position.x).toBeCloseTo(0.2, 5);
+    // 가까운 곳에 빈 자리가 없으면 원래 가려던 자리와 이유를 돌려준다 (화면이 빨갛게 보여 준다)
+    const far = placementAt(draft, 'a1', { wallId: 'back', x: 3.5 }, white, { snap: 0.6 });
+    expect(far?.issue).toEqual({ code: 'overlap', artworkId: 'a2' });
+  });
+
+  it('문·창·이름표를 가리는 자리와 벽 밖으로는 옮기지 않는다', () => {
+    const gallery = makeGallery([4]);
+    const draft = draftOf(gallery);
+    expect(moveFrame(draft, 'a1', { wallId: 'front', x: 0 }, wood).issue).toEqual({ code: 'door' });
+    expect(moveFrame(draft, 'a1', { wallId: 'back', x: 0 }, wood).issue).toEqual({ code: 'window' });
+    // 창이 없는 테마에서는 안쪽 벽 가운데에 걸 수 있다
+    expect(moveFrame(draft, 'a1', { wallId: 'back', x: 0 }, white).issue).toBeNull();
+    // 벽 끝을 넘는 위치는 벽 안으로 당겨진다
+    const edge = moveFrame(draft, 'a1', { wallId: 'left', x: 30 }, wood);
+    expect(edge.issue).toBeNull();
+    expect(edge.draft.frames.a1.position.x).toBe(7.5);
+    // 문 쪽 벽에는 문을 피해 양옆에만 걸린다
+    const door = moveFrameToWall(draft, 'a1', 'front', wood);
+    expect(door.issue).toBeNull();
+    expect(Math.abs(door.draft.frames.a1.position.x)).toBeGreaterThan(2.8);
+  });
+
+  it('조금씩 옮기다 막히면 멈추고 이유를 알려 준다', () => {
+    const gallery = makeGallery([0, 1], {}, 'white');
+    let draft = draftOf(gallery);
+    let last = nudgeFrame(draft, 'a1', 0.25, 0, white);
+    for (let i = 0; i < 40 && !last.issue; i++) {
+      draft = last.draft;
+      last = nudgeFrame(draft, 'a1', 0.25, 0, white);
+    }
+    expect(last.issue).toEqual({ code: 'overlap', artworkId: 'a2' });
+    expect(validateFrames(draft.frames, white)).toBeNull();
+    // 위로는 천장 몰딩 아래까지만
+    let up = draft;
+    for (let i = 0; i < 40; i++) up = nudgeFrame(up, 'a1', 0, 0.1, white).draft;
+    expect(up.frames.a1.position.y).toBe(3.25);
+    expect(nudgeFrame(up, 'a1', 0, 0.1, white).issue).toEqual({ code: 'high' });
+  });
+
+  it('두 작품의 자리를 바꾼다. 크기는 작품을 따라가고, 맞지 않으면 바꾸지 않는다', () => {
+    const gallery = makeGallery([4, 5, 0]); // 왼쪽 벽 가운데, 오른쪽 벽 가운데, 안쪽 벽 왼쪽
+    let draft = resizeFrame(draftOf(gallery), 'a1', 'hero', wood).draft;
+    const swapped = swapFrames(draft, 'a1', 'a2', wood);
+    expect(swapped.issue).toBeNull();
+    expect(swapped.draft.frames.a1).toMatchObject({ wallId: 'right', size: 'hero', position: { x: 0, y: 2.75 } });
+    expect(swapped.draft.frames.a2).toMatchObject({ wallId: 'left', size: 'medium', position: { x: 0 } });
+    expect(validateFrames(swapped.draft.frames, wood)).toBeNull();
+
+    // 메인 크기는 창 옆 자리(안쪽 벽 왼쪽)에 들어가지 않는다
+    draft = swapped.draft;
+    const blocked = swapFrames(draft, 'a1', 'a3', wood);
+    expect(blocked.issue).toEqual({ code: 'window' });
+    expect(blocked.blocked).toBe('a1');
+    expect(blocked.draft).toBe(draft);
+  });
+
+  it('작품마다 액자 스타일을 따로 정하고 되돌린다', () => {
+    const gallery = makeGallery([0, 1]);
+    const draft = draftOf(gallery);
+    const gold = setFrameStyleOf(draft, 'a1', 'gold');
+    expect(gold.frames.a1.frameStyle).toBe('gold');
+    expect(gold.frames.a2).toBe(draft.frames.a2);
+    expect(isDirty(gold, gallery)).toBe(true);
+    const back = setFrameStyleOf(gold, 'a1', null);
+    expect(back.frames.a1).toEqual(legacy(0));
+    expect(isDirty(back, gallery)).toBe(false);
+    expect(setFrameStyleOf(draft, 'a1', null)).toBe(draft);
+  });
+
+  it('걸 수 있는 자리 안내는 모두 실제로 걸 수 있는 자리다', () => {
+    const gallery = makeGallery([0, 1, 2, 3, 4, 5]);
+    const draft = draftOf(gallery);
+    for (const size of ['small', 'medium', 'large', 'hero'] as const) {
+      const spots = spotsFor(draft, 'a1', wood, { size });
+      for (const spot of spots) expect(moveFrame(draft, 'a1', { wallId: spot.wallId, x: spot.position.x, y: spot.position.y }, wood, { size }).issue).toBeNull();
+    }
+    // 작은 액자는 큰 액자보다 걸 곳이 많다
+    expect(spotsFor(draft, 'a1', wood, { size: 'small' }).length).toBeGreaterThan(spotsFor(draft, 'a1', wood, { size: 'large' }).length);
   });
 });
 

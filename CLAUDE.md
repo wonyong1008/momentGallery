@@ -27,7 +27,7 @@
   - 인증: 세션 쿠키 `gt_session`(HttpOnly, SameSite=Lax), DB 에는 토큰 해시만. 상태 변경 요청은 Origin 허용 목록 검사(app.ts). 로그인 실패는 계정 유무를 드러내지 않는다.
   - 이메일 인증: 전시관·작품을 만들고 고치는 라우트는 `requireVerified`(session.ts)를 쓴다 — 로그인 전 401, 인증 전 403 `EMAIL_NOT_VERIFIED`. 새 쓰기 라우트를 더할 때 `requireAuth` 로 충분한지(내 정보류) `requireVerified` 가 필요한지(남에게 보이는 콘텐츠) 정한다 (D-055). 메일로 보내는 토큰(인증·재설정)은 `randomToken()` 으로 만들고 DB 에는 `sha256Hex` 만 넣으며, 1회용·만료·요청 제한을 함께 둔다 (D-056).
   - 권한: 남의 것을 고치려 하면 비공개는 404, 공개는 403 (`galleryData.ts`).
-  - `gallery_layouts.layout_data`(JSONB)를 다시 쓸 때는 기존 값을 펼친 뒤 바꿀 것만 바꾼다 (`{ ...layout?.data, version: 1, slots }`). 필드를 골라 새로 만들면 꾸미기 설정이 지워진다 (D-065).
+  - `gallery_layouts.layout_data`(JSONB)를 다시 쓸 때는 기존 값을 펼친 뒤 바꿀 것만 바꾼다 (`lib/frames.ts` 의 `rewriteLayout(기존, slots, frames)`). 필드를 골라 새로 만들면 꾸미기 설정이 지워지고, `version` 을 1 로 고정해 쓰면 액자 배치가 있는 전시관이 어긋난다 (D-065, D-073).
   - 업로드: `lib/images.ts` 가 실제 디코딩으로 형식을 확인하고 WebP 로 다시 인코딩한다. 파일은 `/api/files/*` 로만 제공.
   - 요청 로그: `lib/requestLog.ts` 가 요청마다 한 줄(메서드·경로·상태·시간)을 남긴다. 쿼리 문자열·헤더·본문은 로그에 넣지 않는다 (D-052). 테스트에서는 꺼진다.
   - CORS 는 켜지 않는다. 웹은 개발 서버의 `/api` 프록시로 같은 출처처럼 부른다 (D-026, D-054).
@@ -44,7 +44,8 @@
 - 품질 단계에 따라 달라지는 것은 `game/quality.ts` 의 설정값을 `useQuality()` 로 읽어 쓴다. 기기를 직접 판별하는 코드를 흩어 놓지 않는다.
 - 야외의 색·밝기(하늘, 햇빛, 잎·꽃 색 등)는 `game/environment.ts` 의 시간대·계절 설정을 `useEnvironment()` 로 읽어 쓴다. 장면 코드에 색을 직접 적지 않는다.
 - 전시관 내부 테마는 `scenes/galleryThemes.ts` 의 설정으로만 구분한다. 테마를 추가하려면 `packages/shared` 의 `INTERIOR_THEMES` 와 이 파일에 항목을 더한다.
-- 전시관 꾸미기 (D-062~D-067): 저장 전 임시 상태는 `store.ts` 의 `decor.draft` 이고 `game/decorate.ts` 의 순수 함수로만 만들고 바꾼다. 화면은 `ui/DecoratePanel.tsx`, 카메라는 `three/DecorCamera.tsx`(꾸미는 동안 `Player` 는 `paused`), 모습은 `galleryThemes.ts` 의 `applyDecor` 가 테마에 덧입힌다. 꾸미기 항목(액자·벽 색·바닥)을 늘릴 때는 `packages/shared` 의 목록·`GalleryDecor`·`DECOR_KEYS`, API 의 `layoutSchema`(routes/galleries.ts), `galleryThemes.ts` 의 설정에 함께 더한다. 벽 색도 팔레트라 빼지 않는다.
+- 액자 배치 (D-073~D-079): 액자의 자리는 `FramePlacement`(벽·벽을 따라간 위치·높이·크기)이고, 걸 수 있는지의 규칙(겹침·간격·벽 끝·높이·문·창)은 `packages/shared/src/framing.ts` 한 곳에만 둔다 — 웹과 API(`lib/frames.ts`)가 같은 함수를 쓴다. 저장된 배치는 `resolveFrames`(웹은 `game/decorate.ts` 의 `galleryFrames`)로 읽는다: 이전 형식(`layout.version` 1, 번호 = 자리 10곳)과 새 형식(version 2, `frames`)을 같은 모양으로 풀어 준다. 이전 형식 데이터를 변환해서 다시 쓰지 않는다. 액자 크기를 늘리거나 치수를 바꾸면 `game/framing.test.ts` 의 "예전 자리 10곳이 모든 테마에서 유효" 테스트가 지켜지는지 본다. 창이 있는 테마를 더하면 `WINDOW_THEMES` 에도 더한다.
+- 전시관 꾸미기 (D-062~D-067, D-077~D-078): 저장 전 임시 상태는 `store.ts` 의 `decor.draft` 이고 `game/decorate.ts` 의 순수 함수로만 만들고 바꾼다. 액자를 바꾸는 함수는 걸 수 없으면 draft 를 그대로 돌려주고 이유를 준다 (다른 작품을 밀어내지 않는다). 저장하지 않은 변경이 있으면 `ui/DecoratePanel.tsx` 의 `useBlocker` 가 이동을 붙잡는다 — 라우터는 데이터 라우터(`main.tsx`)여야 한다. 화면은 `ui/DecoratePanel.tsx`, 카메라는 `three/DecorCamera.tsx`(꾸미는 동안 `Player` 는 `paused`), 모습은 `galleryThemes.ts` 의 `applyDecor` 가 테마에 덧입힌다. 꾸미기 항목(액자·벽 색·바닥)을 늘릴 때는 `packages/shared` 의 목록·`GalleryDecor`·`DECOR_KEYS`, API 의 `layoutSchema`(routes/galleries.ts), `galleryThemes.ts` 의 설정에 함께 더한다. 벽 색도 팔레트라 빼지 않는다.
 - 텍스처가 로드된 뒤 재질에 `map` 을 끼워 넣을 때는 재질에 `key` 를 주어 새로 만든다 (D-014).
 - 방향 규약: `yaw = 0` 이 +Z, `yaw = π/2` 가 +X. 건물·액자의 정면은 로컬 +Z.
 
@@ -61,6 +62,8 @@
 - 브라우저 창이 숨겨져 있으면 프레임이 돌지 않아 캔버스 초기화와 FPS 측정이 안 된다(초당 1~2프레임, 로딩 화면에 오래 머묾). 창을 띄운 상태에서 확인한다. Claude 데스크톱 앱의 내장 브라우저라면 미리보기 창을 화면에 띄운 뒤(show_pane preview) `requestAnimationFrame` 이 초당 60번 도는지 먼저 본다.
 - zsh 에서 `GID`, `UID` 는 예약 변수라 스크립트 변수명으로 쓰면 안 된다.
 - 브라우저 검증 중 `localStorage.clear()` 를 쓰지 않는다. 내장 브라우저에 남아 있는 캐릭터 외형·그래픽 품질 설정까지 지워진다. 비회원 상태를 만들려면 필요한 키(`gallery-town:avatar` 등)만 지운다.
-- 꾸미기 모드를 브라우저로 확인하는 중에 `three/Player.tsx` 처럼 컴포넌트가 아닌 것도 내보내는 파일을 고치면 Vite 가 페이지를 통째로 새로 고쳐 저장하지 않은 꾸미기 내용과 모드가 사라진다 (버그가 아니다). 꾸미기 상태는 `__gt.store.getState().decor`, 카메라 입력은 `__gt.input`(`lookMode`, `topZoom`, `insets`)으로 본다.
+- 터치 기기인지는 페이지를 열 때 한 번 정한다 (`game/quality.ts` 의 `isTouch`). 모바일 크기로 에뮬레이션한 채 연 페이지는 PC 크기로 되돌려도 터치로 남아 조작 안내("E" 키 표시, 아래쪽 도움말)가 숨겨진다. PC 화면을 확인하기 전에 새로 고친다.
+- 브라우저 뒤로 가기 경고(꾸미기의 `useBlocker`)는 앱 안에서 이동해 들어온 뒤에 시험한다 (광장 → "내 전시관" 패널의 "꾸미기"). 주소를 직접 열어 들어온 상태의 뒤로 가기는 문서 자체가 바뀌는 것이라 `beforeunload` 만 걸리고, 내장 브라우저에서는 그 대화 상자가 뜨지 않는다.
+- 꾸미기 모드를 브라우저로 확인하는 중에 `three/Player.tsx`·`game/input.ts`·`game/artworkAspects.ts` 처럼 컴포넌트가 아닌 것도 내보내는(또는 컴포넌트가 없는) 파일을 고치면 Vite 가 페이지를 통째로 새로 고쳐 저장하지 않은 꾸미기 내용과 모드가 사라진다 (버그가 아니다). 꾸미기 상태는 `__gt.store.getState().decor`, 카메라 입력은 `__gt.input`(`lookMode`, `topZoom`, `insets`)으로 본다.
 - 개발 모드에서 `/?time=sunset&season=autumn` 처럼 주소에 붙이면 다른 시간대·계절 설정을 볼 수 있다.
 - 브라우저 콘솔에서 앱의 모듈을 `import()` 로 불러 검증할 때는 `performance.getEntriesByType('resource')` 에 보이는 실제 주소(`?t=` 포함)를 써야 한다. 주소가 다르면 모듈이 하나 더 만들어져 앱과 상태를 공유하지 않는다.

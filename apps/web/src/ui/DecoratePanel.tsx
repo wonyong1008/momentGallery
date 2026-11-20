@@ -1,16 +1,18 @@
-// 내 전시관 꾸미기 모드의 화면: 들어가는 버튼, 카메라 전환, 자리·액자·벽·바닥 고르기, 저장.
+// 내 전시관 꾸미기 모드의 화면: 들어가는 버튼, 카메라 전환, 액자 크기·자리, 액자 스타일·벽·바닥 고르기, 저장.
 // 바꾼 내용은 저장하기 전까지 이 화면에만 있고(store 의 decor.draft), 저장하면 서버의 gallery_layouts(JSONB)에 들어간다.
 import { useEffect, useRef, useState } from 'react';
-import { FLOOR_STYLES, FRAME_STYLES, WALL_COLORS, type GalleryDecor, type UserDto } from '@gallery-town/shared';
+import { useBlocker } from 'react-router-dom';
+import { FLOOR_STYLES, FRAME_SIZES, FRAME_SIZE_SPECS, FRAME_STYLES, heightRange, placementIssueText, WALL_COLORS, WALL_IDS, type GalleryDecor, type UserDto } from '@gallery-town/shared';
 import { useAuth } from '../api/auth';
 import { api, ApiError } from '../api/client';
 import { upsertGallery } from '../data/galleries';
 import type { Gallery } from '../data/types';
-import { artworkAt, draftOf, isDirty, layoutRequestOf, setDecorItem, type DecorView } from '../game/decorate';
+import { aspectOf } from '../game/artworkAspects';
+import { draftOf, isDirty, layoutRequestOf, moveFrameToWall, resizeFrame, setDecorItem, spotsFor, type DecorView } from '../game/decorate';
 import { input } from '../game/input';
-import { SLOT_NAMES } from '../game/layouts/galleryLayout';
+import { FRAME_SIZE_NAMES, WALL_DIRECTIONS, WALL_NAMES } from '../game/layouts/galleryLayout';
 import { FLOOR_STYLE_SETTINGS, FRAME_STYLE_SETTINGS, GALLERY_THEMES } from '../scenes/galleryThemes';
-import { useGame } from '../store';
+import { useGame, type DecorState } from '../store';
 
 /**
  * 이 전시관을 꾸밀 수 있는지: 주인이고 이메일 인증을 마쳤어야 한다.
@@ -23,7 +25,7 @@ export function canDecorate(gallery: Gallery, user: UserDto | null): boolean {
 /**
  * 꾸미기 모드의 시작과 끝을 지금 있는 곳에 맞춘다 (App 에서 한 번 부른다).
  * - "내 전시관" 패널에서 꾸미기를 누르고 그 전시관에 도착하면 모드를 연다.
- * - 다른 곳으로 가면 모드를 끝낸다.
+ * - 다른 곳으로 가면 모드를 끝낸다. 저장하지 않은 변경이 있으면 꾸미기 패널이 먼저 이동을 막고 묻는다 (DecoratePanel 의 useBlocker).
  * - 저장하지 않은 변경이 있으면 창을 닫거나 새로 고칠 때 브라우저가 한 번 더 묻게 한다.
  */
 export function useDecorMode(gallery: Gallery | null): void {
@@ -65,15 +67,19 @@ export function DecorateButton({ gallery }: { gallery: Gallery }) {
 
 type Tab = 'place' | 'frame' | 'wall' | 'floor';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'place', label: '자리' },
+  { id: 'place', label: '배치' },
   { id: 'frame', label: '액자' },
   { id: 'wall', label: '벽' },
   { id: 'floor', label: '바닥' },
 ];
 const VIEWS: { id: DecorView; label: string; hint: string }[] = [
-  { id: 'top', label: '위에서 보기', hint: '끌어서 화면 이동 · 휠이나 두 손가락으로 확대' },
-  { id: 'free', label: '둘러보기', hint: '끌어서 돌려 보기 · 이동 키나 조이스틱으로 움직이기' },
+  { id: 'top', label: '위에서 보기', hint: '끌어서 화면 이동 · 휠이나 두 손가락으로 확대 · 고른 작품의 카드를 끌면 벽을 따라 옮겨집니다' },
+  { id: 'free', label: '둘러보기', hint: '끌어서 돌려 보기 · 이동 키나 조이스틱으로 움직이기 · 고른 액자를 끌면 벽에서 옮겨집니다' },
 ];
+/** 버튼으로 조금 옮길 때의 간격 (m): 벽을 따라, 위아래 */
+const NUDGE_ALONG = 0.25;
+const NUDGE_UP = 0.1;
+const ROW_NAMES = ['아랫줄', '가운뎃줄', '윗줄'];
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : '문제가 생겼습니다. 저장되지 않았습니다. 다시 시도해 주세요.');
 
@@ -108,6 +114,155 @@ function useReportInsets(ref: React.RefObject<HTMLElement | null>): void {
   }, [ref]);
 }
 
+/**
+ * 고른 작품의 액자: 크기, 걸린 벽, 위치(조금씩 옮기기), 이 작품만의 액자 스타일, 다른 작품과 자리 바꾸기.
+ * 안 되는 것은 왜 안 되는지 보여 준다. 다른 작품을 밀어내거나 덮어쓰지 않는다.
+ */
+function FrameEditor({ gallery, decor }: { gallery: Gallery; decor: DecorState }) {
+  const { draft, selected, features, pendingSize, swapping, issue } = decor;
+  const artwork = gallery.artworks.find((a) => a.id === selected);
+  const frame = selected ? draft.frames[selected] : undefined;
+  if (!artwork || !frame) return null;
+  const game = useGame.getState();
+  const aspect = aspectOf(artwork.id);
+  const titleOf = (id: string) => gallery.artworks.find((a) => a.id === id)?.title || '제목 없음';
+  const theme = GALLERY_THEMES[gallery.interiorTheme] ?? GALLERY_THEMES.white;
+  const galleryFrame = draft.frameStyle ? FRAME_STYLE_SETTINGS[draft.frameStyle].frame : theme.frame;
+
+  const sizes = FRAME_SIZES.map((size) => {
+    const here = !resizeFrame(draft, artwork.id, size, features, aspect).issue;
+    return { size, here, anywhere: here || spotsFor(draft, artwork.id, features, { size, aspect }).length > 0 };
+  });
+  const walls = WALL_IDS.map((wallId) => ({ wallId, ok: wallId === frame.wallId || !moveFrameToWall(draft, artwork.id, wallId, features, aspect).issue }));
+  const spotCount = spotsFor(draft, artwork.id, features, { size: pendingSize ?? undefined, aspect }).length;
+  const height = heightRange(frame.size, aspect ?? frame.aspect);
+  const rows = FRAME_SIZE_SPECS[frame.size].rows;
+  const [toMin, toMax] = WALL_DIRECTIONS[frame.wallId];
+  const blockedOther = issue?.blocked && issue.blocked !== artwork.id ? `「${titleOf(issue.blocked)}」을(를) 이 자리에 걸 수 없습니다. ` : '';
+
+  return (
+    <section className="decor-frame" aria-label="고른 작품의 액자">
+      <div className="decor-frame-head">
+        <img src={artwork.imageUrl} alt="" />
+        <div>
+          <strong>{artwork.title || '제목 없음'}</strong>
+          <span>
+            {WALL_NAMES[frame.wallId]} · {FRAME_SIZE_NAMES[frame.size].name} 크기
+          </span>
+        </div>
+        <button type="button" className="decor-close" aria-label="고르기 취소" title="고르기 취소" onClick={() => game.selectDecorArtwork(null)}>
+          ✕
+        </button>
+      </div>
+
+      <div className="decor-field">
+        <span id="decor-size">크기</span>
+        <div className="decor-seg" role="radiogroup" aria-labelledby="decor-size">
+          {sizes.map(({ size, here, anywhere }) => (
+            <button
+              type="button"
+              key={size}
+              role="radio"
+              aria-checked={frame.size === size}
+              className={frame.size === size ? 'selected' : pendingSize === size ? 'pending' : ''}
+              disabled={!anywhere && frame.size !== size}
+              title={!anywhere ? '이 크기를 걸 수 있는 빈 벽이 없습니다' : here ? FRAME_SIZE_NAMES[size].summary : '지금 자리에는 맞지 않습니다. 누르면 걸 수 있는 자리를 보여 줍니다'}
+              onClick={() => game.requestDecorSize(size)}
+            >
+              {FRAME_SIZE_NAMES[size].name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="decor-field">
+        <span id="decor-wall">벽</span>
+        <div className="decor-seg" role="radiogroup" aria-labelledby="decor-wall">
+          {walls.map(({ wallId, ok }) => (
+            <button
+              type="button"
+              key={wallId}
+              role="radio"
+              aria-checked={frame.wallId === wallId}
+              className={frame.wallId === wallId ? 'selected' : ''}
+              disabled={!ok}
+              title={ok ? `${WALL_NAMES[wallId]}으로 옮기기` : `${WALL_NAMES[wallId]}에는 이 크기를 걸 빈 자리가 없습니다`}
+              onClick={() => frame.wallId !== wallId && game.moveDecorToWall(wallId)}
+            >
+              {WALL_NAMES[wallId].replace(' 벽', '')}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="decor-field">
+        <span id="decor-move">위치</span>
+        <div className="decor-seg wrap" role="group" aria-labelledby="decor-move">
+          <button type="button" onClick={() => game.nudgeDecor(-NUDGE_ALONG, 0)} aria-label={`${toMin}으로 조금 옮기기`}>
+            ◀ {toMin}
+          </button>
+          <button type="button" onClick={() => game.nudgeDecor(NUDGE_ALONG, 0)} aria-label={`${toMax}으로 조금 옮기기`}>
+            {toMax} ▶
+          </button>
+          <button type="button" onClick={() => game.moveDecorTo({ x: 0 })} disabled={frame.position.x === 0} title="벽의 한가운데로">
+            벽 가운데
+          </button>
+          {rows.length > 1 ? (
+            rows.map((y, i) => (
+              <button type="button" key={y} className={frame.position.y === y ? 'selected' : ''} aria-pressed={frame.position.y === y} onClick={() => game.moveDecorTo({ y })}>
+                {ROW_NAMES[i] ?? `${y}m`}
+              </button>
+            ))
+          ) : (
+            <>
+              <button type="button" onClick={() => game.nudgeDecor(0, NUDGE_UP)} disabled={frame.position.y >= height.max} aria-label="위로 조금 옮기기">
+                ▲ 위
+              </button>
+              <button type="button" onClick={() => game.nudgeDecor(0, -NUDGE_UP)} disabled={frame.position.y <= height.min} aria-label="아래로 조금 옮기기">
+                ▼ 아래
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="decor-field">
+        <span id="decor-own-frame">액자</span>
+        <div className="decor-seg wrap" role="radiogroup" aria-labelledby="decor-own-frame">
+          <button type="button" role="radio" aria-checked={!frame.frameStyle} className={!frame.frameStyle ? 'selected' : ''} title="전시관의 액자 스타일을 따릅니다" onClick={() => game.setDecorFrameStyle(null)}>
+            <i className="frame-chip" style={{ borderColor: galleryFrame.color, background: galleryFrame.mat }} />
+            전시관 기본
+          </button>
+          {FRAME_STYLES.map((id) => (
+            <button type="button" key={id} role="radio" aria-checked={frame.frameStyle === id} className={frame.frameStyle === id ? 'selected' : ''} onClick={() => game.setDecorFrameStyle(id)}>
+              <i className="frame-chip" style={{ borderColor: FRAME_STYLE_SETTINGS[id].frame.color, background: FRAME_STYLE_SETTINGS[id].frame.mat }} />
+              {FRAME_STYLE_SETTINGS[id].name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {gallery.artworks.length > 1 && (
+        <button type="button" className={swapping ? 'decor-swap selected' : 'decor-swap'} aria-pressed={swapping} onClick={() => game.toggleDecorSwap()}>
+          {swapping ? '자리를 바꿀 작품을 누르세요 (취소하려면 다시 누르기)' : '다른 작품과 자리 바꾸기'}
+        </button>
+      )}
+
+      {issue ? (
+        <p className="decor-status blocked" role="alert">
+          {blockedOther}
+          {placementIssueText(issue, titleOf)}
+          {pendingSize && (spotCount > 0 ? ` 「${FRAME_SIZE_NAMES[pendingSize].name}」 크기를 걸 수 있는 초록색 자리 ${spotCount}곳 중 하나를 눌러 주세요.` : ` 「${FRAME_SIZE_NAMES[pendingSize].name}」 크기를 걸 수 있는 빈 자리가 없습니다. 다른 작품을 먼저 옮기거나 줄여 주세요.`)}
+        </p>
+      ) : (
+        <p className="decor-status" role="status">
+          걸 수 있는 자리입니다. {spotCount > 0 ? `초록색 자리 ${spotCount}곳을 누르거나 액자를 끌어서 옮길 수 있습니다.` : '옮길 수 있는 다른 빈 자리는 없습니다.'}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function DecoratePanel({ gallery }: { gallery: Gallery }) {
   const decor = useGame((s) => (s.decor?.galleryId === gallery.id ? s.decor : null));
   const user = useAuth((s) => s.user);
@@ -119,13 +274,22 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
   const panel = useRef<HTMLElement>(null);
   useReportInsets(panel);
 
+  const dirty = Boolean(decor && isDirty(decor.draft, gallery));
+  // 저장하지 않은 변경이 있으면 다른 곳으로 가는 이동(브라우저 뒤로 가기, 다른 전시관·광장으로 가기)을 붙잡아 두고 먼저 묻는다.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const blocked = blocker.state === 'blocked';
+  useEffect(() => {
+    // 이동하려고 화면을 어둡게 하던 중이었으면 다시 밝힌다.
+    if (blocked) useGame.getState().setFading(false);
+  }, [blocked]);
+  // 저장을 기다린 뒤에 부르는 함수들이 그때의 상태를 보도록 최신 값을 따로 들고 있는다.
+  const latestBlocker = useRef(blocker);
+  latestBlocker.current = blocker;
+
   if (!decor) return null;
   const { draft, selected, view } = decor;
   const game = useGame.getState();
-  const dirty = isDirty(draft, gallery);
   const theme = GALLERY_THEMES[gallery.interiorTheme] ?? GALLERY_THEMES.white;
-  const selectedArtwork = gallery.artworks.find((a) => a.id === selected) ?? null;
-  const ordered = [...gallery.artworks].sort((a, b) => (draft.slots[a.id] ?? 0) - (draft.slots[b.id] ?? 0));
 
   const change = <K extends keyof GalleryDecor>(key: K, value: GalleryDecor[K] | null) => {
     setNotice('');
@@ -154,6 +318,18 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
   const leave = () => {
     if (dirty) setLeaving(true);
     else game.endDecor();
+  };
+  /** 묻는 중이던 것을 끝낸다: 붙잡아 둔 이동이 있으면 보내고(그러면 모드가 끝난다), 없으면 모드만 끝낸다 */
+  const finishLeaving = () => {
+    setLeaving(false);
+    const held = latestBlocker.current;
+    if (held.state === 'blocked') held.proceed();
+    else useGame.getState().endDecor();
+  };
+  const stay = () => {
+    setLeaving(false);
+    const held = latestBlocker.current;
+    if (held.state === 'blocked') held.reset();
   };
 
   return (
@@ -184,42 +360,28 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
               <p className="panel-note">아직 건 작품이 없습니다. 꾸미기를 마친 뒤 "내 전시관"에서 사진을 올려 주세요.</p>
             ) : (
               <>
-                <p className="panel-note" role="status">
-                  {selectedArtwork
-                    ? `「${selectedArtwork.title || '제목 없음'}」을(를) 걸 자리를 누르세요. 작품이 있는 자리를 누르면 서로 자리가 바뀝니다.`
-                    : `옮길 작품을 누르세요. ${view === 'top' ? '바닥의 카드나 아래 목록에서 고를 수 있습니다.' : '벽의 액자나 아래 목록에서 고를 수 있습니다.'}`}
-                </p>
+                {selected ? (
+                  <FrameEditor gallery={gallery} decor={decor} />
+                ) : (
+                  <p className="panel-note" role="status">
+                    작품을 누르면 크기와 자리를 바꿀 수 있습니다. {view === 'top' ? '바닥의 카드나 아래 목록에서 고르세요.' : '벽의 액자나 아래 목록에서 고르세요.'}
+                  </p>
+                )}
                 <div className="decor-works" role="group" aria-label="작품">
-                  {ordered.map((a) => (
-                    <button
-                      type="button"
-                      key={a.id}
-                      className={a.id === selected ? 'decor-work selected' : 'decor-work'}
-                      aria-pressed={a.id === selected}
-                      aria-label={`${a.title || '제목 없음'} — ${SLOT_NAMES[draft.slots[a.id]] ?? ''}`}
-                      title={a.title}
-                      onClick={() => game.selectDecorArtwork(a.id === selected ? null : a.id)}
-                    >
-                      <img src={a.imageUrl} alt="" loading="lazy" />
-                      <i>{(draft.slots[a.id] ?? 0) + 1}</i>
-                    </button>
-                  ))}
-                </div>
-                <div className="decor-slots" role="group" aria-label="걸 자리">
-                  {SLOT_NAMES.map((name, i) => {
-                    const occupant = artworkAt(draft, i);
+                  {gallery.artworks.map((a) => {
+                    const frame = draft.frames[a.id];
                     return (
                       <button
                         type="button"
-                        key={name}
-                        className={occupant && occupant === selected ? 'selected' : occupant ? 'taken' : ''}
-                        aria-label={`${i + 1}번 자리 ${name}${occupant ? ' (작품 있음)' : ' (비어 있음)'}`}
-                        title={name}
-                        // 고른 작품이 없을 때 빈 자리는 누를 것이 없다
-                        disabled={!selected && !occupant}
-                        onClick={() => game.pickDecorSlot(i)}
+                        key={a.id}
+                        className={a.id === selected ? 'decor-work selected' : 'decor-work'}
+                        aria-pressed={a.id === selected}
+                        aria-label={`${a.title || '제목 없음'} — ${frame ? `${WALL_NAMES[frame.wallId]}, ${FRAME_SIZE_NAMES[frame.size].name} 크기` : ''}`}
+                        title={a.title}
+                        onClick={() => game.pickDecorArtwork(a.id)}
                       >
-                        {i + 1}
+                        <img src={a.imageUrl} alt="" loading="lazy" />
+                        {frame && <i>{FRAME_SIZE_NAMES[frame.size].short}</i>}
                       </button>
                     );
                   })}
@@ -230,18 +392,21 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
         )}
 
         {tab === 'frame' && (
-          <div className="decor-options" role="radiogroup" aria-label="액자 스타일">
-            <button type="button" role="radio" aria-checked={!draft.frameStyle} className={!draft.frameStyle ? 'decor-option selected' : 'decor-option'} onClick={() => change('frameStyle', null)}>
-              <i className="frame-chip" style={{ borderColor: theme.frame.color, background: theme.frame.mat }} />
-              테마 기본
-            </button>
-            {FRAME_STYLES.map((id) => (
-              <button type="button" key={id} role="radio" aria-checked={draft.frameStyle === id} className={draft.frameStyle === id ? 'decor-option selected' : 'decor-option'} onClick={() => change('frameStyle', id)}>
-                <i className="frame-chip" style={{ borderColor: FRAME_STYLE_SETTINGS[id].frame.color, background: FRAME_STYLE_SETTINGS[id].frame.mat }} />
-                {FRAME_STYLE_SETTINGS[id].name}
+          <>
+            <p className="panel-note">전시관의 모든 액자에 쓰는 스타일입니다. 작품 하나만 다르게 하려면 "배치"에서 그 작품을 고르세요.</p>
+            <div className="decor-options" role="radiogroup" aria-label="액자 스타일">
+              <button type="button" role="radio" aria-checked={!draft.frameStyle} className={!draft.frameStyle ? 'decor-option selected' : 'decor-option'} onClick={() => change('frameStyle', null)}>
+                <i className="frame-chip" style={{ borderColor: theme.frame.color, background: theme.frame.mat }} />
+                테마 기본
               </button>
-            ))}
-          </div>
+              {FRAME_STYLES.map((id) => (
+                <button type="button" key={id} role="radio" aria-checked={draft.frameStyle === id} className={draft.frameStyle === id ? 'decor-option selected' : 'decor-option'} onClick={() => change('frameStyle', id)}>
+                  <i className="frame-chip" style={{ borderColor: FRAME_STYLE_SETTINGS[id].frame.color, background: FRAME_STYLE_SETTINGS[id].frame.mat }} />
+                  {FRAME_STYLE_SETTINGS[id].name}
+                </button>
+              ))}
+            </div>
+          </>
         )}
 
         {tab === 'wall' && (
@@ -304,10 +469,10 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
             {notice}
           </p>
         )}
-        {leaving ? (
+        {leaving || blocked ? (
           <>
             <p className="form-error" role="alert">
-              저장하지 않은 변경이 있습니다.
+              저장하지 않은 변경이 있습니다. {blocked ? '이대로 나가면 바꾼 내용이 사라집니다.' : ''}
             </p>
             <div className="row">
               <button
@@ -316,17 +481,17 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
                 disabled={busy}
                 onClick={() =>
                   void save().then((ok) => {
-                    setLeaving(false);
-                    if (ok) useGame.getState().endDecor();
+                    // 저장에 실패하면 나가지 않고 바꾼 내용을 그대로 둔다 (이유는 위에 보인다).
+                    if (ok) finishLeaving();
                   })
                 }
               >
-                저장하고 나가기
+                {busy ? '저장하는 중…' : '저장하고 나가기'}
               </button>
-              <button type="button" className="danger" disabled={busy} onClick={() => game.endDecor()}>
+              <button type="button" className="danger" disabled={busy} onClick={finishLeaving}>
                 버리고 나가기
               </button>
-              <button type="button" disabled={busy} onClick={() => setLeaving(false)}>
+              <button type="button" disabled={busy} onClick={stay}>
                 계속 꾸미기
               </button>
             </div>

@@ -46,8 +46,9 @@ export function artworkRoutes(deps: { storage: Storage }) {
         const occupant = Object.keys(slots).find((id) => slots[id] === input.slot);
         if (occupant) slots[occupant] = slots[self.id]!;
         slots[self.id] = input.slot;
-        // 배치만 바꾸고 꾸미기 항목(액자·벽·바닥)은 그대로 둔다
-        const layoutData = { ...layout?.data, version: 1 as const, slots };
+        // 번호만 바꾸고 꾸미기 항목(액자·벽·바닥)과 액자 배치(frames)는 그대로 둔다.
+        // 액자를 따로 배치한 전시관(version 2)에서는 번호가 순서일 뿐이라 액자가 움직이지 않는다 — 자리는 PUT layout 의 frames 로 옮긴다.
+        const layoutData = { ...layout?.data, version: layout?.data.frames ? (2 as const) : (1 as const), slots };
         await tx
           .insert(galleryLayouts)
           .values({ galleryId: gallery.id, layoutData })
@@ -65,9 +66,11 @@ export function artworkRoutes(deps: { storage: Storage }) {
       await lockGallery(tx, gallery.id);
       await tx.delete(artworks).where(eq(artworks.id, artwork.id));
       const [layout] = await tx.select({ data: galleryLayouts.layoutData }).from(galleryLayouts).where(eq(galleryLayouts.galleryId, gallery.id));
-      if (layout && Object.hasOwn(layout.data.slots, artwork.id)) {
+      if (layout && (Object.hasOwn(layout.data.slots, artwork.id) || (layout.data.frames && Object.hasOwn(layout.data.frames, artwork.id)))) {
         const { [artwork.id]: _removed, ...slots } = layout.data.slots;
-        await tx.update(galleryLayouts).set({ layoutData: { ...layout.data, slots }, updatedAt: new Date() }).where(eq(galleryLayouts.galleryId, gallery.id));
+        const { [artwork.id]: _frame, ...frames } = layout.data.frames ?? {};
+        const layoutData = { ...layout.data, slots, ...(layout.data.frames ? { frames } : {}) };
+        await tx.update(galleryLayouts).set({ layoutData, updatedAt: new Date() }).where(eq(galleryLayouts.galleryId, gallery.id));
       }
       await touchGallery(tx, gallery.id);
     });

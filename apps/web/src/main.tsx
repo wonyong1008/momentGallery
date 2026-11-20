@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { App } from './App';
 import './styles.css';
 
@@ -14,13 +14,14 @@ function hasWebGL(): boolean {
 }
 
 const root = createRoot(document.getElementById('root')!);
+// 주소 해석은 App 이 직접 한다 (경로 = 장면). 데이터 라우터를 쓰는 이유는 이동을 붙잡아 둘 수 있어서다:
+// 꾸미기 모드에서 저장하지 않은 변경이 있을 때 뒤로 가기·다른 장면으로 가기를 막고 먼저 묻는다 (ui/DecoratePanel 의 useBlocker).
+const router = createBrowserRouter([{ path: '*', element: <App /> }]);
 
 if (hasWebGL()) {
   root.render(
     <StrictMode>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </StrictMode>,
   );
 } else {

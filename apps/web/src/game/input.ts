@@ -26,6 +26,20 @@ export const input = {
   panDX: 0,
   panDY: 0,
   topZoom: 1,
+  /** 꾸미기 모드에서 액자를 끌어 옮기는 중: 끌어도 시점·화면이 움직이지 않는다 */
+  dragLock: false,
+  /**
+   * 꾸미기 모드에서 누르고 있는 액자 (three/… 의 액자·바닥 카드가 누를 때 적고, 장면의 FrameDragger 가 포인터를 따라 옮긴다).
+   * 조금 움직인 뒤부터(active) 옮기기로 본다. grab 은 처음 누른 점과 액자 가운데의 차이로, 잡은 곳이 포인터를 따라가게 한다
+   */
+  frameDrag: {
+    artworkId: null as string | null,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    active: false,
+    grab: null as { du: number; dv: number } | null,
+  },
   /** 꾸미기 패널·상단 바가 화면을 가리는 비율 (ui/DecoratePanel 이 잰다) */
   insets: { top: 0, right: 0, bottom: 0 },
 };
@@ -37,6 +51,7 @@ export const CAM_DIST_MAX = 10;
 
 /** 화면을 끈 만큼 시점을 돌린다. 위에서 보기에서는 화면 이동으로 쌓아 둔다 (three/DecorCamera 가 가져간다). */
 export function rotateCamera(dxPixels: number, dyPixels: number): void {
+  if (input.dragLock) return;
   if (input.lookMode === 'pan') {
     input.panDX += dxPixels;
     input.panDY += dyPixels;

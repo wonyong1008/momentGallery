@@ -32,6 +32,8 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
 
 주제 목록, 내부 테마·외관 목록, 외벽 색, 캐릭터 팔레트, 각종 제한(`LIMITS`), API 응답 타입(DTO)을 한 곳에 둡니다. 빌드 없이 TypeScript 소스를 웹(Vite)과 API(tsx)가 직접 가져다 씁니다. 서버의 입력 검증과 화면의 선택지가 같은 목록을 쓰므로 어긋날 수 없습니다.
 
+`src/framing.ts` 는 **액자 배치 규칙**입니다 (D-073~D-076). 전시관 방의 크기와 벽, 액자 크기 4종의 치수, 배치 하나가 벽에서 차지하는 사각형(`frameRect`), 걸 수 있는지의 판단(`checkPlacement` — 겹침·간격·벽 끝·높이·문·이름표·창), 가까운 빈 자리(`findSpot`), 걸 수 있는 자리 안내(`suggestSpots`), 저장된 배치를 지금의 작품·벽 구조에 맞춰 푸는 것(`resolveFrames` — 이전 형식 호환 포함)을 순수 함수로 둡니다. 웹은 꾸미기 화면과 3D 장면에서, API 는 저장할 때의 검증과 읽을 때의 풀기에 같은 함수를 씁니다.
+
 ## 4. 백엔드 (`apps/api`)
 
 ```
@@ -86,7 +88,7 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 
 - **사용자와 로그인 수단 분리** (D-027): 이메일 가입은 `provider='email'`, `provider_user_id=정규화한 이메일`. 나중에 Google·Kakao·Naver 를 같은 테이블에 추가합니다. 이메일이 같아도 계정을 자동으로 합치지 않습니다.
 - **전시관 수 제한** (D-028): DB 제약이 아니라 트랜잭션 안에서 사용자 행을 잠그고 개수를 셉니다. `LIMITS.galleriesPerUser` 만 올리면 여러 개를 허용할 수 있습니다.
-- **배치·꾸미기 데이터** (D-029, D-064): `layout_data = { version: 1, slots: { 작품ID: 자리 }, frameStyle?, wallColor?, floorStyle? }`. 응답의 `artworks[].slot` 은 여기서 풀어 줍니다. 꾸미기 항목은 선택 필드라 없으면 내부 테마의 기본 모습이고, 읽을 때 공용 목록에 있는 값만 내보냅니다(`normalizeDecor`). `layout_data` 를 다시 쓰는 경로는 모두 기존 값을 보존합니다 (D-065).
+- **배치·꾸미기 데이터** (D-029, D-064, D-073): `layout_data = { version: 1 | 2, slots: { 작품ID: 번호 }, frames?: { 작품ID: 액자 배치 }, frameStyle?, wallColor?, floorStyle? }`. version 1 은 번호가 곧 자리(정해진 10곳), version 2 는 `frames` 가 작품마다 벽·위치·크기를 정하고 번호는 순서일 뿐입니다 (D-079). `frames` 를 다루는 계산은 `lib/frames.ts`(읽을 때 풀기, 다시 쓰기, 저장 전 검증)에 있고 규칙은 공용 패키지의 것을 씁니다. 응답의 `artworks[].slot` 은 여기서 풀어 줍니다. 꾸미기 항목은 선택 필드라 없으면 내부 테마의 기본 모습이고, 읽을 때 공용 목록에 있는 값만 내보냅니다(`normalizeDecor`). `layout_data` 를 다시 쓰는 경로는 모두 기존 값을 보존합니다 (D-065).
 - **image_path**: `/` 로 시작하면 웹의 정적 파일(운영자 시드), 아니면 저장소 키.
 - theme·exterior 는 CHECK 제약 없이 API 경계에서 검증합니다 (테마 추가에 마이그레이션이 필요 없도록).
 
@@ -124,7 +126,8 @@ src/
   store.ts             UI·설정 상태(zustand): 안내, 확대 보기, 패널, 캐릭터 외형, 품질, dataVersion, 꾸미기 모드(decor)
   api/                 client(fetch 래퍼) · auth(로그인 상태)
   data/                types · categories · galleries(전시관 캐시) · seed/galleries.json
-  game/                collision · input · controls · nav · galleryExit · quality · playerState · rng · decorate(꾸미기 임시 상태·위에서 보기 카메라 계산)
+  game/                collision · input · controls · nav · galleryExit · quality · playerState · rng · decorate(꾸미기 임시 상태·액자 옮기기·위에서 보기 카메라 계산)
+                       artworkAspects(작품 사진의 비율 기억)
                        textLayout(3D 글자를 판 안에 앉히기: 줄 나눔·줄임) · signboard(세워 둔 안내판의 치수)
     layouts/           plaza / street / gallery 의 좌표·충돌체·NPC 경로. common 의 facadeProps 가 건물 앞 기둥·화분·입간판·간판의 자리
     npc/npcSim.ts      NPC 유한 상태 머신
@@ -155,29 +158,35 @@ Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layo
 
 - 광장: 반지름 30. 둘레 12자리 중 짝수는 거리 입구, 홀수는 주제 대표 전시관. 그 사이에 돌 화단 12개.
 - 거리: 폭 14, 길이 57. 부지 6개에 그 주제의 공개 전시관을 운영자 것부터 채웁니다. 사용자 전시관이 생기면 빈 부지에 건물이 섭니다.
-- 전시관: 14×20×5 방, 액자 슬롯 10곳. 테마가 달라도 구조는 같습니다.
+- 전시관: 14×20×5 방. 액자는 벽 네 면 위의 배치(`FramePlacement`: 벽, 벽을 따라간 위치, 높이, 크기)에 걸립니다. 방의 크기·벽 좌표·배치 규칙은 `packages/shared/src/framing.ts` 가 정의하고(서버와 함께 쓰기 위한 예외, D-074) `game/layouts/galleryLayout.ts` 가 그것으로 월드 좌표(`frameSpot`)·감상 자리·NPC 경로를 만듭니다. 이전 형식의 전시관은 예전 자리 10곳(`FRAME_SLOTS`)에 걸립니다. 테마가 달라도 방의 구조는 같고, 안쪽 벽의 창만 테마에 따라 있습니다.
 
 ### 5.4 이동·충돌·카메라
 
 물리 엔진 없이 2D 원/회전 사각형 충돌. 이동은 카메라 기준이고 걷는 동안 카메라가 캐릭터 방향으로 따라 돕니다(뒤로 걸을 때 제외). 카메라는 벽·건물에 가리면 당겨 오고, 세로로 긴 화면에서는 시야각을 넓힙니다.
 
-### 5.5 전시관 꾸미기 모드 (D-062~D-067)
+### 5.5 전시관 꾸미기 모드 (D-062~D-067, D-073~D-078)
 
 주인이 자기 전시관 안에서 켜는 모드입니다. 관람 모드의 장면(`GalleryScene`)을 그대로 쓰고 그 위에 임시 상태를 입혀 미리 보여 줍니다.
 
 ```
-ui/DecoratePanel ──(고르기·바꾸기)──▶ store.decor { galleryId, draft, selected, view }
-        │                                      │
+ui/DecoratePanel ──(고르기·크기·벽·위치)──▶ store.decor { galleryId, draft, selected, view, features,
+3D 화면 (액자·카드 끌기, 자리 누르기) ──▶              pendingSize, swapping, issue, drag }
+        │                                      │  game/decorate.ts (순수 함수) → packages/shared framing.ts (배치 규칙)
         │ 저장: PUT /galleries/:id/layout       ▼
-        ▼                              GalleryScene: applyDraft(gallery, draft) → 액자 자리
+        ▼                              GalleryScene: draft.frames (+ 끄는 중인 임시 자리) → 액자·조명·바닥 카드
   upsertGallery(응답) → dataVersion ↑           applyDecor(테마, 꾸미기 항목) → 벽·바닥·액자
 ```
 
-- **임시 상태** `draft = { slots, frameStyle?, wallColor?, floorStyle? }` 는 `game/decorate.ts` 의 순수 함수로만 만들고 바꿉니다 (`draftOf`, `moveToSlot`, `setDecorItem`, `syncDraft`, `isDirty`, `applyDraft`, `layoutRequestOf`). 저장하면 서버 응답으로 전시관 캐시를 바꾸고 draft 를 그 값으로 다시 맞춥니다. 실패하면 draft 는 그대로 두고 오류를 보여 줍니다.
-- **테마에 덧입히기**: `scenes/galleryThemes.ts` 의 `applyDecor(theme, decor)` 가 고른 항목만 바꾼 테마 설정을 돌려줍니다 (`FRAME_STYLE_SETTINGS`, `FLOOR_STYLE_SETTINGS`). 장면 코드는 꾸미기 여부를 모르고 테마 설정만 읽습니다.
+- **임시 상태** `draft = { slots, frames, frameStyle?, wallColor?, floorStyle? }` 는 `game/decorate.ts` 의 순수 함수로만 만들고 바꿉니다 (`draftOf`, `syncDraft`, `setDecorItem`, `resizeFrame`, `moveFrame`, `moveFrameToWall`, `nudgeFrame`, `swapFrames`, `setFrameStyleOf`, `isDirty`, `applyDraft`, `layoutRequestOf`). `frames` 에는 언제나 모든 작품의 배치가 들어 있습니다. 액자를 바꾸는 함수는 걸 수 없는 자리면 draft 를 그대로 돌려주고 이유(`PlacementIssue`)를 함께 줍니다 — 다른 작품을 밀어내지 않습니다. 저장하면 서버 응답으로 전시관 캐시를 바꾸고 draft 를 그 값으로 다시 맞춥니다. 실패하면 draft 는 그대로 두고 오류를 보여 줍니다.
+- **저장된 배치 읽기**: `galleryFrames(gallery)` 가 이전 형식(번호)과 새 형식(`frames`)을 같은 모양(작품 ID → 배치)으로 풀어 줍니다. 관람 모드의 장면, 충돌체·NPC 경로, 꾸미기의 시작 상태가 모두 이 값을 씁니다.
+- **액자 그리기**: `ArtFrame` 이 배치의 크기에 맞춰 테두리 두께·깊이, 명패, 벽 조명을 정합니다 (`FRAME_SIZE_SPECS`, 장면의 `FRAME_LOOK`). 사진은 `fitImage` 로 비율을 지킨 채 맞춥니다. 레일의 스포트라이트와 바닥의 빛 웅덩이는 배치에서 만들어 InstancedMesh 로 그립니다 (크게 2개, 메인 3개). 액자가 걸린 자리의 기둥·목재 패널·벽등은 그리지 않습니다 (`freeBays`, D-076).
+- **옮기기** (D-077): ① 고른 액자나 바닥 카드를 누른 채 끌면 `FrameDragger` 가 포인터가 가리키는 벽 위의 점(위에서 보기에서는 가장 가까운 벽)을 계산해 `store.dragDecorTo` 로 임시 자리를 보여 주고, 놓으면 걸 수 있는 자리일 때만 옮깁니다. 끄는 동안 `input.dragLock` 이 시점·화면 이동을 멈춥니다. ② 고른 작품을 걸 수 있는 자리는 `spotsFor`(→ `suggestSpots`)가 계산해 `SpotMarker` 로 그립니다 — 누르면 그 자리로. ③ 패널의 버튼(크기·벽·방향·높이)도 같은 스토어 동작을 씁니다. 크기를 바꿀 수 없으면 `pendingSize` 로 두고 그 크기의 자리를 고르게 합니다.
+- **사진 비율**: 장면이 사진을 불러오면 `game/artworkAspects.ts` 에 적어 두고, 액자를 옮기거나 크기를 바꿀 때 배치의 `aspect` 로 넣어 세로형 사진이 자리를 덜 차지하게 합니다.
+- **테마에 덧입히기**: `scenes/galleryThemes.ts` 의 `applyDecor(theme, decor)` 가 고른 항목만 바꾼 테마 설정을 돌려줍니다 (`FRAME_STYLE_SETTINGS`, `FLOOR_STYLE_SETTINGS`). 작품마다 고른 액자 스타일(`frames[id].frameStyle`)은 `ArtFrame` 이 그 위에 입힙니다.
 - **카메라**: 꾸미기 중에는 `Player` 가 멈추고(`paused`) `three/DecorCamera` 가 카메라를 맡습니다. 위에서 보기의 높이·중심은 `topViewCamera()` 가 시야각·화면 비율·패널이 가리는 비율(`input.insets`, 패널이 잼)로 계산해 방 전체가 가려지지 않는 영역에 들어오게 합니다. 화면을 끌고 확대하는 입력은 `input.lookMode` 에 따라 시점 회전(orbit) 또는 화면 이동(pan)이 됩니다.
-- **자리 표시**: 위에서 보기에서는 자리마다 바닥 카드(`SlotCard`)를, 꾸미기 모드 전체에서 빈 자리에는 벽 표시(`EmptySlot`)를 그립니다. 카드의 그림은 벽 액자와 같은 텍스처를 씁니다.
+- **자리 표시**: 위에서 보기에서는 작품마다 그 자리 앞 바닥에 카드(`FloorCard`, 크기는 액자 크기를 따름)를 눕혀 보여 줍니다. 카드의 그림은 벽 액자와 같은 텍스처를 씁니다.
 - **모드의 시작과 끝**: `ui/DecoratePanel.tsx` 의 `useDecorMode` 가 지금 있는 전시관에 맞춰 모드를 열고(패널에서 요청한 경우) 다른 곳으로 가면 끝냅니다. 버튼은 주인(이메일 인증 완료)에게만 보이고(`canDecorate`), 권한은 서버가 저장할 때 다시 확인합니다.
+- **저장하지 않은 변경 보호** (D-078): `DecoratePanel` 이 `useBlocker` 로 다른 경로로 가는 이동(뒤로 가기 포함)을 붙잡고 저장·버리기·계속을 묻습니다. 그래서 라우터는 데이터 라우터(`main.tsx` 의 `createBrowserRouter`)입니다. 새로 고침·탭 닫기는 `useDecorMode` 의 `beforeunload` 가 맡습니다.
 - 충돌체와 NPC 경로는 저장된 배치를 따르므로 꾸미는 동안 NPC 는 계속 돌아다닙니다.
 
 ### 5.6 캐릭터

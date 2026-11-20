@@ -1,5 +1,9 @@
 // 프론트엔드(apps/web)와 백엔드(apps/api)가 함께 쓰는 상수·타입.
 // 빌드 없이 TypeScript 소스를 그대로 가져다 쓴다 (Vite, tsx, Vitest 모두 지원).
+import { FRAME_STYLES, type FramePlacement, type FrameStyle } from './framing';
+
+// 액자 배치 규칙 (벽·크기·위치, 겹침 검사). FRAME_STYLES 도 여기서 나온다
+export * from './framing';
 
 // ── 주제 ────────────────────────────────────────────────
 export const CATEGORIES = [
@@ -144,8 +148,6 @@ export interface ArtworkDto {
 // ── 전시관 꾸미기 ───────────────────────────────────────
 // 주인이 내부 테마 위에 덧입히는 선택 항목. 고르지 않은 항목은 테마가 정한 대로 보인다.
 // 색·재질은 apps/web 의 scenes/galleryThemes.ts 가 정의한다.
-export const FRAME_STYLES = ['black', 'wood', 'gold', 'white'] as const;
-export type FrameStyle = (typeof FRAME_STYLES)[number];
 
 /** 고를 수 있는 벽 색. 서버도 이 목록으로 검증한다. (저장된 값이 남아 있으므로 색을 빼지 말고 더하기만 한다) */
 export const WALL_COLORS = ['#faf8f3', '#f8eedd', '#e4ddd0', '#f3d9d2', '#f4e3ae', '#cfe0c3', '#a9b99c', '#c9dcea', '#8fa6bd', '#c9856a', '#a5403c', '#3f6b57', '#2f3a5f', '#3a3a40'] as const;
@@ -161,11 +163,18 @@ export interface GalleryDecor {
 }
 export const DECOR_KEYS = ['frameStyle', 'wallColor', 'floorStyle'] as const satisfies readonly (keyof GalleryDecor)[];
 
-/** 전시관 내부 꾸미기 설정 (gallery_layouts.layout_data). 모르는 필드는 무시한다. */
+/**
+ * 전시관 내부 꾸미기 설정 (gallery_layouts.layout_data). 모르는 필드는 무시한다.
+ * - version 1: 정해진 자리 10곳. 작품의 자리는 slots 의 번호가 정한다 (크기는 모두 보통).
+ * - version 2: 액자마다 벽·위치·크기를 frames 에 둔다. slots 는 작품의 순서(대표 사진 등)로만 쓴다.
+ * 읽을 때는 framing.ts 의 resolveFrames 가 두 형식을 같은 배치로 풀어 준다.
+ */
 export interface GalleryLayoutData extends GalleryDecor {
-  version: 1;
+  version: 1 | 2;
   /** 작품 ID → 액자 슬롯 번호 */
   slots: Record<string, number>;
+  /** 작품 ID → 액자 배치 (version 2) */
+  frames?: Record<string, FramePlacement>;
 }
 
 /** 저장된 값에서 지금 목록에 있는 꾸미기 항목만 골라 낸다. 모르는 값·필드는 버린다 (테마 기본 모습으로 보인다). */
