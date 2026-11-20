@@ -4,6 +4,7 @@ import { enterGallery, goTo, spawnFor } from '../game/nav';
 import { useEnvironment, useGame } from '../store';
 import { FOUNTAIN_RADIUS, PLAZA_RADIUS, plazaLayout } from '../game/layouts/plazaLayout';
 import { makeRng } from '../game/rng';
+import { INFO_SIGN } from '../game/signboard';
 import { Fountain } from '../three/Fountain';
 import { Gate } from '../three/Gate';
 import { GalleryBuilding } from '../three/GalleryBuilding';
@@ -12,7 +13,7 @@ import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
 import { Benches, FlowerBeds, Lamps, OutdoorEnvironment, Planters, styleTrees, Trees, type FlowerSpot, type TreeItem } from '../three/Scenery';
-import { TextPlane } from '../three/TextPlane';
+import { SignBoard } from '../three/SignBoard';
 
 const NPC_COUNT = 12;
 /** 따뜻한 분홍빛 돌바닥과 크림색 산책로, 장밋빛 테두리 (참고: gallery-town-environment-reference.png) */
@@ -142,29 +143,22 @@ export function PlazaScene() {
         <GalleryBuilding key={b.gallery.id} gallery={b.gallery} x={b.x} z={b.z} rotY={b.rotY} />
       ))}
 
-      {/* 안내 표지판 */}
+      {/* 안내 표지판: 지지대는 판 양옆에 서고(글자를 가리지 않는다) 앞뒤 양면에 같은 글자를 붙인다 */}
       <group position={[layout.infoSign.x, 0, layout.infoSign.z]} rotation-y={layout.infoSign.rotY}>
-        {[-1.2, 1.2].map((px) => (
-          <mesh key={px} position={[px, 0.8, 0]} castShadow>
-            <boxGeometry args={[0.14, 1.6, 0.14]} />
-            <meshStandardMaterial color="#6b5a45" roughness={0.9} />
-          </mesh>
-        ))}
-        <mesh position={[0, 1.75, 0]} castShadow>
-          <boxGeometry args={[3.2, 1.8, 0.1]} />
-          <meshStandardMaterial color="#6b5a45" roughness={0.9} />
-        </mesh>
-        <TextPlane
-          position={[0, 1.75, 0.06]}
-          size={[3, 1.6]}
+        <SignBoard
+          spec={INFO_SIGN}
+          doubleSided
           text={{
             lines: ['Gallery Town', '아치를 지나면 주제별 전시 거리', '건물 문 앞에서 E 키로 입장', '걸어 다니는 관람객은 NPC 입니다'],
             color: '#2f6f8f',
             subColor: '#4a4a4a',
             bg: '#fffdf6',
-            radius: 12,
-            fontSize: 58,
-            subScale: 0.48,
+            radius: 14,
+            fontSize: 72,
+            subScale: 0.54,
+            padX: 24,
+            padY: 18,
+            pxPerUnit: 160,
           }}
         />
       </group>

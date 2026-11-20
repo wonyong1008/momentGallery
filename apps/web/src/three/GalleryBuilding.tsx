@@ -4,11 +4,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getCategory } from '../data/categories';
 import type { Gallery } from '../data/types';
-import { BUILDING } from '../game/layouts/common';
+import { BUILDING, facadeProps } from '../game/layouts/common';
+import { LOT_SIGN } from '../game/signboard';
 import { playerPosition } from '../game/playerState';
 import { useEnvironment, useQuality } from '../store';
 import { Instanced } from './Instanced';
 import { awningTexture, glowTexture, patternTexture } from './proceduralTextures';
+import { SignBoard } from './SignBoard';
 import { TextPlane } from './TextPlane';
 import { useImageTexture } from './useImageTexture';
 
@@ -197,8 +199,18 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 const DOOR_TOP = 2.36;
 const ARCH_R = 0.85;
+/** 제목 간판: 받침의 크기와 가운데 높이 */
+const TITLE_SIGN = { w: 6.9, h: 1.2, y: 4.0 };
+/**
+ * 입간판(A자형): 앞판과 뒷판이 위에서 만나고 아래로 벌어진다. 글자는 앞판에 붙인다.
+ * (예전에는 판 하나에 받침 다리를 따로 세웠는데, 다리가 판을 뚫고 글자 앞으로 나왔다.)
+ */
+const STAND = { w: 0.92, h: 1.24, thickness: 0.05, spread: 0.2 };
+const STAND_TILT = Math.atan(STAND.spread / STAND.h);
+const STAND_Y = (STAND.h / 2) * Math.cos(STAND_TILT) + 0.006;
 
 function buildFacade(style: Style) {
+  const place = facadeProps(style);
   // 흰 장식: 문틀과 아치, 창틀·창살·창턱, 간판 받침
   const trim = [
     box(0.26, DOOR_TOP, 0.3, -0.98, DOOR_TOP / 2, 0.04),
@@ -217,18 +229,28 @@ function buildFacade(style: Style) {
     box(0.14, 1.98, 0.18, -WINDOW_X - 1.16, WINDOW_Y, 0.06),
     box(0.14, 1.98, 0.18, -WINDOW_X + 1.16, WINDOW_Y, 0.06),
     // 간판 테두리
-    box(6.9, 1.2, 0.1, 0, 4.0, 0.04),
+    box(TITLE_SIGN.w, TITLE_SIGN.h, place.titleSign.depth, 0, TITLE_SIGN.y, place.titleSign.z),
   ];
-  if (style === 'classic') {
-    for (const cx of [-4.25, -1.5, 1.5, 4.25]) {
-      trim.push(at(new THREE.CylinderGeometry(0.19, 0.23, H - 0.2, 12), cx, H / 2 + 0.1, 1.15));
-      trim.push(box(0.6, 0.4, 0.6, cx, 0.2, 1.15));
-      trim.push(box(0.6, 0.18, 0.6, cx, H - 0.08, 1.15));
-    }
+  // 현관 기둥 (클래식): 받침·기둥·기둥머리
+  for (const c of place.columns) {
+    trim.push(at(new THREE.CylinderGeometry(0.19, 0.23, H - 0.2, 12), c.x, H / 2 + 0.1, c.z));
+    trim.push(box(0.6, 0.4, 0.6, c.x, 0.2, c.z));
+    trim.push(box(0.6, 0.18, 0.6, c.x, H - 0.08, c.z));
   }
 
-  // 짙은 나무: 문짝, 입간판 판, 차양 받침대
-  const wood = [box(1.7, DOOR_TOP, 0.1, 0, DOOR_TOP / 2, 0.17), at(new THREE.BoxGeometry(0.92, 1.24, 0.06).rotateX(-0.14).rotateY(-0.35), 1.95, 0.62, 1.25)];
+  // 짙은 나무: 문짝, 입간판의 앞판과 뒷판
+  const stand = place.standSign;
+  const standPanel = (side: 1 | -1) =>
+    at(
+      new THREE.BoxGeometry(STAND.w, STAND.h, STAND.thickness)
+        .rotateX(-side * STAND_TILT)
+        .translate(0, STAND_Y, (side * STAND.spread) / 2)
+        .rotateY(stand.rotY),
+      stand.x,
+      0,
+      stand.z,
+    );
+  const wood = [box(1.7, DOOR_TOP, 0.1, 0, DOOR_TOP / 2, 0.17), standPanel(1), standPanel(-1)];
 
   // 불빛: 문 위 반달창, 문에 난 창, 오른쪽 창, 벽등
   const half = new THREE.CircleGeometry(ARCH_R, 16, 0, Math.PI);
@@ -259,17 +281,20 @@ function buildFacade(style: Style) {
     props.push(tinted(box(2.3, 0.22, 0.3, side * WINDOW_X, 0.78, 0.22), '#8a5a3c'));
     props.push(...blobs(side * WINDOW_X, 0.93, 0.24, 6, 2.0, 0.14, ['#5ea35a', '#6fb35f'], 1.7));
     props.push(...blobs(side * WINDOW_X, 1.02, 0.3, 6, 1.8, 0.085, petals, 2.3 + side));
-    // 문 양옆 큰 화분
-    props.push(tinted(at(new THREE.CylinderGeometry(0.36, 0.28, 0.6, 12), side * 4.05, 0.3, 0.6), '#c98f78'));
-    props.push(tinted(at(new THREE.IcosahedronGeometry(0.5, 1), side * 4.05, 1.0, 0.6), '#5ea35a'));
-    props.push(tinted(at(new THREE.IcosahedronGeometry(0.34, 1), side * 4.05, 1.48, 0.6), '#6fb35f'));
     // 벽등 받침과 갓
     props.push(tinted(box(0.08, 0.08, 0.2, side * 1.5, 2.92, 0.14), '#2b2f38'));
     props.push(tinted(at(new THREE.ConeGeometry(0.2, 0.14, 4).rotateY(Math.PI / 4), side * 1.5, 2.95, 0.24), '#2b2f38'));
   }
-  // 입간판 다리, 간판을 비추는 등
-  props.push(tinted(box(0.06, 1.2, 0.5, 1.95, 0.56, 1.05), '#3b2f28'));
-  for (const lx of [-2.4, 2.4]) props.push(tinted(at(new THREE.CylinderGeometry(0.07, 0.11, 0.26, 8).rotateX(0.6), lx, 4.72, 0.3), '#2b2f38'));
+  // 문 양옆 큰 화분
+  for (const pot of place.pots) {
+    props.push(tinted(at(new THREE.CylinderGeometry(0.36, 0.28, 0.6, 12), pot.x, 0.3, pot.z), '#c98f78'));
+    props.push(tinted(at(new THREE.IcosahedronGeometry(0.5, 1), pot.x, 1.0, pot.z), '#5ea35a'));
+    props.push(tinted(at(new THREE.IcosahedronGeometry(0.34, 1), pot.x, 1.48, pot.z), '#6fb35f'));
+  }
+  // 입간판 위쪽 이음쇠, 간판을 비추는 등 (간판 위 가장자리에서 앞으로 내민다)
+  props.push(tinted(at(new THREE.BoxGeometry(STAND.w + 0.04, 0.05, 0.09).rotateY(stand.rotY), stand.x, STAND.h * Math.cos(STAND_TILT) + 0.01, stand.z), '#3b2f28'));
+  const lampZ = place.titleSign.z + place.titleSign.depth / 2 + 0.16;
+  for (const lx of [-2.4, 2.4]) props.push(tinted(at(new THREE.CylinderGeometry(0.07, 0.11, 0.26, 8).rotateX(0.6), lx, TITLE_SIGN.y + TITLE_SIGN.h / 2 + 0.06, lampZ), '#2b2f38'));
 
   const strip = (parts: THREE.BufferGeometry[]) => {
     const g = merge(parts);
@@ -294,6 +319,7 @@ function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
   const cover = useImageTexture(gallery.coverImageUrl, 512);
   const category = getCategory(gallery.category);
   const geo = facadeGeometry(gallery.exterior);
+  const place = facadeProps(gallery.exterior);
   const { lampGlow } = useEnvironment().time;
   return (
     <group position-z={FRONT}>
@@ -312,14 +338,18 @@ function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
       <mesh geometry={geo.props}>
         <meshStandardMaterial vertexColors roughness={0.9} />
       </mesh>
-      {/* 문 앞 디딤돌 */}
-      <mesh position={[0, 0.06, 0.75]} receiveShadow>
-        <boxGeometry args={[2.8, 0.12, 1.2]} />
+      {/* 문 앞 디딤돌: 캐릭터가 올라서도 발이 묻히지 않게 바닥에 깔린 얇은 판으로 둔다 */}
+      <mesh position={[0, 0.02, 0.75]} receiveShadow>
+        <boxGeometry args={[2.8, 0.04, 1.2]} />
         <meshStandardMaterial color="#e3d5c3" map={patternTexture('tiles', 2, 1)} roughness={1} />
       </mesh>
 
-      {/* 제목 간판 */}
-      <TextPlane position={[0, 4.0, 0.1]} size={[6.6, 0.92]} text={{ lines: [gallery.title], color: '#3a2f2a', bg: '#fff8e8', radius: 10, fontSize: 62, border: accent }} />
+      {/* 제목 간판: 긴 이름은 두 줄로 나눈다 */}
+      <TextPlane
+        position={[0, TITLE_SIGN.y, place.titleSign.z + place.titleSign.depth / 2 + 0.01]}
+        size={[6.6, 0.92]}
+        text={{ lines: [gallery.title], color: '#3a2f2a', bg: '#fff8e8', radius: 10, fontSize: 62, border: accent, padX: 26, wrap: 2 }}
+      />
 
       {/* 왼쪽: 대표 작품 진열창 */}
       <mesh position={[-WINDOW_X, WINDOW_Y, 0.11]}>
@@ -337,10 +367,10 @@ function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
       ))}
 
       {/* 입간판: 주제와 작품 수 */}
-      <group position={[1.95, 0, 1.25]} rotation-y={-0.35}>
+      <group position={[place.standSign.x, 0, place.standSign.z]} rotation-y={place.standSign.rotY}>
         <TextPlane
-          position={[0, 0.63, 0.045]}
-          rotation-x={-0.14}
+          position={[0, STAND_Y + Math.sin(STAND_TILT) * (STAND.thickness / 2 + 0.008), STAND.spread / 2 + Math.cos(STAND_TILT) * (STAND.thickness / 2 + 0.008)]}
+          rotation-x={-STAND_TILT}
           size={[0.8, 1.1]}
           text={{
             lines: [category?.name ?? '', `작품 ${gallery.artworks.length}점`, gallery.isOperator ? '운영자 전시관' : gallery.ownerName],
@@ -350,6 +380,8 @@ function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
             radius: 8,
             fontSize: 24,
             subScale: 0.72,
+            padX: 12,
+            wrapSub: 2,
             pxPerUnit: 200,
           }}
         />
@@ -381,21 +413,15 @@ export function VacantLot({ x, z, rotY }: { x: number; z: number; rotY: number }
           <meshStandardMaterial color="#f3ece0" roughness={0.9} />
         </mesh>
       ))}
-      {[-1.2, 1.2].map((px) => (
-        <mesh key={px} position={[px, 0.9, FRONT - 1.4]} castShadow>
-          <boxGeometry args={[0.14, 1.8, 0.14]} />
-          <meshStandardMaterial color="#8a6a48" roughness={0.9} />
-        </mesh>
-      ))}
-      <mesh position={[0, 1.75, FRONT - 1.36]} castShadow>
-        <boxGeometry args={[3.5, 1.4, 0.1]} />
-        <meshStandardMaterial color="#8a6a48" roughness={0.9} />
-      </mesh>
-      <TextPlane
-        position={[0, 1.75, FRONT - 1.3]}
-        size={[3.3, 1.2]}
-        text={{ lines: ['입주 준비 중', '내 전시관을 만들 수 있는 자리'], color: '#4a5d3a', subColor: '#6b7a5e', bg: '#fbf8ee', radius: 10, fontSize: 52, subScale: 0.5 }}
-      />
+      {/* 안내판: 울타리 안쪽에 세운다. 지지대는 판 양옆 */}
+      <group position-z={FRONT - 1.36}>
+        <SignBoard
+          spec={LOT_SIGN}
+          wood="#8a6a48"
+          roof="#6f8f5a"
+          text={{ lines: ['입주 준비 중', '내 전시관을 만들 수 있는 자리'], color: '#4a5d3a', subColor: '#6b7a5e', bg: '#fbf8ee', radius: 10, fontSize: 52, subScale: 0.5, padX: 20 }}
+        />
+      </group>
     </group>
   );
 }

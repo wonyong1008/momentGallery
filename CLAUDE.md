@@ -16,6 +16,8 @@
 - 외부 에셋은 원 제공처에서 CC0 가 확인된 것만 쓰고 `docs/ASSET_LICENSES.md` 에 기록한다 (D-038).
 - 비밀값을 저장소에 넣지 않는다. `.env` 는 Git 에서 제외되고 `.env.example` 에는 로컬 개발용 기본값만 둔다.
 - NPC 는 실제 접속자로 위장하지 않는다 (이름표에 항상 "NPC").
+- 3D 환경을 새로 만들거나 고칠 때의 품질 기준 (D-071): ① 물체끼리 부자연스럽게 겹치지 않는다 ② 글자는 잘리지 않고 읽힌다 ③ 건물·가구를 자연스럽게 놓는다 ④ 캐릭터 이동과 출입구 동선을 막지 않는다 ⑤ 카메라 시점·거리에 따라 중요한 글자나 출입구가 가리지 않는다 ⑥ 공중에 떠 있거나 바닥을 뚫는 물체가 없다 ⑦ 렌더링 성능을 유지한다. 고친 장면에서 `await __audit()` 와 `await __perf()`(전후)를 PC·모바일 크기에서 돌리고, 발견한 문제와 결과를 PROGRESS 에 적는다.
+- 글자가 가릴 때 글자를 다른 물체보다 앞에 그리는 방식(깊이 검사 끄기, renderOrder)으로 해결하지 않는다. 가리는 모델의 위치와 구조를 고친다 (D-068).
 - 그래픽 기준은 `docs/design-references/` 의 시안 — 캐릭터는 `gallery-town-avatar-reference.png`, 환경은 `gallery-town-environment-reference.png` (D-048). 상자만 쌓은 임시 그래픽을 결과물로 내지 않는다. 삼각형·드로우콜이 늘어나는 변경은 `__perf()` 로 전후를 재서 PROGRESS 에 적는다.
 
 ## 코드 구조 요점
@@ -30,6 +32,9 @@
   - 요청 로그: `lib/requestLog.ts` 가 요청마다 한 줄(메서드·경로·상태·시간)을 남긴다. 쿼리 문자열·헤더·본문은 로그에 넣지 않는다 (D-052). 테스트에서는 꺼진다.
   - CORS 는 켜지 않는다. 웹은 개발 서버의 `/api` 프록시로 같은 출처처럼 부른다 (D-026, D-054).
 - `apps/web/src/game/` 은 three.js·React 없이 동작하는 순수 로직이고 단위 테스트 대상이다. 장면의 좌표·충돌체·NPC 경로는 `game/layouts/*` 에서만 정의한다.
+- 3D 글자는 `three/TextPlane.tsx`(벽·판에 붙이는 글자 면)나 `three/SignBoard.tsx`(지지대로 세워 둔 안내판)로만 만든다. 글자를 판 안에 앉히는 계산은 `game/textLayout.ts` 가 한다 (줄 나눔 → 줄임 → 마지막에만 말줄임표, D-069). 길어질 수 있는 글자(전시관·작품 제목, 별명)에는 `wrap`·`wrapSub` 와 여백(`padX`)을 준다. 안내판의 지지대는 판 양옆에 세운다 — 치수는 `game/signboard.ts`.
+- 건물 정면 앞에 놓는 것(현관 기둥, 화분, 입간판, 제목 간판)의 자리는 `game/layouts/common.ts` 의 `facadeProps(양식)` 에서만 정한다. `three/GalleryBuilding.tsx` 의 모양과 광장·거리의 충돌체(`facadeColliders`)가 같은 값을 쓴다 (D-070). 클래식 양식은 벽 앞에 기둥이 있으므로 기둥 뒤에 글자를 두지 않는다.
+- 전시관 내부에서 방의 가운데 줄(x = 0)에는 천장등이 달려 있고 문 위에 이름표가 있다. 이 줄에 매다는 것은 이름표를 가리지 않는 높이로 둔다 (D-072).
 - 전시관 데이터는 `data/galleries.ts` 를 통해서만 읽고 쓴다. 번들 시드로 시작해 API 데이터로 교체되고, 바뀌면 `dataVersion` 이 올라가 장면이 다시 그려진다.
 - 캔버스(R3F) 안에서는 라우터 훅을 쓰지 않는다. 장면 전환은 `game/nav.ts`.
 - 저장 실패를 숨기지 않는다. 서버 응답을 받기 전에 화면에 먼저 반영하는 값(지금은 캐릭터 외형)은 저장 결과를 화면에 보여 준다 (`api/auth.ts` 의 `avatarSync`). 예시 데이터를 보여 주는 중인지와 서버 연결 상태는 `store.ts` 의 `gallerySource`·`serverReachable` 이고 `api/client.ts` 가 갱신한다 (D-060, D-061).
@@ -45,7 +50,10 @@
 
 ## 검증 요령
 
-- 개발 모드 콘솔: `__gt`(플레이어 위치·입력·스토어), `__gl`(렌더러), `await __perf()`(FPS·드로우콜·텍스처 메모리).
+- 개발 모드 콘솔: `__gt`(플레이어 위치·입력·스토어), `__gl`(렌더러), `await __perf()`(FPS·드로우콜·텍스처 메모리), `await __audit()`(글자 면 점검).
+- `__audit()` 는 장면 안의 글자 면마다 `fit`(줄인 배율·줄 수·`truncated`)과, 그 앞 여러 자리에서 쏜 광선이 다른 물체에 막힌 비율(`blockedPct`, 정면만은 `frontBlockedPct`)과 막은 물체(`blockedBy`)를 돌려준다. 걸어 다닐 수 있는 범위만 보려면 `inside: { minX, maxX, minZ, maxZ }`, 실내에서 멀리까지 보려면 `dists: [2, 4, 7, 10, 14, 18], heights: [1.4, 2.3, 3]` 을 준다. 멀리 있는 건물은 세부(간판)를 그리지 않으므로 가까이 간 뒤에 잰다. 캐릭터를 옮길 때는 `__gt.input.moveTarget = { x, z }`(걸어감), 시점은 `__gt.input.camYaw`·`camPitch`·`camDist`.
+- 주소를 바꾸지 않고 장면만 바꾸려면 콘솔에서 `history.pushState({}, '', '/gallery/<id>'); dispatchEvent(new PopStateEvent('popstate'))`. 페이지를 새로 고치지 않으므로 콘솔에 정의해 둔 것이 남는다.
+- 5173·8787 포트를 다른 세션의 개발 서버가 쓰고 있으면 `preview_start {name}` 은 실패한다. 그 서버가 이 저장소에서 떠 있는 것이면(`lsof -a -p <pid> -d cwd`) `preview_start {url: "http://localhost:5173/"}` 로 그대로 붙어 쓴다.
 - 메일 확인: 로컬 메일은 Mailpit(<http://127.0.0.1:8025>, API 는 `/api/v1/messages`)이 받는다. `.env` 에 `SMTP_HOST=127.0.0.1` 이 있어야 하고, 없으면 API 서버 콘솔에 출력된다. API 테스트의 `signUp()` 은 이메일 인증까지 끝난 회원을 돌려준다 (인증 전 상태는 `signUp(app, {}, { verified: false })`).
 - 브라우저 콘솔에서 앱 모듈을 잘못된 주소로 `import()` 하면 모듈이 하나 더 생겨 로그인 상태 처리(401 처리기 등)가 엉킨다. 검증은 화면 조작과 `__gt` 로 한다.
 - API·DB 확인: `curl http://127.0.0.1:8787/api/health` → `{"status":"ok","db":"ok"}` (DB 에 닿지 않으면 503). `.claude/launch.json` 에 `web`(5173)과 `api`(8787) 실행 구성이 있다.

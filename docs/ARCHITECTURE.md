@@ -125,10 +125,12 @@ src/
   api/                 client(fetch 래퍼) · auth(로그인 상태)
   data/                types · categories · galleries(전시관 캐시) · seed/galleries.json
   game/                collision · input · controls · nav · galleryExit · quality · playerState · rng · decorate(꾸미기 임시 상태·위에서 보기 카메라 계산)
-    layouts/           plaza / street / gallery 의 좌표·충돌체·NPC 경로
+                       textLayout(3D 글자를 판 안에 앉히기: 줄 나눔·줄임) · signboard(세워 둔 안내판의 치수)
+    layouts/           plaza / street / gallery 의 좌표·충돌체·NPC 경로. common 의 facadeProps 가 건물 앞 기둥·화분·입간판·간판의 자리
     npc/npcSim.ts      NPC 유한 상태 머신
   three/               Player · DecorCamera · CharacterCrowd · NpcCrowd · GalleryBuilding · Gate · Scenery · Instanced
-                       TextPlane · textTexture · proceduralTextures · useSurface · useImageTexture
+                       TextPlane · SignBoard · textTexture · proceduralTextures · useSurface · useImageTexture
+  dev/textAudit.ts     개발 모드 전용 점검(`__audit()`): 글자 면이 잘리거나 가리는지. 배포 번들에 들어가지 않음
   scenes/              PlazaScene · StreetScene · GalleryScene · galleryThemes
   ui/                  Hud · Panels · AccountPanel · DecoratePanel · Lightbox · Joystick
 ```

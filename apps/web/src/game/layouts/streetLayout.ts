@@ -2,7 +2,7 @@
 // 양옆에 3개씩, 총 6개 부지가 있고 해당 주제의 전시관이 앞에서부터 채워진다.
 import { listGalleriesByCategory } from '../../data/galleries';
 import type { CategoryId, Gallery } from '../../data/types';
-import { BUILDING, link, type SceneLayout, type Spawn, type Waypoint } from './common';
+import { BUILDING, facadeColliders, link, type SceneLayout, type Spawn, type Waypoint } from './common';
 
 export const STREET = { halfWidth: 7, minZ: -3, maxZ: 54, lotCount: 6, lotSpacing: 14, firstLotZ: 12 };
 const BUILDING_FRONT_X = 7.5;
@@ -90,6 +90,8 @@ export function buildStreetLayout(category: CategoryId): StreetLayout {
       ...lots
         .filter((l) => l.gallery)
         .map((l) => ({ type: 'box' as const, x: l.x, z: l.z, hw: BUILDING.width / 2, hd: BUILDING.depth / 2, rot: l.rotY })),
+      // 건물 앞의 기둥·화분·입간판: 길 안쪽까지 나와 있으므로 지나가지 못하게 한다.
+      ...lots.filter((l) => l.gallery).flatMap((l) => facadeColliders(l, l.gallery!.exterior)),
       ...benches.map((b) => ({ type: 'box' as const, x: b.x, z: b.z, hw: 1.1, hd: 0.45, rot: b.rotY, low: true })),
     ],
     waypoints,

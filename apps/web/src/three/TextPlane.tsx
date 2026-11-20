@@ -19,7 +19,7 @@ export function TextPlane({ size, text, ...rest }: Props) {
   useEffect(() => () => texture.dispose(), [texture]);
 
   return (
-    <mesh {...rest}>
+    <mesh {...rest} userData={{ text: text.lines }}>
       <planeGeometry args={size} />
       <meshBasicMaterial map={texture} transparent toneMapped={false} />
     </mesh>

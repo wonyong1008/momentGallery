@@ -30,6 +30,11 @@ const METAL = { roughness: 0.45, metalness: 0.7 } as const;
 const BAY_Z = [-3, 3];
 const BAY_BACK_X = 0;
 const PENDANT_Z = [-6, 0, 6];
+/**
+ * 천장등은 방 한가운데 줄에 매달려 있어, 낮게 달면 문 위의 전시관 이름표(같은 줄)를 가린다.
+ * 등의 윗면을 천장 보의 아랫면(천장에서 0.47m) 높이에 맞춰 짧게 단다.
+ */
+const PENDANT_TOP = 0.47;
 /** 꾸미기 모드에서 고른 작품과 옮길 수 있는 자리를 나타내는 색 */
 const PICKED = '#ffb020';
 const TARGET = '#7fe0c3';
@@ -157,9 +162,9 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
         </mesh>
         <TextPlane position={[0, 3.2, 0.03]} size={[1.5, 0.4]} text={{ lines: ['나가는 문'], color: '#ffffff', bg: '#2f9a62', radius: 8, fontSize: 34 }} />
         <TextPlane
-          position={[0, 4.12, 0.03]}
+          position={[0, 3.98, 0.03]}
           size={[6, 1]}
-          text={{ lines: [gallery.title, `만든 이 · ${gallery.ownerName}`], color: theme.plaque.text, subColor: theme.plaque.text, bg: theme.plaque.bg, radius: 12, fontSize: 56, subScale: 0.42 }}
+          text={{ lines: [gallery.title, `만든 이 · ${gallery.ownerName}`], color: theme.plaque.text, subColor: theme.plaque.text, bg: theme.plaque.bg, radius: 12, fontSize: 56, subScale: 0.42, padX: 28, wrap: 2 }}
         />
       </group>
 
@@ -505,43 +510,43 @@ function Lighting({ theme, slots, realLights, hideCeiling }: { theme: GalleryThe
             </group>
           ) : (
             <group key={z} position={[0, 0, z]}>
-              <mesh position-y={H - 0.5}>
-                <cylinderGeometry args={[0.012, 0.012, 1, 5]} />
+              <mesh position-y={H - (theme.pendant === 'chandelier' ? 0.75 : PENDANT_TOP) / 2}>
+                <cylinderGeometry args={[0.012, 0.012, theme.pendant === 'chandelier' ? 0.75 : PENDANT_TOP, 5]} />
                 <meshStandardMaterial color="#1b1b1d" {...METAL} />
               </mesh>
               {theme.pendant === 'chandelier' ? (
                 <>
                   {/* 금빛 고리에 전구 여섯 개 */}
-                  <mesh position-y={H - 1.05} rotation-x={Math.PI / 2}>
+                  <mesh position-y={H - 0.75} rotation-x={Math.PI / 2}>
                     <torusGeometry args={[0.5, 0.03, 6, 24]} />
                     <meshStandardMaterial color="#c9a45c" roughness={0.35} metalness={0.8} />
                   </mesh>
                   {[0, 1, 2, 3, 4, 5].map((i) => (
-                    <mesh key={i} position={[Math.sin((i / 6) * Math.PI * 2) * 0.5, H - 0.95, Math.cos((i / 6) * Math.PI * 2) * 0.5]}>
+                    <mesh key={i} position={[Math.sin((i / 6) * Math.PI * 2) * 0.5, H - 0.65, Math.cos((i / 6) * Math.PI * 2) * 0.5]}>
                       <sphereGeometry args={[0.085, 10, 8]} />
                       <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
                     </mesh>
                   ))}
                 </>
               ) : theme.pendant === 'sphere' || theme.pendant === 'globe' ? (
-                <mesh position-y={H - 1.35}>
+                <mesh position-y={H - PENDANT_TOP - 0.3}>
                   <sphereGeometry args={[0.3, 20, 14]} />
                   {/* sphere 는 엮은 갓(줄무늬), globe 는 젖빛 유리구 */}
                   <meshBasicMaterial key={theme.pendant} color={theme.lightColor} map={theme.pendant === 'sphere' ? stripes : null} toneMapped={false} />
                 </mesh>
               ) : (
                 <>
-                  <mesh position-y={H - 1.15}>
+                  <mesh position-y={H - PENDANT_TOP - 0.2}>
                     <cylinderGeometry args={[0.2, 0.26, 0.4, 14]} />
                     <meshStandardMaterial color="#1b1b1d" {...METAL} />
                   </mesh>
-                  <mesh position-y={H - 1.36} rotation-x={Math.PI / 2}>
+                  <mesh position-y={H - PENDANT_TOP - 0.41} rotation-x={Math.PI / 2}>
                     <circleGeometry args={[0.24, 14]} />
                     <meshBasicMaterial color={theme.lightColor} toneMapped={false} />
                   </mesh>
                 </>
               )}
-              <sprite position-y={theme.pendant === 'chandelier' ? H - 1.0 : H - 1.35} scale={theme.pendant === 'chandelier' ? [3.4, 3.4, 1] : [2.6, 2.6, 1]}>
+              <sprite position-y={theme.pendant === 'chandelier' ? H - 0.7 : H - PENDANT_TOP - 0.3} scale={theme.pendant === 'chandelier' ? [3.4, 3.4, 1] : [2.6, 2.6, 1]}>
                 <spriteMaterial map={glow} color={theme.lightColor} transparent opacity={0.45} depthWrite={false} blending={THREE.AdditiveBlending} />
               </sprite>
             </group>
@@ -752,16 +757,20 @@ function ArtFrame({ artwork, slot, slotIndex, theme, view, picked, target, onOpe
           {/* key 로 재질을 새로 만든다: 이미 만들어진 재질에 map 만 끼워 넣으면 셰이더가 다시 컴파일되지 않는다. */}
           <meshBasicMaterial key={image ? 'loaded' : 'empty'} map={image?.texture ?? null} color={image ? '#ffffff' : '#cfcac0'} toneMapped={false} />
         </mesh>
+        {/* 작품 명패: 긴 제목은 두 줄로 나누고, 그래도 넘치면 글자를 줄인다 */}
         <TextPlane
-          position={[0, -h / 2 - 0.34 - border / 2, 0.085]}
-          size={[1.5, 0.3]}
-          text={{ lines: [artwork.title || '제목 없음'], color: theme.plaque.text, bg: theme.plaque.bg, radius: 6, fontSize: 22, bold: false }}
+          position={[0, -h / 2 - 0.36 - border / 2, 0.085]}
+          size={PLAQUE.size}
+          text={{ lines: [artwork.title || '제목 없음'], color: theme.plaque.text, bg: theme.plaque.bg, radius: 10, fontSize: PLAQUE.fontSize, bold: false, padX: 18, wrap: 2, pxPerUnit: PLAQUE.pxPerUnit }}
         />
       </group>
       {view === 'top' && <SlotCard slot={slot} slotIndex={slotIndex} image={image} title={artwork.title || '제목 없음'} state={picked ? 'picked' : target ? 'target' : 'idle'} onPick={onOpen} />}
     </>
   );
 }
+
+/** 작품 명패의 크기(m)와 글자. 글자 높이는 약 0.17m 로 감상 자리(2.4m 앞)에서 읽힌다 */
+const PLAQUE = { size: [1.9, 0.36] as [number, number], fontSize: 34, pxPerUnit: 200 };
 
 // ── 꾸미기 모드의 자리 표시 ─────────────────────────────
 /** 자리 카드: 벽에서 떨어진 거리, 카드와 그림의 크기(m) */

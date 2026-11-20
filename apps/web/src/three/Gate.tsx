@@ -53,9 +53,9 @@ export function Gate({ x, z, rotY, label, sub, color }: Props) {
         <torusGeometry args={[3.2, 0.3, 10, 28, Math.PI]} />
         <meshStandardMaterial color={color} roughness={0.7} />
       </mesh>
-      {/* 걸린 간판 (앞뒤 양면) */}
+      {/* 간판 (앞뒤 양면): 양쪽 기둥에 물려 있는 가로판. 기둥 안쪽 면(±2.7)보다 조금 길게 해 기둥에 닿게 한다 */}
       <mesh position-y={4.55} castShadow>
-        <boxGeometry args={[4.9, 1.35, 0.2]} />
+        <boxGeometry args={[5.5, 1.35, 0.2]} />
         <meshStandardMaterial color={color} roughness={0.8} />
       </mesh>
       <TextPlane position={[0, 4.55, 0.11]} size={[4.7, 1.2]} text={sign} />

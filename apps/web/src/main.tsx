@@ -38,6 +38,11 @@ if (import.meta.env.DEV) {
     Object.assign(window, { __gt: { player: player.playerPosition, input: inputModule.input, store: store.useGame } });
     // 성능 측정: 약 2.5초 동안의 평균 FPS 와 렌더러 통계, 장면이 쓰는 텍스처의 추정 GPU 메모리(MB)
     Object.assign(window, {
+      // 글자 면 점검: 잘린 글자와, 여러 시점에서 다른 물체에 가리는 간판·안내판·명패를 찾는다 (dev/textAudit.ts)
+      __audit: async (opts?: import('./dev/textAudit').TextAuditOptions) => {
+        const { auditTexts } = await import('./dev/textAudit');
+        return auditTexts((window as unknown as { __scene: import('three').Scene }).__scene, opts);
+      },
       __perf: async () => {
         const w = window as unknown as { __gl: import('three').WebGLRenderer; __scene: import('three').Scene };
         const fps = await new Promise<number | string>((resolve) => {

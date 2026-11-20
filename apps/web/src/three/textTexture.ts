@@ -1,6 +1,7 @@
 // 캔버스에 글자를 그려 텍스처로 만든다.
 // 웹폰트/3D 폰트 파일을 내려받지 않고 시스템 글꼴로 한글을 표시하기 위한 방법.
 import * as THREE from 'three';
+import { layoutText } from '../game/textLayout';
 
 export interface TextTextureOptions {
   lines: string[];
@@ -16,16 +17,17 @@ export interface TextTextureOptions {
   radius?: number;
   border?: string | null;
   bold?: boolean;
+  /** 판 가장자리와 글자 사이의 여백(px). 기본은 좌우 14 */
+  padX?: number;
+  padY?: number;
+  /** 첫 줄이 길 때 나눌 수 있는 최대 줄 수 (기본 1). 넘치는 글자는 줄을 나누고 크기를 줄여 판 안에 넣는다 */
+  wrap?: number;
+  /** 나머지 줄이 가장 작은 크기로도 넘칠 때 한 줄을 나눌 수 있는 최대 줄 수 (기본 1) */
+  wrapSub?: number;
 }
 
 const FONT = '"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif';
-
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let t = text;
-  while (t.length > 1 && ctx.measureText(`${t}…`).width > maxWidth) t = t.slice(0, -1);
-  return `${t}…`;
-}
+const fontOf = (px: number, bold: boolean) => `${bold ? '700' : '500'} ${px}px ${FONT}`;
 
 export function makeTextTexture(o: TextTextureOptions): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -48,23 +50,29 @@ export function makeTextTexture(o: TextTextureOptions): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  const size = o.fontSize ?? Math.floor(o.height * 0.5);
-  const sub = size * (o.subScale ?? 0.6);
-  const heights = o.lines.map((_, i) => (i === 0 ? size : sub) * 1.25);
-  const total = heights.reduce((a, b) => a + b, 0);
-  let y = (o.height - total) / 2;
+  // 글자는 판을 넘지 않게 앉힌다: 줄 나누기 → 크기 줄이기 → (그래도 안 되면) 말줄임표. 계산은 game/textLayout.ts
+  const padX = o.padX ?? 14;
+  const layout = layoutText(
+    { lines: o.lines, width: o.width, height: o.height, fontSize: o.fontSize ?? Math.floor(o.height * 0.5), subScale: o.subScale, bold: o.bold, padX, padY: o.padY, wrap: o.wrap, wrapSub: o.wrapSub },
+    (text, px, bold) => {
+      ctx.font = fontOf(px, bold);
+      return ctx.measureText(text).width;
+    },
+  );
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  o.lines.forEach((line, i) => {
-    const px = i === 0 ? size : sub;
-    ctx.font = `${i === 0 && o.bold !== false ? '700' : '500'} ${px}px ${FONT}`;
-    ctx.fillStyle = i === 0 ? (o.color ?? '#222') : (o.subColor ?? o.color ?? '#222');
-    ctx.fillText(fitText(ctx, line, o.width - 28), o.width / 2, y + heights[i] / 2);
-    y += heights[i];
-  });
+  for (const row of layout.rows) {
+    ctx.font = fontOf(row.size, row.bold);
+    ctx.fillStyle = row.primary ? (o.color ?? '#222') : (o.subColor ?? o.color ?? '#222');
+    // 마지막 인자(최대 폭)는 글꼴 차이로 계산이 조금 어긋났을 때의 안전장치다.
+    ctx.fillText(row.text, o.width / 2, row.y, o.width - padX * 2);
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  // 비스듬히 볼 때도 글자가 뭉개지지 않게 한다 (렌더러가 지원하는 값까지만 적용된다).
+  tex.anisotropy = 8;
+  // 점검용: 글자를 얼마나 줄였는지, 잘린 줄이 있는지 (개발 모드의 __audit() 가 읽는다)
+  tex.userData.fit = { scale: Math.round(layout.scale * 100) / 100, subScale: Math.round(layout.subScale * 100) / 100, rows: layout.rows.length, truncated: layout.truncated };
   return tex;
 }

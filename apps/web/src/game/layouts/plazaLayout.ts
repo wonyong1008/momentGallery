@@ -4,7 +4,8 @@ import { CATEGORIES } from '../../data/categories';
 import { listGalleriesByCategory } from '../../data/galleries';
 import type { Category, Gallery } from '../../data/types';
 import type { Collider } from '../collision';
-import { BUILDING, link, type SceneLayout, type Spawn, type Waypoint } from './common';
+import { INFO_SIGN, signBoardParts } from '../signboard';
+import { BUILDING, facadeColliders, link, type SceneLayout, type Spawn, type Waypoint } from './common';
 
 export const PLAZA_RADIUS = 30;
 export const FOUNTAIN_RADIUS = 3.6;
@@ -93,6 +94,7 @@ function build(): PlazaLayout {
       hd: BUILDING.depth / 2,
       rot: facingCenter(ba),
     });
+    colliders.push(...facadeColliders({ ...center, rotY: facingCenter(ba) }, gallery.exterior));
   });
 
   // 가로등과 벤치: 자리 사이(15° 어긋난 각도)에 번갈아 둔다.
@@ -111,7 +113,6 @@ function build(): PlazaLayout {
     }
   }
 
-  // 분수와 안쪽 산책로 사이: 시작 지점에서 정면 왼쪽에 보인다.
   // 돌 화단: 건물과 게이트 사이(15° 어긋난 각도), 건물 앞줄보다 조금 안쪽
   const planters: PlazaProp[] = [];
   for (let i = 0; i < SLOT_COUNT; i++) {
@@ -121,8 +122,11 @@ function build(): PlazaLayout {
     colliders.push({ type: 'circle', ...p, r: 1.7, low: true });
   }
 
-  const infoSign: PlazaProp = { x: -2.7, z: 5.0, rotY: 0.3 };
-  colliders.push({ type: 'circle', x: infoSign.x, z: infoSign.z, r: 0.6, low: true });
+  // 안내 표지판: 분수와 안쪽 산책로(NPC 가 도는 r=8 고리) 사이, 시작 지점에서 정면 왼쪽에 보인다.
+  // 판이 길어서(약 3.8m) 양 끝이 분수 쪽 통로와 NPC 경로를 막지 않도록 고리와 거의 나란히 놓는다.
+  const infoSign: PlazaProp = { ...polar(-0.42, 6.1), rotY: -0.08 };
+  const signFoot = signBoardParts(INFO_SIGN).footprint;
+  colliders.push({ type: 'box', x: infoSign.x, z: infoSign.z, hw: signFoot.hw, hd: signFoot.hd + 0.04, rot: infoSign.rotY, low: true });
 
   // NPC 이동 그래프: 안쪽 링(분수 주변) / 중간 링 / 바깥 지점(건물·게이트 앞)
   const waypoints: Waypoint[] = [];
