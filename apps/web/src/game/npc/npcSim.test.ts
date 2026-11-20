@@ -472,4 +472,27 @@ describe('NpcSim — 전시관 내부', () => {
     );
     expect(nearest).toBeGreaterThan(0.9);
   });
+
+  it('같은 전시관의 다른 실제 사용자가 감상 중인 자리 곁에도 서지 않는다 (D-136)', () => {
+    const gallery = getGallery('shores')!;
+    const layout = layoutOf(gallery);
+    const frames = galleryFrames(gallery);
+    const first = frames[gallery.artworks[0].id] ?? legacyPlacement(0)!;
+    // 내 캐릭터는 문 앞에, 다른 실제 사용자는 첫 작품의 한가운데 앞에 서 있다
+    const me = { x: 0, z: 8.5 };
+    const other = viewPoint(frameSpot(first), first.size);
+    const sim = new NpcSim(layout, 4, 8);
+    let nearest = Infinity;
+    for (let i = 0; i < 300 / DT; i++) {
+      sim.update(DT, me, [other]);
+      for (const n of sim.npcs) {
+        if (n.hidden || n.state === 'WALK') continue;
+        nearest = Math.min(nearest, Math.hypot(n.x - other.x, n.z - other.z));
+      }
+    }
+    expect(nearest).toBeGreaterThan(0.9);
+    // NPC 는 그대로 이 브라우저 안의 것이다: 인원이 바뀌지 않고 모두 actor 가 npc 다
+    expect(sim.npcs).toHaveLength(4);
+    expect(sim.npcs.every((n) => n.actor === 'npc')).toBe(true);
+  });
 });

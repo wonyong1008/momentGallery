@@ -4,6 +4,7 @@ import { CHAR } from '../game/characterDims';
 import { NPC_LABEL_DISTANCE, NPC_VIEWING_LABEL_DISTANCE, npcCount } from '../game/npc/population';
 import { NpcSim, type NpcStage } from '../game/npc/npcSim';
 import { playerPosition } from '../game/playerState';
+import { remotePoints } from '../net/presence';
 import { useQuality } from '../store';
 import { CharacterCrowd } from './CharacterCrowd';
 import { makeTextTexture } from './textTexture';
@@ -94,7 +95,8 @@ export function NpcCrowd({ stage, count, seed }: Props) {
       const behind = dx * fx + dz * fz < -3;
       npc.far = behind || Math.hypot(npc.x - playerPosition.x, npc.z - playerPosition.z) > detailDistance;
     }
-    sim.update(dt, playerPosition);
+    // 같은 전시관에 있는 다른 실제 사용자도 내 캐릭터처럼 비켜 걷는다 (전시관 밖에서는 빈 목록이다)
+    sim.update(dt, playerPosition, remotePoints);
     if (!DEBUG_LABELS) return;
     sim.npcs.forEach((npc, i) => {
       const label = labels.current[i];

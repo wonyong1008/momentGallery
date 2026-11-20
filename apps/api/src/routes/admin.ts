@@ -1,5 +1,6 @@
 // 관리자 API (/api/admin/*). 모든 요청이 requireAdmin 을 지난다 — 로그인 전 401, 관리자가 아니면 403 (D-105).
 // 관리자를 만들거나 역할을 바꾸는 API, 조치 이력을 고치거나 지우는 API 는 두지 않는다.
+import { realtime } from '../realtime/socket';
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -36,6 +37,22 @@ export function adminRoutes() {
 
   /** 대시보드: 회원·전시관·작품 수, 오늘 방문, 7·30일 추이, 많이 방문한 전시관, 많이 조회된 작품 (기준: docs/ANALYTICS.md) */
   app.get('/overview', async (c) => c.json(await overview()));
+
+  /**
+   * 실시간 접속 현황 (D-134): 지금 연결된 실제 사람과 Room. 서버 메모리의 값이라 서버를 다시 켜면 0 에서 시작한다.
+   * 누적 방문 수(gallery_daily_stats.visits)와는 다른 지표다 — 여기는 "지금 이 순간"이다. NPC 는 서버에 없어 세지 않는다.
+   */
+  app.get('/realtime', (c) => {
+    const stats = realtime.stats();
+    const mem = process.memoryUsage();
+    const mb = (n: number) => Math.round((n / 1024 / 1024) * 10) / 10;
+    return c.json({
+      enabled: stats !== null,
+      ...(stats ?? { connections: 0, players: 0, members: 0, guests: 0, rooms: [], sentMessages: 0, sentBytes: 0, receivedMessages: 0 }),
+      memory: { rssMB: mb(mem.rss), heapUsedMB: mb(mem.heapUsed) },
+      uptimeSeconds: Math.round(process.uptime()),
+    });
+  });
 
   app.get('/users', zValidator('query', z.object({ ...paging, q, role: z.enum(['user', 'admin', 'operator']).optional() }), onInvalid), async (c) => c.json(await listUsers(c.req.valid('query'))));
 

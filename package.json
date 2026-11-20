@@ -1,7 +1,7 @@
 {
   "name": "gallery-town",
   "private": true,
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Gallery Town — 브라우저 기반 3D 소셜 전시관 플랫폼 MVP",
   "workspaces": [
     "apps/*",
@@ -26,6 +26,7 @@
     "seed:photos": "npm run seed:photos -w @gallery-town/api",
     "admin:grant": "npm run admin:grant -w @gallery-town/api --",
     "admin:revoke": "npm run admin:revoke -w @gallery-town/api --",
-    "analytics:prune": "npm run analytics:prune -w @gallery-town/api"
+    "analytics:prune": "npm run analytics:prune -w @gallery-town/api",
+    "rt:bots": "npm run rt:bots -w @gallery-town/api --"
   }
 }

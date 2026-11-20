@@ -4,6 +4,7 @@ import { useAuth } from '../api/auth';
 import { fetchGallery } from '../data/galleries';
 import { noteInterest } from '../data/interests';
 import { facedArtwork, ViewDwellTracker, type ViewTarget } from '../game/artViewing';
+import { visitDecision } from '../game/visitTracking';
 import { playerPosition } from '../game/playerState';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
@@ -24,6 +25,8 @@ import { DecorCamera } from '../three/DecorCamera';
 import { FurnitureLayer } from '../three/FurnitureLayer';
 import { galleryVisitorCount } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
+import { RemotePlayers } from '../three/RemotePlayers';
+import { connectRoom, usePresence } from '../net/presence';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { glowTexture, patternTexture, playBadgeTexture, windowViewTexture } from '../three/proceduralTextures';
 import { TextPlane } from '../three/TextPlane';
@@ -59,6 +62,9 @@ const pickCursor = {
     document.body.style.cursor = '';
   },
 };
+
+/** 전시관 ID → 예약해 둔 이탈 알림 (타이머). 장면이 정리된 바로 뒤에 같은 전시관이 다시 뜨면 취소한다 */
+const pendingExits = new Map<string, number>();
 
 /** 꾸미기 모드에서 바닥을 누르면 고른 작품을 놓는다 (화면을 끌다가 뗀 것은 누른 것으로 보지 않는다). */
 function dropSelection(e: ThreeEvent<MouseEvent>): void {
@@ -112,32 +118,60 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
   const ghost = placing ? { item: placing.item, ok: !placing.issue } : furnitureDrag ? { item: furnitureDrag.item, ok: !furnitureDrag.issue } : null;
   // 둘러보기 카메라가 들어가지 않는 키 큰 가구 (꾸미는 중인 배치 기준)
   const tallColliders = useMemo(() => furnitureColliders(allFurniture).filter((c) => !c.low), [allFurniture]);
-  // 들어온 것을 알린다 (실제 방문 수, D-101): 주인의 방문과 같은 사람의 30분 안 재방문은 서버가 거른다. 예시 데이터일 때는 알리지 않는다.
-  // 관심 주제는 이 브라우저에만 기억한다 (내 전시관은 빼고).
+  // 들어온 것을 알린다 (실제 방문 수, D-101): 주인의 방문과 같은 사람의 30분 안 재방문은 서버가 거른다.
+  // 장면이 뜨는 순간이 아니라 "서버의 전시관인지·로그인했는지"가 정해진 뒤에 판단한다 (D-135) —
+  // 주소로 바로 열거나 새로 고친 큐레이터 전시관은 번들 예시로 먼저 그려지기 때문이다. 어느 길로 들어와도 기준이 같다.
   // 나갈 때(다른 장면으로 가기, 탭 닫기·새로 고침)는 이탈을 알린다 — 체류 시간은 서버가 입장 기록에서 잰다 (D-108).
+  const source = useGame((s) => s.gallerySource);
+  const authReady = useAuth((s) => s.ready);
+  const isOwner = useAuth((s) => s.user?.id === gallery.ownerId);
+  const visit = visitDecision({ source, authReady, userId: isOwner ? gallery.ownerId : null, ownerId: gallery.ownerId });
   useEffect(() => {
-    const me = useAuth.getState().user;
-    if (me?.id === gallery.ownerId) {
+    if (visit === 'wait') return;
+    if (visit === 'owner') {
       // 내 전시관: 숨긴 작품과 관리자 조치 안내까지 담긴 주인용 응답으로 바꿔 둔다 (거리·광장에서 받은 것은 공개용이다)
-      if (useGame.getState().gallerySource === 'server') void fetchGallery(gallery.id);
+      void fetchGallery(gallery.id);
       return;
     }
-    noteInterest(gallery.category);
-    if (useGame.getState().gallerySource !== 'server') return;
-    void api.event({ type: 'gallery_enter', galleryId: gallery.id }).catch(() => {});
+    // 방금 나간다고 예약해 둔 같은 전시관이면(개발 모드의 StrictMode 가 effect 를 한 번 더 돌린 것) 나간 것이 아니다 — 예약만 취소한다.
+    // 이것이 없으면 개발 모드에서 들어오자마자 체류 0초의 이탈이 남는다
+    const pending = pendingExits.get(gallery.id);
+    if (pending !== undefined) {
+      window.clearTimeout(pending);
+      pendingExits.delete(gallery.id);
+    } else void api.event({ type: 'gallery_enter', galleryId: gallery.id }).catch(() => {});
     let left = false;
     const leave = () => {
       if (left) return;
       left = true;
       sendEventOnUnload({ type: 'gallery_exit', galleryId: gallery.id });
     };
+    // 탭을 닫거나 새로 고칠 때는 바로 보낸다 (문서가 사라진다)
     window.addEventListener('pagehide', leave);
     return () => {
       window.removeEventListener('pagehide', leave);
-      leave();
+      // 다른 장면으로 갈 때: 바로 뒤에 같은 전시관으로 다시 들어오지 않으면 이탈이다
+      pendingExits.set(
+        gallery.id,
+        window.setTimeout(() => {
+          pendingExits.delete(gallery.id);
+          leave();
+        }, 0),
+      );
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gallery.id]);
+  }, [gallery.id, visit]);
+  // 실시간: 이 전시관의 Room 에 잇는다 (D-129). 서버의 전시관이고 로그인 확인이 끝난 뒤에 — 내가 누구인지는 서버가 세션으로 정한다.
+  // 로그인·로그아웃하면 신원이 바뀌므로 다시 잇는다. 방문 통계와는 별개다 (잇는다고 방문이 세어지지 않는다).
+  const myId = useAuth((s) => s.user?.id ?? null);
+  const presenceRetry = usePresence((s) => s.retry);
+  useEffect(() => {
+    if (source !== 'server' || !authReady) return;
+    return connectRoom(gallery.id);
+  }, [gallery.id, source, authReady, myId, presenceRetry]);
+  // 관심 주제는 이 브라우저에만 기억한다 (내 전시관은 빼고). 서버 연결과 무관하다
+  useEffect(() => {
+    if (authReady && !isOwner) noteInterest(gallery.category);
+  }, [gallery.id, gallery.category, authReady, isOwner]);
   // 꾸미는 사이 전시관이 바뀌면(작품을 올리고 내림, 테마 변경) draft 를 새 작품 목록과 벽 구조에 맞춘다.
   useEffect(() => {
     useGame.getState().syncDecor(gallery);
@@ -295,6 +329,8 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
       {!view && <ArtViewTracker gallery={gallery} />}
       {/* 꾸미는 동안에는 관람객을 숨긴다: 저장 전 가구를 지나가거나 위에서 보기의 카드·가구와 겹쳐 보이지 않게 한다 */}
       {!view && <NpcCrowd stage={layout} count={galleryVisitorCount(gallery.artworks.length)} seed={hashString(gallery.id) % 1000} />}
+      {/* 같은 전시관에 들어와 있는 다른 실제 사용자. 꾸미는 동안에는 NPC 처럼 숨긴다 (내 연결은 그대로 둔다) */}
+      {!view && <RemotePlayers />}
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} indoorCeiling={H - 0.45} paused={view !== null} hideWhilePaused={view === 'free'} />
       {view && <DecorCamera view={view} room={ROOM} bounds={layout.bounds} colliders={tallColliders} />}
       {view && <FrameDragger view={view} />}

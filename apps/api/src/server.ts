@@ -7,6 +7,7 @@ import { env } from './env';
 import { createConsoleMailer, createSmtpMailer, withFallback, type Mailer } from './lib/mailer';
 import { createLocalStorage } from './lib/storage';
 import { createYouTubeLookup } from './lib/youtube';
+import { attachRealtime } from './realtime/socket';
 
 if (env.isProduction && !env.SMTP_HOST) {
   throw new Error('NODE_ENV=production 에서는 SMTP_HOST 가 필요합니다 (콘솔 메일러는 개발 전용).');
@@ -25,6 +26,9 @@ const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (
   console.log(`Gallery Town API — http://${info.address}:${info.port}  (${env.NODE_ENV}, 메일: ${env.SMTP_HOST ? `SMTP ${env.SMTP_HOST}:${env.SMTP_PORT}` : '콘솔 출력'})`);
 });
 
+// 실시간 Room: 같은 HTTP 서버가 /api/realtime 의 WebSocket 연결을 받는다 (D-129). 서버 한 대의 메모리에 둔다
+const rt = attachRealtime(server as import('node:http').Server);
+
 // 보존 기간이 지난 행동 이벤트 원본과 방문자 소금을 지운다: 켤 때 한 번, 그 뒤 하루에 한 번 (D-107)
 const prune = () =>
   pruneAnalytics().then(
@@ -35,6 +39,7 @@ void prune();
 setInterval(() => void prune(), 24 * 3600_000).unref();
 
 function shutdown() {
+  void rt.close();
   server.close(() => {
     void pool.end().finally(() => process.exit(0));
   });

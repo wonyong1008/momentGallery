@@ -17,6 +17,8 @@ export * from './admin';
 export * from './social';
 // 작품의 미디어 유형 (사진·YouTube 영상), YouTube 주소·썸네일·플레이어 규칙 (D-121~D-127)
 export * from './media';
+// 실시간 멀티플레이: Room 규칙, 메시지 모양과 검증, 움직임 보간 (D-129~D-136)
+export * from './realtime';
 import type { ArtworkStatus } from './admin';
 import type { ArtworkKind, ArtworkVideo } from './media';
 // 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소

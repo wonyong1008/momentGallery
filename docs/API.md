@@ -320,16 +320,37 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 대댓글·댓글 수정·멘션·알림, 작품별 댓글 허용 설정, 회원 정지·전시관 단위 숨김, 소유자용 통계 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
 
-## 실시간 (WebSocket) — 계획, 미구현
+## 실시간 (WebSocket, 0.14.0, D-129~D-136)
 
-Room ID 는 경로와 같습니다: `plaza`, `street:{category}`, `gallery:{id}`. 서버는 같은 Room 안에서만 중계합니다. 거리 Room 은 입장할 때 서버가 정한 거리 배정 ID(`<주제>:<기간>`, D-100)를 함께 알려 주어, 같은 Room 의 사람들이 같은 건물 배치를 봅니다.
+같은 전시관에 들어와 있는 실제 사용자끼리 서로의 캐릭터를 봅니다. 규칙·메시지 모양은 `packages/shared/src/realtime.ts`.
+
+**연결**: `GET /api/realtime?gallery=<전시관 ID>` 를 WebSocket 으로 올립니다. 연결 하나가 전시관(Room) 하나입니다 — 광장·거리는 잇지 않습니다. 세션 쿠키가 있으면 회원, 없으면 손님입니다.
+
+| 연결을 받기 전의 확인 | 실패하면 |
+| --- | --- |
+| `Origin` 이 허용 목록(`WEB_ORIGIN`)에 있음 | 403 (WebSocket 으로 올리지 않음) |
+| 전시관이 있고 그 사람이 볼 수 있음 (`canView`: 비공개는 주인만, 링크 공개는 누구나) | 404 — 없는 전시관과 같은 답 |
+| 한 접속 주소의 연결 24개 이하, Room 인원 30명 이하 | 연결을 받은 뒤 닫기 코드 4007(`busy`) / 4006(`full`) |
+
+**메시지** (모두 JSON 글자, 2KB 이하):
 
 | 방향 | 메시지 | 내용 |
 | --- | --- | --- |
-| C→S | `join` | `{ room }` — 이름과 외형은 세션의 사용자 정보에서 가져옴 |
-| S→C | `welcome` | `{ id, peers: [{ id, name, avatar, x, z, yaw, state }] }` |
-| C→S | `move` | `{ x, z, yaw, state }` — 움직일 때만, 초당 최대 5회 |
-| S→C | `peer` | `{ id, x, z, yaw, state }` |
-| S→C | `joined` / `left` | `{ id, name, avatar }` / `{ id }` |
+| C→S | `hello` | `{ avatar, x, z, yaw, resume }` — 연결 뒤 8초 안에 한 번. `resume` 은 그 탭만 아는 값(16~64자)으로, 다시 이을 때 이전 연결을 정리하는 데 씁니다. **이름·ID·종류는 보내도 읽지 않습니다** |
+| S→C | `welcome` | `{ you, players, now }` — 서버가 정한 내 모습과, 이미 들어와 있는 사람들. `now` 는 서버 시각(ms) |
+| C→S | `move` | `{ x, z, yaw, m }` — `m`: 0 서 있음·1 걷기·2 달리기. 100ms 간격으로, 달라졌을 때만 |
+| S→C | `state` | `{ now, p: [[id, x, z, yaw, m], …] }` — Room 마다 100ms 에 한 번, 바뀐 사람만 (내 것은 빼고) |
+| C→S / S→C | `avatar` | `{ avatar }` / `{ id, avatar }` — 외형을 바꿨을 때 |
+| S→C | `join` / `leave` | `{ player }` / `{ id }` |
+| S→C | `bye` | `{ reason }` — 닫기 직전: `replaced`(같은 사람이 다시 들어옴)·`gone`(전시관을 더는 볼 수 없음)·`invalid`·`rate`·`idle` |
 
-`avatar` 는 `AvatarCustomization` 이므로 다른 접속자에게도 꾸민 모습 그대로 보입니다. NPC 는 서버로 보내지 않으며 접속자 수에 포함하지 않습니다.
+- `player`(= `PresencePlayer`): `{ id, kind: 'member' | 'guest', name, handle, avatar, x, z, yaw, m }`. `id` 는 **연결마다 새로 만드는 무작위 값**이고 회원 ID 가 아닙니다. 회원의 내부 ID·이메일·접속 주소는 어떤 메시지에도 없습니다. 손님의 `name` 은 서버가 정한 "손님 ####" 입니다.
+- **서버의 제한**: 좌표는 방 안(벽에서 0.3m 안쪽)으로 당기고, 지난 위치에서 그 시간에 갈 수 있는 거리(9.5m/s × 시간 + 0.6m)까지만 옮깁니다. 모양이 맞지 않는 메시지(숫자가 아닌 좌표, 팔레트 밖의 외형, 모르는 종류, 이진 데이터)는 연결을 끊습니다(4003). 연결마다 한꺼번에 30개·초당 20개까지 받고, 넘는 것은 버리며 계속하면 끊습니다(4004).
+- **한 사람 = 한 캐릭터**: 같은 회원이 같은 전시관에 다시 연결하면(다른 탭, 새로 고침) 앞의 연결을 4001(`replaced`)로 닫습니다. 손님은 연결마다 한 명이고, 같은 `resume` 으로 다시 이으면 이전 연결을 정리합니다.
+- 닫기 코드: 4001 `replaced` · 4002 `gone` · 4003 `invalid` · 4004 `rate` · 4005 `idle` · 4006 `full` · 4007 `busy`. 웹은 4001~4004 에서는 스스로 다시 잇지 않고, 그 밖에는 1초에서 15초까지 간격을 늘려 다시 잇습니다.
+- 전시관을 비공개로 바꾸거나 지우면 서버가 들어와 있던 다른 사람의 연결을 `gone` 으로 끝냅니다.
+- **실시간 접속은 방문 통계를 만들지 않습니다.** 방문은 `POST /api/events` 의 `gallery_enter` 입니다. NPC 는 서버로 오지 않으며 접속자 수에 없습니다.
+
+| 메서드 · 경로 | 응답 |
+| --- | --- |
+| `GET /admin/realtime` 🔒 관리자 | `{ enabled, connections, players, members, guests, rooms: [{id, players, members, guests}], sentMessages, sentBytes, receivedMessages, memory: {rssMB, heapUsedMB}, uptimeSeconds }` — 지금 이 순간의 값(서버 메모리). 누적 방문 수가 아닙니다 |

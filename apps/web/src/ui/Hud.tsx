@@ -5,6 +5,7 @@ import { recommendGalleries } from '../data/galleries';
 import type { Gallery } from '../data/types';
 import { exitGallery } from '../game/galleryExit';
 import { goTo } from '../game/nav';
+import { reconnectPresence, usePresence } from '../net/presence';
 import { useGame, type PanelId } from '../store';
 import { DecorateButton, DecoratePanel } from './DecoratePanel';
 
@@ -69,6 +70,7 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 
       <DataNotice />
 
+      {gallery && <PresenceChip />}
       {/* 좁은 화면에서는 작품을 가리지 않도록 접어 둔다 */}
       {gallery && <GalleryCard key={gallery.id} gallery={gallery} startOpen={!touch && window.innerWidth >= 1100} />}
       {gallery && <DecorateButton gallery={gallery} />}
@@ -82,6 +84,48 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
 
       {!touch && <p className="help">WASD·방향키 또는 바닥 클릭으로 이동 · Shift 달리기 · 드래그로 둘러보기 · 휠로 확대/축소 · E 상호작용</p>}
     </>
+  );
+}
+
+/**
+ * 실시간 연결에 대해 알릴 일이 있을 때만 뜨는 안내: 같은 계정으로 다른 탭에서 들어와 이 탭이 밀려났을 때(다시 잇는 버튼),
+ * 전시관이 가득 찼을 때. 평소에는 아무것도 띄우지 않는다 — 함께 있는 사람 수는 전시관 카드에 있다 (PresenceCount).
+ */
+function PresenceChip() {
+  const status = usePresence((s) => s.status);
+  if (status === 'replaced') {
+    return (
+      <p className="presence-chip glass" role="status">
+        다른 탭에서 이 전시관에 들어와, 이 탭에서는 다른 관람객이 보이지 않습니다.{' '}
+        <button type="button" className="link" onClick={reconnectPresence}>
+          여기서 다시 보기
+        </button>
+      </p>
+    );
+  }
+  if (status === 'full') {
+    return (
+      <p className="presence-chip glass" role="status">
+        지금은 관람객이 많아 다른 사람의 모습이 보이지 않습니다. 자리가 나면 자동으로 이어집니다.
+      </p>
+    );
+  }
+  return null;
+}
+
+/**
+ * 지금 이 전시관에 함께 있는 실제 사람 수 (D-134). 전시관 카드의 머리에, 서버에 이어져 있고 나 말고 누군가 있을 때만 보인다.
+ * 서버가 알려 준 연결만 센다(회원은 계정당 하나, 손님은 탭당 하나). NPC 는 세지 않는다. 누적 방문 수가 아니라 "지금"이다.
+ */
+function PresenceCount() {
+  const online = usePresence((s) => s.status === 'online');
+  const count = usePresence((s) => s.count);
+  if (!online || count < 2) return null;
+  return (
+    <em className="presence-count" role="status" title="지금 이 전시관에 접속해 있는 실제 관람객입니다. 이름표가 없는 캐릭터(안내 캐릭터)는 세지 않습니다">
+      <i aria-hidden />
+      지금 {count}명이 함께 관람 중
+    </em>
   );
 }
 
@@ -152,6 +196,7 @@ function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: bool
             {gallery.isOperator && <i className="curator-badge">큐레이터 전시</i>}
             만든 이 · {gallery.ownerName}
           </em>
+          <PresenceCount />
         </span>
         <span aria-hidden>{open ? '▾' : '▸'}</span>
       </button>

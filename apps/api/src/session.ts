@@ -76,6 +76,21 @@ export const loadSession = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
+/**
+ * 세션 토큰(쿠키 값)의 회원. 없거나 만료됐으면 null. 세션을 연장하지 않는다 —
+ * 쿠키를 다시 쓸 수 없는 곳(WebSocket 연결을 받을 때)에서 "누구인지"만 확인하는 데 쓴다.
+ */
+export async function userOfSessionToken(token: string | undefined): Promise<UserRow | null> {
+  if (!token || token.length > 128) return null;
+  const [row] = await db
+    .select({ user: users })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(and(eq(sessions.id, sha256Hex(token)), gt(sessions.expiresAt, new Date())))
+    .limit(1);
+  return row?.user ?? null;
+}
+
 /** 로그인하지 않았으면 401 */
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   if (!c.get('user')) throw unauthorized();

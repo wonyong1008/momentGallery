@@ -6,7 +6,7 @@ import { cameraClearance, resolveMovement, type Bounds, type Collider } from '..
 import { gaitAmount, gaitPhaseRate } from '../game/gait';
 import { getMoveAxes, input } from '../game/input';
 import type { Spawn } from '../game/layouts/common';
-import { playerPosition } from '../game/playerState';
+import { playerMotion, playerPosition } from '../game/playerState';
 import { useGame, type Prompt } from '../store';
 import { CharacterCrowd, type CharacterState } from './CharacterCrowd';
 
@@ -88,6 +88,8 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling,
     input.camYaw = spawn.yaw;
     input.moveTarget = null;
     playerPosition.set(spawn.x, 0, spawn.z);
+    playerMotion.yaw = spawn.yaw;
+    playerMotion.mode = 0;
     return () => {
       input.moveTarget = null;
       useGame.getState().setPrompt(null);
@@ -113,6 +115,7 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling,
       me.hidden = hideWhilePaused || Math.hypot(camera.position.x - me.x, camera.position.y - CHAR.eyeY, camera.position.z - me.z) <= HIDE_PLAYER_DISTANCE;
       if (marker.current) marker.current.visible = false;
       if (useGame.getState().prompt) useGame.getState().setPrompt(null);
+      playerMotion.mode = 0;
       return;
     }
     const axes = getMoveAxes();
@@ -165,6 +168,9 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling,
     }
     me.stride += ((amount > 0.05 ? Math.min(1, amount) : 0) - me.stride) * Math.min(1, dt * 10);
     playerPosition.set(me.x, 0, me.z);
+    // 다른 사람에게 보낼 내 모습 (net/presence 가 정해진 간격으로 읽는다)
+    playerMotion.yaw = me.yaw;
+    playerMotion.mode = amount > 0.05 ? (axes.run ? 2 : 1) : 0;
 
     if (marker.current) {
       marker.current.visible = input.moveTarget !== null;

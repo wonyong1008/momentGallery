@@ -18,7 +18,7 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
    └─ Mailpit                  Docker        127.0.0.1:1025 / 8025   이메일 인증·비밀번호 재설정 메일 (실제 발송 없음)
 ```
 
-서버는 3D 를 그리지 않습니다. 실시간 멀티플레이어 서버는 아직 없습니다. 배포(AWS 등)는 보류 중입니다 (D-024).
+서버는 3D 를 그리지 않습니다. 같은 전시관에 있는 실제 사용자의 위치는 API 서버가 WebSocket(`/api/realtime`)으로 중계합니다 (0.14.0, 5.12절). 배포(AWS 등)는 보류 중입니다 (D-024).
 
 ## 2. 기술 스택 (설치된 버전)
 
@@ -56,6 +56,7 @@ src/
   analytics.ts     행동 이벤트 기록·중복 거르기·일별 집계·보존 정리 (D-107, D-108, docs/ANALYTICS.md)
   admin.ts         관리자 화면의 통계·목록 조회와 작품 조치·신고 처리·감사 로그 (D-105~D-110)
   routes/          auth · me · galleries · artworks(신고 포함) · videos(YouTube 미리 확인) · files · discovery · users · events · admin
+  realtime/        hub(Room 상태·규칙) · socket(WebSocket 연결 받기) — 5.12절
   lib/             crypto(Argon2id, 토큰) · images(sharp) · storage · mailer · rateLimit · slots · errors · requestLog
   db/              schema(Drizzle) · client(연결 풀) · migrate · seed · setRole(관리자 지정) · pruneAnalytics
 drizzle/           마이그레이션 SQL (커밋 대상)
@@ -376,7 +377,34 @@ apps/web/src/ui/AccountPanel.tsx  작품 올리기: 사진 / YouTube 영상 (Vid
 - **권한과 숨김**: 영상 ID 는 `loadGalleries(where, viewer)` 가 만드는 응답에만 실립니다. 숨긴 영상은 주인이 아닌 사람의 응답에 없으므로 장면·패널·소셜·이벤트가 한꺼번에 막힙니다 (썸네일은 우리 서버를 지나지 않아 파일 라우트로는 막을 수 없습니다).
 - **배포할 때**: 플레이어는 어느 사이트에서 임베드했는지(Referer)를 요구합니다. HTML 을 주는 서버가 `Referrer-Policy: no-referrer` 를 보내면 오류 153 이 납니다 — `strict-origin-when-cross-origin`(브라우저 기본값)으로 둡니다. CSP 를 넣게 되면 `frame-src https://www.youtube-nocookie.com`, `script-src https://www.youtube.com`, `img-src https://i.ytimg.com` 을 허용해야 합니다.
 
+### 5.12 실시간 멀티플레이 1단계 (0.14.0, D-129~D-136)
+
+```
+브라우저 A ──WebSocket /api/realtime?gallery=<ID>──┐
+브라우저 B ──────────────────────────────────────┤  apps/api 프로세스 (HTTP 서버와 같은 포트)
+                                                  │   realtime/socket.ts  연결 받기: Origin · 세션 쿠키 · canView · 인원
+                                                  │   realtime/hub.ts     Room(전시관) → 입장한 연결들, 100ms 틱 중계
+                                                  └─  (DB 는 연결을 받을 때의 세션·전시관 확인에만)
+
+packages/shared/src/realtime.ts   규칙(REALTIME_RULES) · 메시지 모양과 검증(parseClientMessage) · 이동 제한(limitMove) · 보간(MotionTrack)
+apps/api/src/realtime/hub.ts      Room 상태와 규칙. 전송 수단·DB 를 모른다 (Transport = send·close 두 함수)
+apps/api/src/realtime/socket.ts   ws 서버: upgrade 확인, 심장 박동, 틱 타이머, 전시관 변경 시 정리(realtime.galleryChanged)
+apps/web/src/net/presence.ts      연결·다시 잇기·보내기(100ms, 달라졌을 때만)·받은 움직임 쌓기. usePresence(상태·인원)
+apps/web/src/three/RemotePlayers.tsx  다른 사용자 그리기: CharacterCrowd + 이름표 스프라이트, 보간·걸음·나타남
+apps/web/src/game/playerState.ts  playerPosition · playerMotion(방향·움직임) — Player 가 적고 presence 가 읽는다
+apps/web/src/game/visitTracking.ts  방문을 언제 알릴지 (D-135)
+apps/api/scripts/realtime-bots.mjs  확인용 봇 (npm run rt:bots)
+```
+
+- **Room 과 전시관 데이터는 분리되어 있습니다.** 허브는 "어느 Room(전시관 ID)에 어떤 연결이 있고 어디에 서 있는가"만 압니다. 전시관의 내용·권한은 DB 에 있고 연결을 받을 때(와 공개 범위가 바뀔 때) socket.ts 가 확인합니다. 여러 서버로 나눌 때는 허브의 Room 상태와 중계를 공용 저장소·발행/구독으로 옮기면 되고 클라이언트의 메시지는 그대로입니다 (이번에는 서버 한 대).
+- **신원은 서버가 정합니다** (D-130): 연결을 받을 때 세션 쿠키로 회원을 찾고, 없으면 손님 이름을 붙입니다. 클라이언트 메시지에서 읽는 것은 외형·위치뿐입니다. 다른 사람에게는 연결마다 새로 만든 ID 가 갑니다.
+- **보내는 쪽**: `Player` 가 매 프레임 `playerPosition`·`playerMotion` 을 적고, `presence` 의 타이머가 100ms 마다 읽어 달라졌을 때만 보냅니다. 서 있으면 아무것도 보내지 않습니다. 탭이 가려지면(3D 루프가 멈춤) 서 있는 것으로 알립니다.
+- **받는 쪽**: `state` 의 위치를 사람마다 `MotionTrack` 에 쌓고(React 상태 아님), `RemotePlayers` 가 매 프레임 "서버 시각 − 200ms" 의 모습을 물어 `CharacterState` 에 씁니다. 캐릭터는 내 캐릭터·NPC 와 같은 인스턴스 메시라 인원과 무관하게 드로우콜이 같고(첫 사람이 들어올 때 무리 하나만큼 늘어남), 이름표만 한 사람에 하나씩 듭니다. 화면(React)은 사람이 들어오고 나갈 때만 다시 그려집니다.
+- **NPC 와의 관계** (D-136): NPC 는 여전히 `NpcSim` 이 이 브라우저에서만 돌립니다. `RemotePlayers` 가 그려진 자리를 `remotePoints` 에 적어 두면 `NpcCrowd` 가 `sim.update(dt, player, remotePoints)` 로 넘겨 NPC 가 실제 사용자도 비켜 걷습니다. 서버는 NPC 를 모릅니다.
+- **끊김**: 닫기 코드로 이유를 구분합니다. 다른 탭에 밀려났거나 전시관이 사라졌으면 다시 잇지 않고, 그 밖에는 간격을 늘려 다시 잇습니다. 다시 이으면 새 연결 ID 를 받고, 서버는 같은 회원·같은 탭(resume)의 이전 연결을 정리해 한 사람이 둘로 보이지 않습니다.
+- **한계 (1단계)**: 서버는 방의 크기만 알아 가구·벤치를 뚫는 이동은 막지 않습니다. 로그아웃·세션 만료가 이미 맺은 연결에 바로 반영되지 않습니다. 전시관 주인이 꾸미기를 저장해도 들어와 있는 방문자의 화면은 새로 고칠 때까지 그대로입니다(기존 동작). 광장·거리는 동기화하지 않습니다.
+
 ## 6. 앞으로
 
-- 실시간 멀티플레이어: Room(광장·거리·전시관) 단위 WebSocket 서버. 캐릭터 외형은 `AvatarCustomization` 그대로 전달하고 `CharacterCrowd` 로 그립니다. 거리 Room 은 서버가 정한 거리 배정 ID 를 나눠 가져 같은 건물을 봅니다 (D-100). 프로토콜 초안은 [API.md](API.md).
+- 실시간 2단계: 광장·전시 거리의 Room, 채팅, 여러 서버로 나누기 (1단계는 전시관만 — 5.12절). 처음 계획: 캐릭터 외형은 `AvatarCustomization` 그대로 전달하고 `CharacterCrowd` 로 그립니다. 거리 Room 은 서버가 정한 거리 배정 ID 를 나눠 가져 같은 건물을 봅니다 (D-100). 프로토콜 초안은 [API.md](API.md).
 - 배포: DB 는 PostgreSQL 유지, 이미지는 `Storage` 구현 교체. 비용 검토는 [AWS_COST.md](AWS_COST.md) (DB 선택이 바뀌어 다시 계산해야 함).

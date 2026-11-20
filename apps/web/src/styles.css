@@ -2082,3 +2082,39 @@ strong > .curator-badge {
   border-radius: 999px;
   border: 1px solid var(--line);
 }
+
+/* ── 실시간 접속 (D-134) ───────────────────── */
+/* 전시관 카드의 머리: 지금 함께 있는 실제 사람 수 (나 말고 누군가 있을 때만) */
+.gallery-card-head em.presence-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--ink);
+}
+.presence-count i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #5fd18b;
+  box-shadow: 0 0 0 3px rgba(95, 209, 139, 0.25);
+}
+/* 실시간 연결에 대해 알릴 일이 있을 때만 뜨는 안내 (다른 탭에 밀려남, 전시관이 가득 참) */
+.presence-chip {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: min(92vw, 520px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.presence-chip button.link {
+  color: var(--warm);
+  white-space: nowrap;
+}

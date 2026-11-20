@@ -107,6 +107,7 @@ const TURN_SPEED = 4.2;
 /** NPC 끼리, NPC 와 플레이어 사이에 두는 거리 */
 const SEPARATION = 0.82;
 const PLAYER_SEPARATION = 1.05;
+const NO_OTHERS: readonly Point[] = [];
 /** 멀리 있는 NPC 는 이 틱 수마다 한 번, 밀린 시간을 한꺼번에 갱신한다 */
 const FAR_EVERY = 4;
 const SIT_IN = 0.85;
@@ -131,6 +132,8 @@ export class NpcSim {
   private readonly reserved = new Map<number, number>();
   private tick = 0;
   private player: Point | null = null;
+  /** 같은 장면에 있는 다른 실제 사용자 (실시간 접속자). NPC 는 내 캐릭터처럼 이들도 비켜 걷는다 */
+  private others: readonly Point[] = [];
 
   constructor(stage: NpcStage, count: number, seed = 1) {
     this.rng = makeRng(seed);
@@ -179,10 +182,15 @@ export class NpcSim {
     }
   }
 
-  /** player 를 주면 NPC 가 그 자리를 비켜 걷고, 그 사람이 서 있는 자리는 고르지 않는다 */
-  update(dt: number, player?: Point | null): void {
+  /**
+   * player 를 주면 NPC 가 그 자리를 비켜 걷고, 그 사람이 서 있는 자리는 고르지 않는다.
+   * others 는 같은 전시관에 들어와 있는 다른 실제 사용자의 자리다 — 같은 규칙으로 비킨다 (D-136).
+   * NPC 는 여전히 이 브라우저 안에서만 돈다: 사람마다 보는 NPC 의 자리는 다르고, 서버는 NPC 를 모른다.
+   */
+  update(dt: number, player?: Point | null, others: readonly Point[] = NO_OTHERS): void {
     this.tick++;
     this.player = player ?? null;
+    this.others = others;
     for (const npc of this.npcs) {
       if (npc.far) {
         // 화면 밖·먼 NPC: 몇 틱에 한 번만, 밀린 시간만큼 한꺼번에 움직인다
@@ -354,7 +362,9 @@ export class NpcSim {
   }
 
   private nearPlayer(x: number, z: number, r: number): boolean {
-    return this.player !== null && Math.hypot(this.player.x - x, this.player.z - z) < r;
+    if (this.player !== null && Math.hypot(this.player.x - x, this.player.z - z) < r) return true;
+    for (const o of this.others) if (Math.hypot(o.x - x, o.z - z) < r) return true;
+    return false;
   }
 
   private inKeepClear(x: number, z: number): boolean {
@@ -673,6 +683,7 @@ export class NpcSim {
       };
       for (const o of this.npcs) if (o !== npc && !o.hidden && o.sit < 0.5) avoid(o.x, o.z, SEPARATION);
       if (this.player) avoid(this.player.x, this.player.z, PLAYER_SEPARATION);
+      for (const o of this.others) avoid(o.x, o.z, PLAYER_SEPARATION);
       if ((px !== 0 || pz !== 0) && !isBlocked(nx + px, nz + pz, 0.42, this.stage.colliders, this.stage.bounds)) {
         nx += px;
         nz += pz;
