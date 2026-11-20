@@ -54,7 +54,8 @@ export function auditTexts(scene: THREE.Scene, opts: TextAuditOptions = {}): Tex
     if (!mesh.isMesh || !isShown(mesh)) return;
     const mat = materialOf(mesh) as (THREE.Material & { map?: THREE.Texture | null }) | undefined;
     if (!mat) return;
-    if (mat.map?.userData.fit) texts.push(mesh);
+    // map 이 텍스처가 아닐 수 있다: 건물 양식이 바뀌어 재질의 map 속성이 빠지면 R3F 가 0 을 넣어 둔다 (그릴 때는 없는 것과 같다)
+    if (mat.map?.userData?.fit) texts.push(mesh);
     // 깊이를 쓰지 않는 빛 번짐, 거의 투명한 것, 캐릭터(aMix 속성), 셰이더로 그리는 하늘·물은 가리는 물체로 치지 않는다.
     if (!mat.depthWrite || mat.blending !== THREE.NormalBlending || (mat.transparent && mat.opacity < 0.5)) return;
     if (mat.type === 'ShaderMaterial') return;

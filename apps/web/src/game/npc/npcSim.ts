@@ -49,7 +49,7 @@ export interface Npc extends NpcLook {
   id: number;
   /** 실제 접속자와 섞이지 않게 하는 구분값. 접속자 수를 세는 곳에서는 'npc' 를 세지 않는다 (D-089) */
   actor: 'npc';
-  /** 표시 이름. 이름표에는 항상 "· NPC" 를 붙여 보여준다. */
+  /** 식별용 이름. 화면에는 보이지 않는다 (개발용 이름표에서만 "· NPC" 를 붙여 보인다, D-119). 회원의 별명·공개 ID 와 섞어 쓰지 않는다 */
   name: string;
   x: number;
   z: number;

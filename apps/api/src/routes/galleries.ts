@@ -48,11 +48,19 @@ import type { Storage } from '../lib/storage';
 import { currentUser, requireVerified, type AppEnv } from '../session';
 import { artworkFields, galleryFields, onInvalid } from '../validation';
 
-const createSchema = z.object({ ...galleryFields, description: galleryFields.description.default(''), isPublic: galleryFields.isPublic.optional(), visibility: galleryFields.visibility.optional() });
+const createSchema = z.object({
+  ...galleryFields,
+  description: galleryFields.description.default(''),
+  isPublic: galleryFields.isPublic.optional(),
+  visibility: galleryFields.visibility.optional(),
+  commentsEnabled: z.boolean().optional(),
+  guestbookEnabled: z.boolean().optional(),
+});
 /** 공개 범위: visibility 가 있으면 그것, 없으면 isPublic(이전 클라이언트). 둘 다 없으면 undefined */
 const visibilityOf = (input: { visibility?: Visibility; isPublic?: boolean }): Visibility | undefined =>
   input.visibility ?? (input.isPublic === undefined ? undefined : input.isPublic ? 'public' : 'private');
-const patchSchema = z.object(galleryFields).partial();
+/** commentsEnabled·guestbookEnabled: 작품 댓글·방명록을 받을지 (D-115). 꺼도 기존 글은 지워지지 않는다 */
+const patchSchema = z.object({ ...galleryFields, commentsEnabled: z.boolean(), guestbookEnabled: z.boolean() }).partial();
 /** 액자 하나의 배치 (벽·크기·위치). 위치는 5cm 단위로 맞추고 모르는 필드는 버린다. 걸 수 있는 자리인지는 저장할 때 따로 본다 */
 const frameSchema = z
   .object({
@@ -171,6 +179,8 @@ export function galleryRoutes(deps: { storage: Storage }) {
         exterior: input.exterior,
         exteriorColor: input.exteriorColor,
         visibility: visibilityOf(input) ?? 'public',
+        ...(input.commentsEnabled !== undefined ? { commentsEnabled: input.commentsEnabled } : {}),
+        ...(input.guestbookEnabled !== undefined ? { guestbookEnabled: input.guestbookEnabled } : {}),
         // 처음 전체 공개한 시각 ("새로 공개" 노출 기간의 기준). 링크 공개·비공개로 만들면 나중에 전체 공개할 때 정해진다
         publishedAt: (visibilityOf(input) ?? 'public') === 'public' ? new Date() : null,
       });
@@ -192,6 +202,8 @@ export function galleryRoutes(deps: { storage: Storage }) {
         ...(input.exterior !== undefined ? { exterior: input.exterior } : {}),
         ...(input.exteriorColor !== undefined ? { exteriorColor: input.exteriorColor } : {}),
         ...(visibilityOf(input) !== undefined ? { visibility: visibilityOf(input)! } : {}),
+        ...(input.commentsEnabled !== undefined ? { commentsEnabled: input.commentsEnabled } : {}),
+        ...(input.guestbookEnabled !== undefined ? { guestbookEnabled: input.guestbookEnabled } : {}),
         // 처음 전체 공개할 때만 공개 시각을 정한다. 내렸다가 다시 올리거나 수정해도 바뀌지 않는다 (D-101)
         ...(visibilityOf(input) === 'public' ? { publishedAt: sql`coalesce(${galleries.publishedAt}, now())` } : {}),
         updatedAt: new Date(),

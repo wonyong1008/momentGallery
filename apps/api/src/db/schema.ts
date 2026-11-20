@@ -2,7 +2,7 @@
 // (공용 패키지는 타입만 가져온다).
 import { sql } from 'drizzle-orm';
 import { bigint, bigserial, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import type { AvatarCustomization, GalleryLayoutData, StreetAssignmentPlan } from '@gallery-town/shared';
+import type { AdminActionTarget, AvatarCustomization, GalleryLayoutData, StreetAssignmentPlan } from '@gallery-town/shared';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
@@ -109,6 +109,9 @@ export const galleries = pgTable(
     visibility: text('visibility').$type<'public' | 'unlisted' | 'private'>().notNull().default('public'),
     /** 처음 전체 공개한 시각. 수정·공개 범위 변경으로 다시 정해지지 않는다 ("새로 공개" 노출 기간의 기준) */
     publishedAt: timestamp('published_at', { withTimezone: true }),
+    /** 작품 댓글·방명록을 받는지 (주인이 정한다). 꺼도 기존 글은 지우지 않는다 (D-115) */
+    commentsEnabled: boolean('comments_enabled').notNull().default(true),
+    guestbookEnabled: boolean('guestbook_enabled').notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -286,7 +289,7 @@ export const adminActions = pgTable(
     id: bigserial('id', { mode: 'number' }).primaryKey(),
     adminId: uuid('admin_id').notNull(),
     adminName: text('admin_name').notNull(),
-    targetType: text('target_type').$type<'artwork' | 'report'>().notNull(),
+    targetType: text('target_type').$type<AdminActionTarget>().notNull(),
     targetId: text('target_id').notNull(),
     /** 조치할 때의 대상 이름 (작품 제목 등) */
     targetLabel: text('target_label').notNull().default(''),
@@ -299,6 +302,88 @@ export const adminActions = pgTable(
   (t) => [index('admin_actions_created_idx').on(t.createdAt), index('admin_actions_target_idx').on(t.targetType, t.targetId)],
 );
 
+/**
+ * 작품 좋아요 (D-112). 한 회원이 한 작품에 하나 — 기본 키가 보장한다. 수는 세어서 내보낸다 (따로 적어 두는 수가 없어 어긋나지 않는다).
+ * 작품·회원이 지워지면 함께 지워진다.
+ */
+export const artworkLikes = pgTable(
+  'artwork_likes',
+  {
+    artworkId: text('artwork_id').notNull().references(() => artworks.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.artworkId, t.userId] }), index('artwork_likes_user_idx').on(t.userId)],
+);
+
+/**
+ * 작품 댓글과 전시관 방명록 (D-113). 모양·권한·조치가 같아 한 표에 두고 kind 로 가른다 (방명록은 artwork_id 가 없다).
+ * 작성자·전시관 주인이 지우면 행을 남기고 deleted_at 만 적는다 (신고 검토·감사용, 어디에도 내보내지 않는다).
+ * 관리자의 숨김은 moderation 으로 따로 둔다 — 작품의 owner_hidden / moderation 과 같은 원칙 (D-106).
+ */
+export const comments = pgTable(
+  'comments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').$type<'artwork' | 'guestbook'>().notNull(),
+    galleryId: text('gallery_id').notNull().references(() => galleries.id, { onDelete: 'cascade' }),
+    artworkId: text('artwork_id').references(() => artworks.id, { onDelete: 'cascade' }),
+    authorId: uuid('author_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    /** author(작성자) · owner(전시관 주인) */
+    deletedBy: text('deleted_by').$type<'author' | 'owner'>(),
+    moderation: text('moderation').$type<'none' | 'hidden'>().notNull().default('none'),
+    moderationReason: text('moderation_reason'),
+    moderatedAt: timestamp('moderated_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // 작품의 댓글 목록·수 (최신순 keyset)
+    index('comments_artwork_idx').on(t.artworkId, t.createdAt, t.id),
+    // 전시관의 방명록 목록·수
+    index('comments_gallery_idx').on(t.galleryId, t.kind, t.createdAt, t.id),
+    // 같은 사람이 최근에 쓴 글 (도배 확인)
+    index('comments_author_idx').on(t.authorId, t.createdAt),
+    check('comments_kind_check', sql`${t.kind} in ('artwork', 'guestbook')`),
+    check('comments_target_check', sql`(${t.kind} = 'artwork') = (${t.artworkId} is not null)`),
+    check('comments_moderation_check', sql`${t.moderation} in ('none', 'hidden')`),
+    check('comments_deleted_by_check', sql`(${t.deletedAt} is null) = (${t.deletedBy} is null) and (${t.deletedBy} is null or ${t.deletedBy} in ('author', 'owner'))`),
+  ],
+);
+
+/** 댓글·방명록 신고 (D-117). 작품 신고(artwork_reports)와 같은 상태·처리 흐름을 쓴다. 신고만으로는 숨기지 않는다 */
+export const commentReports = pgTable(
+  'comment_reports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** 글이 완전히 지워지면(작품·전시관 삭제) null. 아래에 신고할 때의 내용을 남긴다 */
+    commentId: uuid('comment_id').references(() => comments.id, { onDelete: 'set null' }),
+    kind: text('kind').$type<'artwork' | 'guestbook'>().notNull(),
+    galleryId: text('gallery_id'),
+    artworkId: text('artwork_id'),
+    commentBody: text('comment_body').notNull(),
+    authorName: text('author_name').notNull(),
+    reporterId: uuid('reporter_id').references(() => users.id, { onDelete: 'set null' }),
+    reason: text('reason').notNull(),
+    detail: text('detail').notNull().default(''),
+    status: text('status').$type<'received' | 'reviewing' | 'resolved' | 'rejected'>().notNull().default('received'),
+    handledBy: uuid('handled_by').references(() => users.id, { onDelete: 'set null' }),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+    resolutionNote: text('resolution_note'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('comment_reports_status_idx').on(t.status, t.createdAt),
+    index('comment_reports_comment_idx').on(t.commentId),
+    // 같은 사람이 같은 글을 처리 전에 두 번 신고할 수 없다
+    uniqueIndex('comment_reports_open_unique').on(t.commentId, t.reporterId).where(sql`${t.status} in ('received', 'reviewing')`),
+    check('comment_reports_reason_check', sql`${t.reason} in ('abuse', 'spam', 'privacy', 'inappropriate', 'other')`),
+    check('comment_reports_status_check', sql`${t.status} in ('received', 'reviewing', 'resolved', 'rejected')`),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
+export type CommentRow = typeof comments.$inferSelect;
 export type GalleryRow = typeof galleries.$inferSelect;
 export type ArtworkRow = typeof artworks.$inferSelect;

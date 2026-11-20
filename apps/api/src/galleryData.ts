@@ -125,6 +125,8 @@ export async function loadGalleries(where: SQL | undefined, viewer: GalleryViewe
       coverImageUrl: cover?.imageUrl ?? null,
       artworks: artworkDtos,
       layout,
+      commentsEnabled: gallery.commentsEnabled,
+      guestbookEnabled: gallery.guestbookEnabled,
       createdAt: gallery.createdAt.toISOString(),
       updatedAt: gallery.updatedAt.toISOString(),
     };

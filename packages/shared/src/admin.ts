@@ -126,6 +126,9 @@ export interface AdminOverviewDto {
   artworks: { total: number; uploaded: number; curator: number; byStatus: Record<ArtworkStatus, number> };
   visitsToday: number;
   openReports: number;
+  /** 좋아요·댓글·방명록의 수 (댓글·방명록은 지금 보이는 것만, 숨긴 것은 따로) 와 처리 전 댓글·방명록 신고 */
+  social: { likes: number; comments: number; guestbook: number; hiddenComments: number };
+  openCommentReports: number;
   trend7: AdminTrendPoint[];
   trend30: AdminTrendPoint[];
   topGalleries: { id: string; title: string; isCurator: boolean; visits: number }[];
@@ -203,11 +206,15 @@ export interface AdminReportRow {
   createdAt: string;
 }
 
+/** 조치 이력의 대상: 작품·작품 신고·댓글(방명록 포함)·댓글 신고 */
+export const ADMIN_ACTION_TARGETS = ['artwork', 'report', 'comment', 'comment_report'] as const;
+export type AdminActionTarget = (typeof ADMIN_ACTION_TARGETS)[number];
+
 export interface AdminActionRow {
   id: number;
   adminName: string;
   adminId: string;
-  targetType: 'artwork' | 'report';
+  targetType: AdminActionTarget;
   targetId: string;
   targetLabel: string;
   action: string;

@@ -6,15 +6,24 @@ import {
   ANALYTICS_RULES,
   ARTWORK_STATUS_NAMES,
   ARTWORK_STATUSES,
+  COMMENT_KIND_NAMES,
+  COMMENT_KINDS,
+  COMMENT_REPORT_REASON_NAMES,
+  COMMENT_STATUS_NAMES,
+  COMMENT_STATUSES,
   MODERATION_ACTION_NAMES,
   REPORT_REASON_NAMES,
   REPORT_STATUS_NAMES,
   VISIBILITY_NAMES,
   type AdminArtworkRow,
+  type AdminCommentRow,
   type AdminOverviewDto,
   type AdminPage,
   type AdminTrendPoint,
   type ArtworkStatus,
+  type CommentKind,
+  type CommentModerationAction,
+  type CommentStatus,
   type ModerationAction,
   type ReportStatus,
 } from '@gallery-town/shared';
@@ -29,6 +38,7 @@ const SECTIONS = [
   { path: 'users', name: '회원' },
   { path: 'galleries', name: '전시관' },
   { path: 'artworks', name: '작품' },
+  { path: 'comments', name: '댓글·방명록' },
   { path: 'reports', name: '신고' },
   { path: 'actions', name: '조치 이력' },
 ] as const;
@@ -92,6 +102,7 @@ export function AdminApp() {
         {current.path === 'users' && <UsersSection />}
         {current.path === 'galleries' && <GalleriesSection />}
         {current.path === 'artworks' && <ArtworksSection />}
+        {current.path === 'comments' && <CommentsSection />}
         {current.path === 'reports' && <ReportsSection />}
         {current.path === 'actions' && <ActionsSection />}
       </main>
@@ -324,7 +335,14 @@ function Dashboard() {
             <Stat label="전체 회원" value={data.members.total} note={`이메일 인증 ${n(data.members.verified)} · 관리자 ${n(data.members.admins)} · 시스템 ${n(data.members.system)}(따로 셈)`} />
             <Stat label="오늘 가입" value={data.members.today} />
             <Stat label="오늘 전시관 방문" value={data.visitsToday} />
-            <Stat label="처리 전 신고" value={data.openReports} to="/admin/reports" />
+            <Stat label="처리 전 작품 신고" value={data.openReports} to="/admin/reports" />
+            <Stat label="처리 전 댓글·방명록 신고" value={data.openCommentReports} to="/admin/reports?target=comment" />
+            <Stat
+              label="좋아요"
+              value={data.social.likes}
+              note={`작품 댓글 ${n(data.social.comments)} · 방명록 ${n(data.social.guestbook)} · 관리자 숨김 ${n(data.social.hiddenComments)}`}
+              to="/admin/comments"
+            />
             <Stat label="전체 전시관" value={data.galleries.total} note={`회원 ${n(data.galleries.member)} · 큐레이터 ${n(data.galleries.curator)}`} />
             <Stat
               label="공개 범위"
@@ -396,6 +414,7 @@ function Dashboard() {
               <li>상세 확대 = 확대 보기를 연 횟수(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). 조회와 따로 셉니다.</li>
               <li>거리 노출 = 전시 거리에 들어가 그 건물을 본 것(같은 방문자에게 6시간에 한 번). 검색 = 탐색 패널의 제목 검색 첫 쪽.</li>
               <li>방문자 = 그날 이벤트를 하나 이상 남긴 사람. IP·이메일을 저장하지 않고 날마다 바뀌는 익명 값으로만 셉니다.</li>
+              <li>좋아요·댓글·방명록은 조회·방문과 별개로 셉니다. 댓글·방명록 수는 지금 보이는 글(지우거나 숨기지 않은 것)입니다. 글을 남겨도 방문 수는 늘지 않습니다.</li>
               <li>날짜는 한국 시간 기준. 데이터가 없는 날은 0 입니다. 원본 이벤트는 {ANALYTICS_RULES.rawRetentionDays}일 뒤 지우고 일별 수는 남깁니다.</li>
             </ul>
           </details>
@@ -689,7 +708,26 @@ function ModerationDialog({ target, onClose, onDone }: { target: ModerationTarge
 }
 
 // ── 신고 ────────────────────────────────────────────────
+/** 신고는 대상에 따라 두 목록이다: 작품 / 댓글·방명록. 처리 흐름(검토 → 조치 완료·기각)은 같다 */
 function ReportsSection() {
+  const f = useFilters(['target'] as const);
+  const target = f.values.target === 'comment' ? 'comment' : 'artwork';
+  return (
+    <>
+      <div className="admin-tabs" role="tablist" aria-label="신고 대상">
+        <button type="button" role="tab" aria-selected={target === 'artwork'} onClick={() => f.set({ target: '' })}>
+          작품 신고
+        </button>
+        <button type="button" role="tab" aria-selected={target === 'comment'} onClick={() => f.set({ target: 'comment' })}>
+          댓글·방명록 신고
+        </button>
+      </div>
+      {target === 'artwork' ? <ArtworkReports /> : <CommentReports />}
+    </>
+  );
+}
+
+function ArtworkReports() {
   const f = useFilters(['status'] as const);
   const status = f.values.status || 'open';
   const { data, error, loading, reload } = useLoad(() => api.admin.reports({ status: status === 'all' ? undefined : status, page: f.page }), [status, f.page]);
@@ -795,7 +833,7 @@ function ReportsSection() {
   );
 }
 
-function ReportCloseDialog({ title, next, onClose, onConfirm }: { title: string; next: 'resolved' | 'rejected'; onClose: () => void; onConfirm: (note: string) => void }) {
+function ReportCloseDialog({ title, next, subject = '작품', onClose, onConfirm }: { title: string; next: 'resolved' | 'rejected'; subject?: '작품' | '글'; onClose: () => void; onConfirm: (note: string) => void }) {
   const [note, setNote] = useState('');
   return (
     <div className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="report-close-title" onClick={onClose}>
@@ -810,7 +848,7 @@ function ReportCloseDialog({ title, next, onClose, onConfirm }: { title: string;
         <h2 id="report-close-title">
           신고 {REPORT_STATUS_NAMES[next]}: 「{title}」
         </h2>
-        <p className="muted small">{next === 'rejected' ? '작품은 그대로 둡니다.' : '작품을 숨기려면 이 창을 닫고 "작품 숨김" 을 쓰세요. 여기서는 신고 상태만 바뀝니다.'}</p>
+        <p className="muted small">{next === 'rejected' ? `${subject}은 그대로 둡니다.` : `${subject}을 숨기려면 이 창을 닫고 "${subject} 숨김" 을 쓰세요. 여기서는 신고 상태만 바뀝니다.`}</p>
         <label>
           {next === 'rejected' ? '기각 사유' : '처리 내용'} (조치 이력에 남습니다)
           <textarea rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
@@ -828,17 +866,291 @@ function ReportCloseDialog({ title, next, onClose, onConfirm }: { title: string;
   );
 }
 
+// ── 댓글·방명록 (D-116~D-118) ──────────────────────────
+const CommentStatusBadge = ({ status }: { status: CommentStatus }) => <span className={`badge comment-${status}`}>{COMMENT_STATUS_NAMES[status]}</span>;
+const CommentKindBadge = ({ kind }: { kind: CommentKind }) => <span className={`badge kind-${kind}`}>{COMMENT_KIND_NAMES[kind]}</span>;
+/** 글이 달린 곳: 전시관(새 창으로 열림)과, 작품 댓글이면 작품 제목 */
+const CommentPlace = ({ galleryId, galleryTitle, artworkTitle }: { galleryId: string | null; galleryTitle: string | null; artworkTitle: string | null }) => (
+  <span className="stack">
+    {galleryId ? (
+      <a href={`/gallery/${encodeURIComponent(galleryId)}`} target="_blank" rel="noreferrer">
+        {galleryTitle ?? galleryId}
+      </a>
+    ) : (
+      <span className="muted">전시관이 지워짐</span>
+    )}
+    {artworkTitle && <small className="muted">작품 「{artworkTitle}」</small>}
+  </span>
+);
+
+interface CommentTarget {
+  comment: { id: string; body: string; kind: CommentKind; authorName: string; openReports: number };
+  action: CommentModerationAction;
+}
+
+function CommentsSection() {
+  const f = useFilters(['q', 'kind', 'status', 'reported', 'galleryId'] as const);
+  const { data, error, loading, reload } = useLoad(() => api.admin.comments({ ...f.values, page: f.page }), [f.values.q, f.values.kind, f.values.status, f.values.reported, f.values.galleryId, f.page]);
+  const [target, setTarget] = useState<CommentTarget | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  return (
+    <>
+      <Toolbar onReload={reload} loading={loading}>
+        <SearchBox value={f.values.q} onSearch={(q) => f.set({ q })} placeholder="글 내용, 작성자, 전시관 제목" />
+        <Select label="종류" value={f.values.kind} options={[['', '전체'], ...COMMENT_KINDS.map((k): [string, string] => [k, COMMENT_KIND_NAMES[k]])]} onChange={(kind) => f.set({ kind })} />
+        <Select label="상태" value={f.values.status} options={[['', '전체'], ...COMMENT_STATUSES.map((st): [string, string] => [st, COMMENT_STATUS_NAMES[st]])]} onChange={(status) => f.set({ status })} />
+        <Select label="신고" value={f.values.reported} options={[['', '전체'], ['1', '처리 전 신고 있음']]} onChange={(reported) => f.set({ reported })} />
+      </Toolbar>
+      <p className="muted small">숨긴 글은 누구에게도 보이지 않고 댓글 수에서 빠집니다. 지우지 않으므로 다시 보이게 할 수 있습니다. "지움" 은 작성자나 전시관 주인이 지운 글입니다.</p>
+      {done && (
+        <p className="admin-done" role="status">
+          {done}
+        </p>
+      )}
+      <DataTable
+        rows={data?.items}
+        error={error}
+        rowKey={(c) => c.id}
+        empty="조건에 맞는 글이 없습니다."
+        columns={[
+          { label: '글', render: (c) => <span className="stack comment-cell"><span className="comment-text">{c.body}</span><CommentKindBadge kind={c.kind} /></span> },
+          { label: '작성자', render: (c) => <span className="stack">{c.authorName}{c.authorHandle && <small className="muted">@{c.authorHandle}</small>}</span> },
+          { label: '대상', render: (c) => <CommentPlace galleryId={c.galleryId} galleryTitle={c.galleryTitle} artworkTitle={c.artworkTitle} /> },
+          { label: '상태', render: (c) => <span className="stack"><CommentStatusBadge status={c.status} />{c.status === 'deleted' && <small className="muted">{c.deletedBy === 'owner' ? '전시관 주인이 지움' : '작성자가 지움'}</small>}{c.moderationReason && <small className="muted">{c.moderationReason}</small>}</span> },
+          { label: '신고', render: (c) => (c.openReports ? <Link to="/admin/reports?target=comment">{c.openReports}</Link> : '0'), className: 'num' },
+          { label: '작성', render: (c) => when(c.createdAt) },
+          { label: '조치', render: (c) => <CommentModerationButtons comment={c} onPick={(action) => setTarget({ comment: c, action })} /> },
+        ]}
+      />
+      <Pager page={data} onPage={(p) => f.set({ page: String(p) })} />
+      {target && (
+        <CommentModerationDialog
+          target={target}
+          onClose={() => setTarget(null)}
+          onDone={(message) => {
+            setTarget(null);
+            setDone(message);
+            reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function CommentModerationButtons({ comment, onPick }: { comment: Pick<AdminCommentRow, 'status' | 'moderationReason'>; onPick: (a: CommentModerationAction) => void }) {
+  if (comment.status === 'hidden' || (comment.status === 'deleted' && comment.moderationReason))
+    return (
+      <span className="actions">
+        <button type="button" onClick={() => onPick('restore')}>
+          다시 보이기
+        </button>
+      </span>
+    );
+  if (comment.status === 'deleted') return <span className="muted">지운 글</span>;
+  return (
+    <span className="actions">
+      <button type="button" onClick={() => onPick('hide')}>
+        숨김
+      </button>
+    </span>
+  );
+}
+
+function CommentModerationDialog({ target, onClose, onDone }: { target: CommentTarget; onClose: () => void; onDone: (message: string) => void }) {
+  const { comment, action } = target;
+  const name = action === 'hide' ? '숨김' : '다시 보이기';
+  const [reason, setReason] = useState('');
+  const [resolveReports, setResolveReports] = useState(action === 'hide' && comment.openReports > 0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = reason.trim().length >= 2;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.admin.moderateComment(comment.id, { action, reason: reason.trim(), resolveReports });
+      onDone(`${COMMENT_KIND_NAMES[comment.kind]} ${name} 완료 → ${COMMENT_STATUS_NAMES[r.status as CommentStatus] ?? r.status}${r.resolvedReportIds.length ? ` · 신고 ${r.resolvedReportIds.length}건 조치 완료` : ''}`);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="comment-mod-title" onClick={onClose}>
+      <form className="admin-card" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}>
+        <h2 id="comment-mod-title">
+          {COMMENT_KIND_NAMES[comment.kind]} {name}
+        </h2>
+        <blockquote className="comment-quote">
+          <span className="comment-text">{comment.body}</span>
+          <small className="muted">— {comment.authorName}</small>
+        </blockquote>
+        <p className="muted small">
+          {action === 'hide' ? '이 글이 누구에게도 보이지 않게 됩니다(작성자·전시관 주인 포함). 글은 지워지지 않아 다시 보이게 할 수 있습니다.' : '관리자 숨김을 풀어 다시 보이게 합니다. 작성자나 주인이 이미 지운 글은 지운 채로 남습니다.'}
+        </p>
+        <label>
+          사유 (필수, 조치 이력에 남습니다)
+          <textarea rows={3} required minLength={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+        </label>
+        {action === 'hide' && comment.openReports > 0 && (
+          <label className="check">
+            <input type="checkbox" checked={resolveReports} onChange={(e) => setResolveReports(e.target.checked)} />이 글의 처리 전 신고 {comment.openReports}건을 "조치 완료" 로 닫기
+          </label>
+        )}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <button type="button" onClick={onClose}>
+            취소
+          </button>
+          <button type="submit" className={action === 'restore' ? 'primary' : 'danger'} disabled={!ready || busy}>
+            {name}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** 댓글·방명록 신고. 작품 신고와 같은 흐름: 검토 시작 → 글 숨김(신고 함께 닫기) 또는 조치 완료·기각 */
+function CommentReports() {
+  const f = useFilters(['target', 'status', 'kind'] as const);
+  const status = f.values.status || 'open';
+  const { data, error, loading, reload } = useLoad(() => api.admin.commentReports({ status: status === 'all' ? undefined : status, kind: f.values.kind, page: f.page }), [status, f.values.kind, f.page]);
+  const [target, setTarget] = useState<CommentTarget | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [closing, setClosing] = useState<{ id: string; title: string; next: 'resolved' | 'rejected' } | null>(null);
+  const short = (body: string) => (body.length > 24 ? `${body.slice(0, 24)}…` : body);
+
+  const setReport = async (id: string, next: Exclude<ReportStatus, 'received'>, note = '') => {
+    setBusyId(id);
+    try {
+      await api.admin.updateCommentReport(id, { status: next, note });
+      setDone(`신고를 "${REPORT_STATUS_NAMES[next]}" 로 바꿨습니다.`);
+      reload();
+    } catch (err) {
+      setDone(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <>
+      <Toolbar onReload={reload} loading={loading}>
+        <Select
+          label="처리 상태"
+          value={status}
+          options={[['open', '처리 전 (접수·검토 중)'], ['all', '전체'], ...(['received', 'reviewing', 'resolved', 'rejected'] as const).map((st): [string, string] => [st, REPORT_STATUS_NAMES[st]])]}
+          onChange={(v) => f.set({ status: v === 'open' ? '' : v })}
+        />
+        <Select label="종류" value={f.values.kind} options={[['', '전체'], ...COMMENT_KINDS.map((k): [string, string] => [k, COMMENT_KIND_NAMES[k]])]} onChange={(kind) => f.set({ kind })} />
+      </Toolbar>
+      <p className="muted small">신고만으로는 글이 숨겨지지 않습니다. 글을 보고 숨기거나 기각하세요. 아래의 글 내용은 신고할 때의 것입니다.</p>
+      {done && (
+        <p className="admin-done" role="status">
+          {done}
+        </p>
+      )}
+      <DataTable
+        rows={data?.items}
+        error={error}
+        rowKey={(r) => r.id}
+        empty="해당하는 신고가 없습니다."
+        columns={[
+          { label: '글', render: (r) => <span className="stack comment-cell"><span className="comment-text">{r.body}</span><span className="actions"><CommentKindBadge kind={r.kind} />{r.commentStatus ? <CommentStatusBadge status={r.commentStatus} /> : <small className="muted">글이 지워짐</small>}</span></span> },
+          { label: '작성자', render: (r) => r.authorName },
+          { label: '대상', render: (r) => <CommentPlace galleryId={r.galleryId} galleryTitle={r.galleryTitle} artworkTitle={r.artworkTitle} /> },
+          { label: '사유', render: (r) => <span className="stack"><b>{COMMENT_REPORT_REASON_NAMES[r.reason]}</b>{r.detail && <small>{r.detail}</small>}</span> },
+          { label: '신고자', render: (r) => r.reporterName ?? <span className="muted">탈퇴</span> },
+          { label: '접수', render: (r) => when(r.createdAt) },
+          { label: '상태', render: (r) => <span className="stack"><span className={`badge report-${r.status}`}>{REPORT_STATUS_NAMES[r.status]}</span>{r.handledByName && <small className="muted">{r.handledByName} · {r.handledAt && when(r.handledAt)}</small>}{r.resolutionNote && <small className="muted">{r.resolutionNote}</small>}</span> },
+          {
+            label: '처리',
+            render: (r) =>
+              r.status === 'received' || r.status === 'reviewing' ? (
+                <span className="actions">
+                  {r.status === 'received' && (
+                    <button type="button" disabled={busyId === r.id} onClick={() => void setReport(r.id, 'reviewing')}>
+                      검토 시작
+                    </button>
+                  )}
+                  {r.commentId && r.commentStatus === 'visible' && (
+                    <button type="button" onClick={() => setTarget({ comment: { id: r.commentId!, body: r.body, kind: r.kind, authorName: r.authorName, openReports: 1 }, action: 'hide' })}>
+                      글 숨김
+                    </button>
+                  )}
+                  <button type="button" disabled={busyId === r.id} onClick={() => setClosing({ id: r.id, title: short(r.body), next: 'resolved' })}>
+                    조치 완료
+                  </button>
+                  <button type="button" disabled={busyId === r.id} onClick={() => setClosing({ id: r.id, title: short(r.body), next: 'rejected' })}>
+                    기각
+                  </button>
+                </span>
+              ) : (
+                <span className="muted">끝남</span>
+              ),
+          },
+        ]}
+      />
+      <Pager page={data} onPage={(p) => f.set({ page: String(p) })} />
+      {target && (
+        <CommentModerationDialog
+          target={target}
+          onClose={() => setTarget(null)}
+          onDone={(message) => {
+            setTarget(null);
+            setDone(message);
+            reload();
+          }}
+        />
+      )}
+      {closing && (
+        <ReportCloseDialog
+          title={closing.title}
+          next={closing.next}
+          subject="글"
+          onClose={() => setClosing(null)}
+          onConfirm={(note) => {
+            const c = closing;
+            setClosing(null);
+            void setReport(c.id, c.next, note);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 // ── 조치 이력 ───────────────────────────────────────────
 const ACTION_NAMES: Record<string, string> = {
   artwork_hide: '작품 숨김',
   artwork_remove: '작품 삭제 처리',
   artwork_restore: '작품 다시 공개',
+  comment_hide: '글 숨김',
+  comment_restore: '글 다시 보이기',
   report_status: '신고 상태 변경',
 };
+const TARGET_NAMES: Record<string, string> = { artwork: '작품', report: '작품 신고', comment: '댓글·방명록', comment_report: '댓글·방명록 신고' };
 const describe = (v: Record<string, unknown>) =>
   Object.entries(v)
     .filter(([k]) => k === 'status' || k === 'moderation')
-    .map(([k, x]) => (k === 'status' ? (ARTWORK_STATUS_NAMES[x as ArtworkStatus] ?? REPORT_STATUS_NAMES[x as ReportStatus] ?? String(x)) : null))
+    .map(([k, x]) => (k === 'status' ? (ARTWORK_STATUS_NAMES[x as ArtworkStatus] ?? REPORT_STATUS_NAMES[x as ReportStatus] ?? COMMENT_STATUS_NAMES[x as CommentStatus] ?? String(x)) : null))
     .filter(Boolean)
     .join(', ');
 
@@ -849,7 +1161,7 @@ function ActionsSection() {
   return (
     <>
       <Toolbar onReload={reload} loading={loading}>
-        <Select label="대상" value={f.values.targetType} options={[['', '전체'], ['artwork', '작품'], ['report', '신고']]} onChange={(targetType) => f.set({ targetType })} />
+        <Select label="대상" value={f.values.targetType} options={[['', '전체'], ...Object.entries(TARGET_NAMES)]} onChange={(targetType) => f.set({ targetType })} />
         {f.values.targetId && (
           <button type="button" className="link" onClick={() => f.set({ targetId: '' })}>
             {f.values.targetId} 만 보는 중 · 모두 보기
@@ -865,13 +1177,13 @@ function ActionsSection() {
         columns={[
           { label: '시각', render: (a) => when(a.createdAt) },
           { label: '관리자', render: (a) => a.adminName },
-          { label: '조치', render: (a) => ACTION_NAMES[a.action] ?? a.action },
+          { label: '조치', render: (a) => <span className="stack">{ACTION_NAMES[a.action] ?? a.action}<small className="muted">{TARGET_NAMES[a.targetType] ?? a.targetType}</small></span> },
           {
             label: '대상',
             render: (a) => (
               <span className="stack">
                 {a.targetLabel || a.targetId}
-                <button type="button" className="link small" onClick={() => (a.targetType === 'artwork' ? navigate(`/admin/artworks?q=${encodeURIComponent(a.targetId)}`) : f.set({ targetId: a.targetId }))}>
+                <button type="button" className="link small" onClick={() => (a.targetType === 'artwork' ? navigate(`/admin/artworks?q=${encodeURIComponent(a.targetId)}`) : f.set({ targetId: a.targetId }))} title="이 대상의 이력만 보기">
                   {a.targetId}
                 </button>
               </span>

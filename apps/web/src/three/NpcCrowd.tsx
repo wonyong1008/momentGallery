@@ -18,11 +18,18 @@ interface Props {
 
 const NPC_MARK = { npc: true };
 
+/**
+ * NPC 머리 위에는 이름표를 그리지 않는다 (D-119) — 이름표는 실제 사람(내 캐릭터, 나중의 다른 접속자)의 것이다.
+ * 개발 모드에서 주소에 `?npcLabels` 를 붙여 열면 식별용 이름표("이름 · NPC")를 띄운다. 배포 빌드에서는 이 값이 항상 false 라 코드째 빠진다.
+ * NPC 인지는 언제나 객체의 `actor: 'npc'` 로 구분한다 (콘솔의 `__npc.npcs`).
+ */
+const DEBUG_LABELS = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('npcLabels');
+
 /** 앉았을 때 이름표가 내려오는 높이 (골반이 올라가는 만큼은 더한다) */
 const labelHeight = (sit: number, seatY: number) => CHAR.labelY + (seatY + 0.075 - CHAR.hipY) * sit;
 
 /**
- * NPC 관람객 무리: 시뮬레이션(NpcSim)을 돌리고 캐릭터와 이름표를 그린다.
+ * NPC 관람객 무리: 시뮬레이션(NpcSim)을 돌리고 캐릭터를 그린다 (이름표는 개발용 식별 표시로만, 위의 DEBUG_LABELS).
  * 지금 보고 있는 장면의 NPC 만 브라우저에서 돌린다. 장면을 떠나면 시뮬레이션과 이름표 텍스처를 버린다.
  */
 export function NpcCrowd({ stage, count, seed }: Props) {
@@ -62,7 +69,7 @@ export function NpcCrowd({ stage, count, seed }: Props) {
     let t = textures.get(name);
     if (!t) {
       t = makeTextTexture({
-        // 실제 접속자와 혼동되지 않도록 항상 NPC 임을 표시한다.
+        // 개발용 식별 표시: 항상 NPC 임을 함께 적는다.
         lines: [`${name} · NPC`],
         width: 256,
         height: 64,
@@ -88,6 +95,7 @@ export function NpcCrowd({ stage, count, seed }: Props) {
       npc.far = behind || Math.hypot(npc.x - playerPosition.x, npc.z - playerPosition.z) > detailDistance;
     }
     sim.update(dt, playerPosition);
+    if (!DEBUG_LABELS) return;
     sim.npcs.forEach((npc, i) => {
       const label = labels.current[i];
       if (!label) return;
@@ -113,18 +121,19 @@ export function NpcCrowd({ stage, count, seed }: Props) {
       <group userData={NPC_MARK}>
         <CharacterCrowd characters={sim.npcs} onBeforeUpdate={update} castShadows={quality.npcShadows} />
       </group>
-      {sim.npcs.map((npc, i) => (
-        <sprite
-          key={npc.id}
-          ref={(s) => {
-            labels.current[i] = s;
-          }}
-          visible={false}
-          scale={[1.1, 0.275, 1]}
-        >
-          <spriteMaterial transparent depthWrite={false} toneMapped={false} />
-        </sprite>
-      ))}
+      {DEBUG_LABELS &&
+        sim.npcs.map((npc, i) => (
+          <sprite
+            key={npc.id}
+            ref={(s) => {
+              labels.current[i] = s;
+            }}
+            visible={false}
+            scale={[1.1, 0.275, 1]}
+          >
+            <spriteMaterial transparent depthWrite={false} toneMapped={false} />
+          </sprite>
+        ))}
     </>
   );
 }

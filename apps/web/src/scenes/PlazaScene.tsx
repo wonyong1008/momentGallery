@@ -154,7 +154,7 @@ export function PlazaScene() {
           spec={INFO_SIGN}
           doubleSided
           text={{
-            lines: ['Gallery Town', '아치를 지나면 주제별 전시 거리', '건물 문 앞에서 E 키로 입장', '걸어 다니는 관람객은 NPC 입니다'],
+            lines: ['Gallery Town', '갤러리타운에 오신 걸 환영합니다!', '전시 골목을 거닐며', '새로운 작품을 발견해 보세요.'],
             color: '#2f6f8f',
             subColor: '#4a4a4a',
             bg: '#fffdf6',

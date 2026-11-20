@@ -35,6 +35,9 @@ describe('전시관 만들기', () => {
       coverImageUrl: null,
       artworks: [],
       layout: { version: 1, slots: {} },
+      // 작품 댓글·방명록은 기본으로 받는다 (D-115)
+      commentsEnabled: true,
+      guestbookEnabled: true,
       createdAt: expect.any(String),
       updatedAt: expect.any(String),
     });

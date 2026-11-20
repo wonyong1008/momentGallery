@@ -1,6 +1,6 @@
 // 백엔드(apps/api) 호출. 개발 서버가 /api 를 API 서버로 넘겨주므로 브라우저에는 같은 출처로 보이고,
 // 로그인 세션은 HttpOnly 쿠키로 오간다 (자바스크립트에서 토큰을 다루지 않는다).
-import type { AdminActionRow, AdminArtworkRow, AdminGalleryRow, AdminOverviewDto, AdminPage, AdminReportRow, AdminUserRow, ArtworkDto, ClientEventType, ModerationAction, ReportReason, ReportStatus, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
+import type { AdminActionRow, AdminArtworkRow, AdminCommentReportRow, AdminCommentRow, ArtworkSocialDto, CommentDto, CommentKind, CommentModerationAction, CommentPageDto, CommentReportReason, LikeResultDto, AdminGalleryRow, AdminOverviewDto, AdminPage, AdminReportRow, AdminUserRow, ArtworkDto, ClientEventType, ModerationAction, ReportReason, ReportStatus, AvatarCustomization, CategoryId, DiscoveryDto, ExteriorStyle, GalleryDecor, GalleryDto, GalleryLayoutData, GalleryPageDto, GallerySummaryDto, InteriorTheme, PublicProfileDto, PublicUserDto, StreetAssignmentDto, UserDto, Visibility } from '@gallery-town/shared';
 import { useGame } from '../store';
 
 export class ApiError extends Error {
@@ -63,6 +63,9 @@ export interface GalleryInput {
   exterior: ExteriorStyle;
   exteriorColor: string;
   visibility: Visibility;
+  /** 작품 댓글·방명록을 받을지 (D-115). 빼면 받는다 */
+  commentsEnabled?: boolean;
+  guestbookEnabled?: boolean;
 }
 
 export const api = {
@@ -122,6 +125,15 @@ export const api = {
   updateArtwork: (id: string, input: { title?: string; description?: string; slot?: number; hidden?: boolean }) => request<ArtworkDto>('PATCH', `/artworks/${encodeURIComponent(id)}`, input),
   deleteArtwork: (id: string) => request<void>('DELETE', `/artworks/${encodeURIComponent(id)}`),
 
+  // ── 소셜: 좋아요·댓글·방명록 (D-112~D-118) ──
+  artworkSocial: (artworkId: string) => request<ArtworkSocialDto>('GET', `/artworks/${encodeURIComponent(artworkId)}/social`),
+  setLike: (artworkId: string, liked: boolean) => request<LikeResultDto>(liked ? 'PUT' : 'DELETE', `/artworks/${encodeURIComponent(artworkId)}/like`),
+  /** 작품 댓글(targetId = 작품 ID) 또는 방명록(targetId = 전시관 ID)의 한 쪽. 최신순 */
+  comments: (kind: CommentKind, targetId: string, cursor?: string | null) => request<CommentPageDto>('GET', `${commentPath(kind, targetId)}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`),
+  postComment: (kind: CommentKind, targetId: string, body: string) => request<CommentDto>('POST', commentPath(kind, targetId), { body }),
+  deleteComment: (id: string) => request<void>('DELETE', `/comments/${encodeURIComponent(id)}`),
+  reportComment: (id: string, input: { reason: CommentReportReason; detail: string }) => request<{ id: string }>('POST', `/comments/${encodeURIComponent(id)}/reports`, input),
+
   // ── 관리자 (/admin). 서버가 모든 요청에서 관리자인지 다시 확인한다 ──
   admin: {
     overview: () => request<AdminOverviewDto>('GET', '/admin/overview'),
@@ -133,8 +145,15 @@ export const api = {
     moderate: (id: string, input: { action: ModerationAction; reason: string; resolveReports?: boolean }) =>
       request<{ id: string; status: string; resolvedReportIds: string[] }>('POST', `/admin/artworks/${encodeURIComponent(id)}/moderation`, input),
     updateReport: (id: string, input: { status: Exclude<ReportStatus, 'received'>; note?: string }) => request<{ id: string }>('PATCH', `/admin/reports/${encodeURIComponent(id)}`, input),
+    comments: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminCommentRow>>('GET', `/admin/comments${query(q)}`),
+    commentReports: (q: Record<string, string | number | undefined>) => request<AdminPage<AdminCommentReportRow>>('GET', `/admin/comment-reports${query(q)}`),
+    moderateComment: (id: string, input: { action: CommentModerationAction; reason: string; resolveReports?: boolean }) =>
+      request<{ id: string; status: string; resolvedReportIds: string[] }>('POST', `/admin/comments/${encodeURIComponent(id)}/moderation`, input),
+    updateCommentReport: (id: string, input: { status: Exclude<ReportStatus, 'received'>; note?: string }) => request<{ id: string }>('PATCH', `/admin/comment-reports/${encodeURIComponent(id)}`, input),
   },
 };
+
+const commentPath = (kind: CommentKind, targetId: string) => (kind === 'artwork' ? `/artworks/${encodeURIComponent(targetId)}/comments` : `/galleries/${encodeURIComponent(targetId)}/guestbook`);
 
 /** 비어 있지 않은 값만 쿼리 문자열로 */
 function query(q: Record<string, string | number | undefined>): string {

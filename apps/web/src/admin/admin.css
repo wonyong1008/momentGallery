@@ -525,3 +525,52 @@ a.stat:hover {
     font-size: 12px;
   }
 }
+
+/* ── 댓글·방명록 (D-116~D-118) ── */
+.admin-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.admin-tabs button[aria-selected='true'] {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: var(--warm);
+  color: var(--ink);
+  font-weight: 700;
+}
+/* 배지는 글자로 상태를 말한다 (색만으로 구분하지 않는다) */
+.badge.comment-hidden {
+  color: var(--warm);
+  border-color: rgba(255, 211, 138, 0.45);
+}
+.badge.comment-deleted {
+  color: var(--muted);
+}
+.badge.comment-visible,
+.badge.kind-artwork {
+  color: var(--brand);
+  border-color: rgba(159, 220, 200, 0.45);
+}
+.badge.kind-guestbook {
+  color: #cfd6e0;
+}
+/* 글은 글자 그대로 보인다: 줄바꿈 유지, 긴 낱말은 칸 안에서 꺾는다 */
+.comment-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comment-cell {
+  max-width: 340px;
+}
+.comment-quote {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  display: grid;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+}

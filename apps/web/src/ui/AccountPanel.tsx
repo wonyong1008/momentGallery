@@ -555,6 +555,8 @@ function GalleryForm({ gallery, onSaved }: { gallery?: GalleryDto; onSaved: (g: 
     exterior: gallery?.exterior ?? 'cottage',
     exteriorColor: gallery?.exteriorColor ?? EXTERIOR_COLORS[0],
     visibility: gallery?.visibility ?? 'public',
+    commentsEnabled: gallery?.commentsEnabled ?? true,
+    guestbookEnabled: gallery?.guestbookEnabled ?? true,
   }));
   const { busy, run, status } = useSubmit();
   const set = <K extends keyof GalleryInput>(key: K, value: GalleryInput[K]) => setForm((f) => ({ ...f, [key]: value }));
@@ -630,6 +632,24 @@ function GalleryForm({ gallery, onSaved }: { gallery?: GalleryDto; onSaved: (g: 
             </label>
           ))}
         </div>
+      </fieldset>
+      <fieldset>
+        <legend>방문자의 글</legend>
+        <div className="visibility-options">
+          <label className="check">
+            <input type="checkbox" checked={form.commentsEnabled ?? true} onChange={(e) => set('commentsEnabled', e.target.checked)} />
+            <span>
+              <strong>작품 댓글 받기</strong> — 작품을 크게 본 화면에서 방문자가 댓글을 남깁니다
+            </span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={form.guestbookEnabled ?? true} onChange={(e) => set('guestbookEnabled', e.target.checked)} />
+            <span>
+              <strong>방명록 받기</strong> — 전시관 메뉴의 방명록에 방문자가 인사를 남깁니다
+            </span>
+          </label>
+        </div>
+        <p className="panel-note">꺼도 이미 받은 글은 지워지지 않습니다. 방문자에게만 보이지 않고, 다시 켜면 돌아옵니다. 좋아요는 언제나 받을 수 있습니다.</p>
       </fieldset>
       {status}
       <button type="submit" className="primary wide" disabled={busy}>

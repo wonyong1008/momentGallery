@@ -33,9 +33,10 @@ const REPORTS_PER_DAY = 30;
 
 export function artworkRoutes(deps: { storage: Storage }) {
   const app = new Hono<AppEnv>();
-  app.use(requireVerified);
+  // 이메일 인증은 라우트마다 건다. 이 경로 아래(/api/artworks/:id/…)에는 누구나 읽는 소셜 라우트(routes/social.ts)도 있어
+  // 여기서 한꺼번에 걸면 그 요청까지 막힌다.
 
-  app.patch('/:id', zValidator('json', patchSchema, onInvalid), async (c) => {
+  app.patch('/:id', requireVerified, zValidator('json', patchSchema, onInvalid), async (c) => {
     const { artwork, gallery } = await requireOwnedArtwork(c.req.param('id'), currentUser(c));
     const input = c.req.valid('json');
     const dto = await db.transaction(async (tx) => {
@@ -77,7 +78,7 @@ export function artworkRoutes(deps: { storage: Storage }) {
    * 작품 신고 (D-109). 이메일 인증을 마친 회원만, 볼 수 있는 남의 작품만. 처리 전인 같은 신고는 다시 받지 않는다 (409).
    * 신고만으로는 작품을 숨기지 않는다 — 관리자가 검토하고 조치한다.
    */
-  app.post('/:id/reports', zValidator('json', reportSchema, onInvalid), async (c) => {
+  app.post('/:id/reports', requireVerified, zValidator('json', reportSchema, onInvalid), async (c) => {
     const user = currentUser(c);
     const id = c.req.param('id');
     const artworkNotFound = () => notFound('작품을 찾을 수 없습니다.');
@@ -106,7 +107,7 @@ export function artworkRoutes(deps: { storage: Storage }) {
     }
   });
 
-  app.delete('/:id', async (c) => {
+  app.delete('/:id', requireVerified, async (c) => {
     const { artwork, gallery } = await requireOwnedArtwork(c.req.param('id'), currentUser(c));
     await db.transaction(async (tx) => {
       await lockGallery(tx, gallery.id);

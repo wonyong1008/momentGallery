@@ -14,6 +14,7 @@ export * from './discovery';
 // 공개 사용자 ID (@handle) 규칙 (D-103)
 export * from './handle';
 export * from './admin';
+export * from './social';
 import type { ArtworkStatus } from './admin';
 // 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소
 export * from './seed';
@@ -243,6 +244,10 @@ export interface GalleryDto {
   coverImageUrl: string | null;
   artworks: ArtworkDto[];
   layout: GalleryLayoutData;
+  /** 작품 댓글을 받는지 (주인이 정한다). 꺼도 기존 댓글은 지워지지 않고 다른 사람에게만 가려진다 */
+  commentsEnabled: boolean;
+  /** 방명록을 받는지 (주인이 정한다) */
+  guestbookEnabled: boolean;
   createdAt: string;
   updatedAt: string;
 }

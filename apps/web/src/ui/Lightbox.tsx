@@ -4,6 +4,7 @@ import { useAuth } from '../api/auth';
 import { api, ApiError } from '../api/client';
 import { stepLightbox } from '../game/controls';
 import { useGame } from '../store';
+import { ArtworkStats, CommentThread, useArtworkSocial } from './Social';
 
 /** 작품 확대 보기 */
 export function Lightbox() {
@@ -12,16 +13,36 @@ export function Lightbox() {
   const me = useAuth((s) => s.user);
   const source = useGame((s) => s.gallerySource);
   const [reporting, setReporting] = useState(false);
+  // 댓글은 처음부터 펼치지 않는다 — 말풍선(댓글 수)을 눌러야 패널이 열린다. 작품을 넘겨도 열어 둔 채로 두고, 확대 보기를 닫으면 접는다
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const artworkId = lightbox?.artwork.id;
   const galleryId = lightbox?.gallery.id;
   const ownerId = lightbox?.gallery.ownerId;
 
   // 확대 보기를 연 것을 알린다 (artwork_expand, D-108). 다음 작품으로 넘기면 그 작품의 것도. 주인·예시 데이터는 알리지 않는다
+  // 조회 수에 방금 연 것까지 담기도록, 확대 이벤트의 답을 받은 뒤에 좋아요·댓글·조회 수를 읽는다 (주인은 이벤트가 없어 바로 읽는다)
+  const [announced, setAnnounced] = useState<string | null>(null);
   useEffect(() => {
     setReporting(false);
-    if (!artworkId || !galleryId || source !== 'server' || useAuth.getState().user?.id === ownerId) return;
-    void api.event({ type: 'artwork_expand', galleryId, artworkId }).catch(() => {});
+    if (!artworkId || !galleryId || source !== 'server') return;
+    if (useAuth.getState().user?.id === ownerId) {
+      setAnnounced(artworkId);
+      return;
+    }
+    let alive = true;
+    void api
+      .event({ type: 'artwork_expand', galleryId, artworkId })
+      .catch(() => {})
+      .finally(() => alive && setAnnounced(artworkId));
+    return () => {
+      alive = false;
+    };
   }, [artworkId, galleryId, ownerId, source]);
+  useEffect(() => {
+    if (!artworkId) setCommentsOpen(false);
+  }, [artworkId]);
+  // 좋아요·댓글·조회 수 (서버의 전시관일 때만. 예시 데이터에는 없다)
+  const [social, setSocial] = useArtworkSocial(announced === artworkId ? artworkId : undefined, source === 'server');
 
   if (!lightbox) return null;
   const { artwork, gallery } = lightbox;
@@ -29,47 +50,83 @@ export function Lightbox() {
   const many = gallery.artworks.length > 1;
   const mine = me?.id === gallery.ownerId;
   const status = artwork.status ?? 'active';
+  // 댓글을 받지 않는 전시관에서는 주인에게만 댓글 수·패널을 보여 준다 (남아 있는 댓글을 관리할 수 있게)
+  const showComments = Boolean(social && (social.commentsEnabled || mine));
+  const paneOpen = commentsOpen && showComments;
 
   return (
     <div className="lightbox" role="dialog" aria-modal="true" aria-label={artwork.title} onClick={close}>
-      <figure className={reporting ? 'lightbox-body reporting' : 'lightbox-body'} onClick={(e) => e.stopPropagation()}>
-        {/* key: 다음 작품으로 넘길 때 이전 이미지가 잠깐 남아 보이지 않게 한다 */}
-        {/* 크게 볼 때만 가장 큰 파일을 받는다. 받는 동안에는 이미 받아 둔 작은 파일을 깔아 둔다 */}
-        <img key={artwork.id} src={artworkImageUrl(artwork.imageUrl, 'full')} alt={artwork.title} style={{ background: `center / contain no-repeat url("${artworkImageUrl(artwork.imageUrl, 'thumb')}")` }} />
-        <figcaption>
-          <div>
-            <h2>{artwork.title}</h2>
-            <p>{artwork.description}</p>
-            {mine && status !== 'active' && <ModerationNotice status={status} reason={artwork.moderationReason ?? null} />}
-            <small>
-              {gallery.isOperator ? '큐레이터 전시 · ' : ''}
-              {gallery.title} · {index + 1} / {gallery.artworks.length}
-            </small>
-            {reporting && <ReportForm artworkId={artwork.id} onDone={() => setReporting(false)} />}
-          </div>
-          <div className="lightbox-actions">
-            {many && (
-              <>
-                <button type="button" onClick={() => stepLightbox(-1)} aria-label="이전 작품">
-                  ←
+      <div className={paneOpen ? 'lightbox-frame with-comments' : 'lightbox-frame'} onClick={(e) => e.stopPropagation()}>
+        <figure className={reporting ? 'lightbox-body reporting' : 'lightbox-body'}>
+          {/* key: 다음 작품으로 넘길 때 이전 이미지가 잠깐 남아 보이지 않게 한다 */}
+          {/* 크게 볼 때만 가장 큰 파일을 받는다. 받는 동안에는 이미 받아 둔 작은 파일을 깔아 둔다 */}
+          <img key={artwork.id} src={artworkImageUrl(artwork.imageUrl, 'full')} alt={artwork.title} style={{ background: `center / contain no-repeat url("${artworkImageUrl(artwork.imageUrl, 'thumb')}")` }} />
+          <figcaption>
+            <div>
+              <h2>{artwork.title}</h2>
+              <p>{artwork.description}</p>
+              {social && social.artworkId === artwork.id && (
+                <ArtworkStats social={social} onChange={setSocial} writable={status === 'active'} showComments={showComments} commentsOpen={paneOpen} onToggleComments={() => setCommentsOpen((v) => !v)} />
+              )}
+              {mine && status !== 'active' && <ModerationNotice status={status} reason={artwork.moderationReason ?? null} />}
+              <small>
+                {gallery.isOperator ? '큐레이터 전시 · ' : ''}
+                {gallery.title} · {index + 1} / {gallery.artworks.length}
+              </small>
+              {reporting && <ReportForm artworkId={artwork.id} onDone={() => setReporting(false)} />}
+            </div>
+            <div className="lightbox-actions">
+              {many && (
+                <>
+                  <button type="button" onClick={() => stepLightbox(-1)} aria-label="이전 작품">
+                    ←
+                  </button>
+                  <button type="button" onClick={() => stepLightbox(1)} aria-label="다음 작품">
+                    →
+                  </button>
+                </>
+              )}
+              {/* 신고: 서버의 전시관이고 내 작품이 아닐 때 (로그인·인증은 누른 뒤 안내) */}
+              {source === 'server' && !mine && !reporting && (
+                <button type="button" className="quiet" onClick={() => setReporting(true)}>
+                  신고
                 </button>
-                <button type="button" onClick={() => stepLightbox(1)} aria-label="다음 작품">
-                  →
-                </button>
-              </>
-            )}
-            {/* 신고: 서버의 전시관이고 내 작품이 아닐 때 (로그인·인증은 누른 뒤 안내) */}
-            {source === 'server' && !mine && !reporting && (
-              <button type="button" className="quiet" onClick={() => setReporting(true)}>
-                신고
+              )}
+              <button type="button" className="primary" onClick={close}>
+                닫기
               </button>
-            )}
-            <button type="button" className="primary" onClick={close}>
-              닫기
-            </button>
-          </div>
-        </figcaption>
-      </figure>
+            </div>
+          </figcaption>
+        </figure>
+        {paneOpen && social && (
+          <aside className="comments-pane" aria-label="댓글">
+            {/* 안쪽을 따로 띄워 둔다: 댓글이 많아도 패널이 작품 상자보다 길어지지 않고 목록만 스크롤된다 */}
+            <div className="comments-pane-inner">
+              <header>
+                <h3>
+                  댓글 <span>{social.commentCount}</span>
+                </h3>
+                <button type="button" onClick={() => setCommentsOpen(false)} aria-label="댓글 닫기">
+                  ✕
+                </button>
+              </header>
+              {/* key: 다음 작품으로 넘기면 그 작품의 댓글을 새로 읽는다 */}
+              <CommentThread
+                key={artwork.id}
+                kind="artwork"
+                targetId={artwork.id}
+                isOwner={mine}
+                writable={status === 'active'}
+                onTotal={(total) => setSocial((s) => (s && s.artworkId === artwork.id && s.commentCount !== total ? { ...s, commentCount: total } : s))}
+                onProfile={(handle) => {
+                  close();
+                  useGame.getState().openProfile(handle);
+                }}
+              />
+            </div>
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

@@ -3,8 +3,8 @@
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { ARTWORK_STATUSES, CATEGORY_SLUGS, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
-import { listActions, listArtworks, listGalleries, listReports, listUsers, moderateArtwork, overview, updateReport } from '../admin';
+import { ADMIN_ACTION_TARGETS, ARTWORK_STATUSES, CATEGORY_SLUGS, COMMENT_KINDS, COMMENT_MODERATION_ACTIONS, COMMENT_STATUSES, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
+import { listActions, listAdminComments, listArtworks, listCommentReports, listGalleries, listReports, listUsers, moderateArtwork, moderateComment, overview, updateCommentReport, updateReport } from '../admin';
 import { badRequest } from '../lib/errors';
 import { currentUser, requireAdmin, type AppEnv } from '../session';
 import { isIdLike, onInvalid } from '../validation';
@@ -90,10 +90,40 @@ export function adminRoutes() {
     async (c) => c.json(await updateReport(currentUser(c), idParam(c), c.req.valid('json'))),
   );
 
+  // ── 댓글·방명록 (D-116~D-118): 작품과 같은 흐름 — 목록, 숨김·다시 보이기(사유 필수), 신고 처리 ──
+  const reportedFlag = z.enum(['1', 'true']).optional().transform((v) => v !== undefined);
+  app.get(
+    '/comments',
+    zValidator(
+      'query',
+      z.object({ ...paging, q, kind: z.enum(COMMENT_KINDS).optional(), status: z.enum(COMMENT_STATUSES).optional(), galleryId: z.string().refine(isIdLike).optional(), reported: reportedFlag }),
+      onInvalid,
+    ),
+    async (c) => c.json(await listAdminComments(c.req.valid('query'))),
+  );
+
+  app.post(
+    '/comments/:id/moderation',
+    zValidator('json', z.object({ action: z.enum(COMMENT_MODERATION_ACTIONS), reason, resolveReports: z.boolean().default(false) }), onInvalid),
+    async (c) => c.json(await moderateComment(currentUser(c), idParam(c), c.req.valid('json'))),
+  );
+
+  app.get(
+    '/comment-reports',
+    zValidator('query', z.object({ ...paging, status: z.enum([...REPORT_STATUSES, 'open']).optional(), kind: z.enum(COMMENT_KINDS).optional() }), onInvalid),
+    async (c) => c.json(await listCommentReports(c.req.valid('query'))),
+  );
+
+  app.patch(
+    '/comment-reports/:id',
+    zValidator('json', z.object({ status: z.enum(['reviewing', 'resolved', 'rejected']), note: z.string().trim().max(MODERATION_REASON_MAX).default('') }), onInvalid),
+    async (c) => c.json(await updateCommentReport(currentUser(c), idParam(c), c.req.valid('json'))),
+  );
+
   /** 관리자 조치 이력 (모든 관리자의 것). 읽기만 할 수 있다 */
   app.get(
     '/actions',
-    zValidator('query', z.object({ ...paging, targetType: z.enum(['artwork', 'report']).optional(), targetId: z.string().max(80).optional() }), onInvalid),
+    zValidator('query', z.object({ ...paging, targetType: z.enum(ADMIN_ACTION_TARGETS).optional(), targetId: z.string().max(80).optional() }), onInvalid),
     async (c) => c.json(await listActions(c.req.valid('query'))),
   );
 

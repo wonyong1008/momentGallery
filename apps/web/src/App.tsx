@@ -21,6 +21,7 @@ import { Lightbox } from './ui/Lightbox';
 import { useMailLinks } from './ui/AccountPanel';
 import { useDecorMode } from './ui/DecoratePanel';
 import { Panels } from './ui/Panels';
+import { useKeyboardInset } from './ui/Social';
 
 /** 세로로 긴 화면(휴대폰)에서는 좌우가 좁게 보이므로 시야각을 넓힌다. */
 function ResponsiveFov() {
@@ -85,6 +86,8 @@ export function App() {
   const loadingId = route.scene === 'loading' ? route.galleryId : null;
 
   useKeyboard();
+  // 화면 키보드가 가린 높이(--kb) — 댓글·방명록의 입력창이 가리지 않게 한다
+  useKeyboardInset();
   useLookControls(stage);
   useMailLinks();
   useDecorMode(route.scene === 'gallery' ? route.gallery : null);
@@ -179,7 +182,7 @@ export function App() {
       <Hud locationLabel={label} gallery={route.scene === 'gallery' ? route.gallery : null} touch={touch} />
       {/* 위에서 보기에서는 화면을 끌어서 옮기므로 조이스틱을 치운다 */}
       {touch && route.scene !== 'notFound' && decorView !== 'top' && <Joystick />}
-      <Panels />
+      <Panels gallery={route.scene === 'gallery' ? route.gallery : null} />
       <Lightbox />
 
       {route.scene === 'notFound' && (

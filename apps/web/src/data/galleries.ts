@@ -43,6 +43,8 @@ const SEED_GALLERIES: Gallery[] = (seed as SeedGallery[]).map((g) => {
     coverImageUrl: artworks[0]?.imageUrl ?? null,
     artworks,
     layout: frames ? { version: 2, slots, frames, ...normalizeDecor(decor) } : { version: 1, slots },
+    commentsEnabled: true,
+    guestbookEnabled: true,
     createdAt: SEED_TIME,
     updatedAt: SEED_TIME,
   };

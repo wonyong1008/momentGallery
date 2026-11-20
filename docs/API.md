@@ -1,6 +1,6 @@
 # API 명세
 
-최종 수정: 2026-11-20 (0.11.0). `apps/api` 에 구현되어 있고 통합 테스트(`apps/api/test`)로 검증됩니다. 실시간(WebSocket) 절만 아직 계획입니다.
+최종 수정: 2026-11-20 (0.12.0). `apps/api` 에 구현되어 있고 통합 테스트(`apps/api/test`)로 검증됩니다. 실시간(WebSocket) 절만 아직 계획입니다.
 
 ## 공통
 
@@ -28,6 +28,9 @@
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | JPEG·PNG·WebP 가 아님 (파일 내용으로 판단) |
 | `ALREADY_REPORTED` | 409 | 처리 전인 같은 신고가 이미 있음 |
 | `NO_CHANGE` | 409 | 관리자 조치·신고 상태가 이미 그 값임 |
+| `COMMENTS_DISABLED` · `GUESTBOOK_DISABLED` | 403 | 주인이 작품 댓글(방명록)을 받지 않는 전시관에 글을 쓰려 함 |
+| `DUPLICATE_COMMENT` | 409 | 같은 곳에 같은 글을 다시 쓰거나 같은 글을 여러 곳에 되풀이함 |
+| `ARTWORK_UNAVAILABLE` | 409 | 숨긴 작품에 (주인이) 좋아요·댓글을 남기려 함 |
 | `RATE_LIMITED` | 429 | 요청이 너무 잦음 |
 | `INTERNAL` | 500 | 서버 오류 |
 
@@ -92,7 +95,7 @@
 | `GET /galleries?category=<slug>` | — | `{galleries: GalleryDto[]}` 전체 공개 전시관 전부. **호환용 — 화면은 쓰지 않습니다** (아래 "발견"의 목록을 쓰세요) |
 | `GET /galleries/:id` | — | `GalleryDto`. 전체 공개·링크 공개는 누구나, 비공개는 주인만 (그 외 404). 주인이 아니면 숨긴 작품은 빠진 채로 옵니다 (아래 "작품") |
 | `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, visibility?}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT`. `visibility` 를 빼면 전체 공개 |
-| `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto`. 남의 전체·링크 공개 전시관 403, 비공개 404 |
+| `PATCH /galleries/:id` 🔒 | 위 필드 중 일부, `commentsEnabled?`, `guestbookEnabled?` | `GalleryDto`. 남의 전체·링크 공개 전시관 403, 비공개 404 |
 | `POST /galleries/:id/visits` | — | 204. 이 전시관에 들어온 것 (`POST /events` 의 `gallery_enter` 와 같음, 이전 클라이언트용) |
 | `GET /galleries/:id/related?limit=3` | — | `{items: GallerySummaryDto[]}` 같은 주제의 다른 전체 공개 전시관 (모자라면 다른 주제). 볼 수 없는 전시관이면 404 |
 | `DELETE /galleries/:id` 🔒 | — | 204. 작품과 저장된 이미지 파일도 삭제 |
@@ -102,6 +105,7 @@
 - `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `wood·white·classic·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
 - 운영자 전시관은 시스템 계정 소유라 API 로 고칠 수 없습니다 (403).
 - **공개 범위** `visibility` (0.10.0, D-098): `public`(전체 공개 — 거리·탐색·검색·추천에 나옴) · `unlisted`(링크 공개 — 주소를 아는 사람은 들어옴, 목록에는 안 나옴) · `private`(비공개 — 주인만). 이전 클라이언트의 `isPublic`(true = public, false = private)도 받고, 둘 다 오면 `visibility` 가 우선입니다. 응답의 `isPublic` 은 `visibility === 'public'` 입니다.
+- `commentsEnabled`·`guestbookEnabled` (0.12.0, D-115): 작품 댓글·방명록을 받는지. 기본 true, 만들 때도 보낼 수 있습니다. 꺼도 기존 글은 지워지지 않고 방문자에게만 가려집니다 (아래 "좋아요·댓글·방명록").
 - `publishedAt`: 처음 전체 공개한 시각. 수정하거나 내렸다 다시 공개해도 바뀌지 않습니다. 한 번도 전체 공개하지 않았으면 `null`.
 
 ## 발견 (0.10.0, D-099~D-102)
@@ -215,6 +219,32 @@
 - **공개 상태** (0.11.0, D-106): 정상 공개 · 사용자 비공개(`hidden`) · 관리자 숨김 · 삭제 처리. **주인에게 가는 응답**(`GET /galleries/:id`, `/me/galleries`, 작품을 고친 응답)에만 `status`(`active`·`owner_hidden`·`admin_hidden`·`removed`)와 `moderationReason` 이 붙고, 삭제 처리된 작품의 `imageUrl` 은 빈 액자 그림(`/moderation/removed.svg`)입니다. **다른 사람에게 가는 모든 응답**(전시관·거리·광장·탐색·검색·추천·공개 프로필)에서는 정상 공개가 아닌 작품이 빠지고, 대표 이미지와 `artworkCount` 도 정상 공개 작품만 셉니다. 남은 작품의 `slot`·`frames` 는 그대로입니다.
 - 큐레이터 전시의 사진(`/seed/<전시관>/<이름>.webp`)은 같은 이름으로 `<이름>.tex.webp`(1024px)와 `<이름>.thumb.webp`(360px)가 함께 있습니다. 응답에는 큰 파일(1600px)의 주소만 실리고, 화면은 `packages/shared` 의 `artworkImageUrl(주소, 'thumb' | 'texture' | 'full')` 로 쓰임새에 맞는 주소를 얻습니다. 그 밖의 이미지는 같은 함수가 원래 주소를 돌려줍니다.
 
+## 좋아요·댓글·방명록 (0.12.0, D-112~D-120)
+
+읽기는 로그인 없이 됩니다. 모든 요청이 전시관의 공개 범위와 작품의 공개 상태를 지납니다 — 비공개 전시관, 숨긴 작품(사용자 비공개·관리자 숨김·삭제 처리)은 주인이 아니면 404 입니다.
+
+| 메서드 · 경로 | 요청 | 응답 |
+| --- | --- | --- |
+| `GET /artworks/:id/social` | — | `ArtworkSocialDto = {artworkId, likeCount, liked, commentCount, viewCount, commentsEnabled}`. `liked` 는 로그인한 내가 눌렀는지, `viewCount` 는 유효 조회 수(`docs/ANALYTICS.md`), 댓글을 받지 않는 전시관이면 주인이 아닌 사람에게 `commentCount` 는 0 |
+| `PUT /artworks/:id/like` 🔒 | — | `{liked: true, likeCount}`. 여러 번 보내도 하나만 남습니다 |
+| `DELETE /artworks/:id/like` 🔒 | — | `{liked: false, likeCount}` |
+| `GET /artworks/:id/comments?cursor=&limit=20` | `limit` 1~50 | `CommentPageDto = {enabled, items: CommentDto[], total, nextCursor}` 최신순. 다음 쪽은 `nextCursor` 를 그대로 넘깁니다. 잘못된 커서 400 |
+| `POST /artworks/:id/comments` 🔒 | `{body}` (다듬은 뒤 1~300자) | 201 `CommentDto`. 이메일 인증 필요 |
+| `GET /galleries/:id/guestbook?cursor=&limit=20` | — | `CommentPageDto` 전시관 방명록 |
+| `POST /galleries/:id/guestbook` 🔒 | `{body}` | 201 `CommentDto`. 이메일 인증 필요 |
+| `DELETE /comments/:id` 🔒 | — | 204. 작성자 또는 그 전시관의 주인만 (그 밖 403, 볼 수 없는 글 404) |
+| `POST /comments/:id/reports` 🔒 | `{reason: abuse·spam·privacy·inappropriate·other, detail?(500자)}` | 201 `{id, status, createdAt}`. 이메일 인증 필요, 내 글 400, 처리 전 같은 신고 409 `ALREADY_REPORTED`, 한 시간 10건·하루 30건 429. 신고만으로 숨겨지지 않음 |
+
+- `CommentDto = {id, kind: 'artwork' | 'guestbook', body, createdAt, author: {nickname, handle}, byOwner, mine, canDelete}`. 작성자의 내부 ID·이메일은 없습니다. `mine`·`canDelete` 는 이 응답을 받는 사람 기준이고 서버가 정합니다.
+- **작성자는 세션의 회원**입니다. 본문에 다른 ID 를 넣어도 읽지 않습니다.
+- **좋아요**: 로그인한 회원이면 됩니다(이메일 인증 전에도, 내 작품에도). 회원당 분당 60번. 수는 저장해 둔 값이 아니라 그때 센 값입니다.
+- **글 다듬기** (`normalizeCommentBody`): 줄바꿈 통일, 탭 → 빈칸, 제어 문자·보이지 않는 방향 문자 제거, 앞뒤·줄 끝 공백 제거, 빈 줄은 한 줄까지. HTML 은 지우지 않고 글자 그대로 저장합니다 — 화면은 글자로만 그립니다.
+- **남용 막기**: 한 회원이 분 5·시간 30·하루 100건(댓글+방명록, 429). 같은 곳에 같은 글을 10분 안에 다시 쓰거나 같은 글을 10분 안에 세 곳 넘게 쓰면 409 `DUPLICATE_COMMENT` (지운 글도 셉니다).
+- **받지 않는 전시관** (`commentsEnabled`·`guestbookEnabled` 가 false): 쓰기는 403, 읽기는 주인이 아니면 `{enabled: false, items: [], total: 0}`. 주인은 남아 있는 글을 받아 지울 수 있습니다. 좋아요는 그대로 됩니다.
+- **숨긴 작품**: 주인은 읽을 수 있지만 누구도 좋아요·댓글을 남길 수 없습니다 (주인은 409 `ARTWORK_UNAVAILABLE`, 다른 사람은 404). 관리자가 복원하면 좋아요·댓글이 그대로 돌아옵니다. 작품을 지우면(주인의 삭제) 좋아요·댓글도 함께 지워집니다.
+- **지운 글·관리자가 숨긴 글**은 어떤 응답에도 나오지 않고 수에서 빠집니다.
+- 좋아요·댓글·방명록은 행동 이벤트를 만들지 않습니다. 방명록을 남겨도 방문 수는 늘지 않습니다.
+
 ## 이미지 파일
 
 `GET /files/<저장 키>` → `image/webp`
@@ -242,14 +272,18 @@
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `GET /admin/overview` | — | `AdminOverviewDto`: 회원(실제 회원 / 인증 / 오늘 가입, 관리자·시스템 계정은 따로), 전시관(회원·큐레이터, 공개 범위별), 작품(업로드·큐레이터, 상태별), 오늘 방문, 처리 전 신고, `trend7`·`trend30`(날짜별 방문·노출·조회·확대·검색·방문자, 없는 날 0), 최근 30일 많이 방문한 전시관·많이 조회된 작품 상위 10 |
+| `GET /admin/overview` | — | `AdminOverviewDto`: 회원(실제 회원 / 인증 / 오늘 가입, 관리자·시스템 계정은 따로), 전시관(회원·큐레이터, 공개 범위별), 작품(업로드·큐레이터, 상태별), 오늘 방문, 처리 전 작품 신고, `social`(좋아요·댓글·방명록·숨긴 글 수)·`openCommentReports`(0.12.0), `trend7`·`trend30`(날짜별 방문·노출·조회·확대·검색·방문자, 없는 날 0), 최근 30일 많이 방문한 전시관·많이 조회된 작품 상위 10 |
 | `GET /admin/users?q=&role=&page=&pageSize=` | `q`: 별명·@아이디·이메일, `role`: user·admin·operator | `AdminPage<AdminUserRow>` — 이메일은 `ab***@도메인` 으로 가림 |
 | `GET /admin/galleries?q=&kind=&visibility=&category=&sort=&page=` | `kind`: curator·member, `sort`: recent·visits7·visits | `AdminPage<AdminGalleryRow>` — 소유자, 주제, 공개 범위, 작품 수(숨김 수), 누적·7일 방문, 거리 노출 누적, 마지막 방문일, 수정 시각 |
 | `GET /admin/artworks?q=&status=&kind=&galleryId=&reported=1&sort=&page=` | `status`: active·owner_hidden·admin_hidden·removed, `sort`: recent·views·reports | `AdminPage<AdminArtworkRow>` — 썸네일(숨긴 것도 관리자는 받음), 전시관, 소유자, 상태·사유, 유효 조회, 확대, 처리 전 신고 수, 등록일 |
 | `POST /admin/artworks/:id/moderation` | `{action: 'hide' \| 'remove' \| 'restore', reason(2~500자, 필수), resolveReports?}` | `{id, status, moderationReason, resolvedReportIds}`. 이미 그 상태면 409 `NO_CHANGE`. `resolveReports` 면 그 작품의 처리 전 신고를 "조치 완료" 로 닫음. 감사 로그에 남음 |
 | `GET /admin/reports?status=open\|received\|reviewing\|resolved\|rejected&page=` | — | `AdminPage<AdminReportRow>` — 처리 전이 먼저 |
 | `PATCH /admin/reports/:id` | `{status: 'reviewing' \| 'resolved' \| 'rejected', note?}` | `{id, status, handledAt, resolutionNote}`. 처리한 관리자·시각을 남기고 감사 로그에 씀 |
-| `GET /admin/actions?targetType=&targetId=&page=` | — | `AdminPage<AdminActionRow>` — 모든 관리자의 조치 (관리자·대상·조치·이전·이후·사유·시각), 최근 것부터 |
+| `GET /admin/comments?q=&kind=&status=&reported=1&galleryId=&page=` | `kind`: artwork·guestbook, `status`: visible·hidden·deleted | `AdminPage<AdminCommentRow>` — 글, 작성자(별명·@아이디), 전시관·작품, 상태(지운 글은 누가 지웠는지), 숨김 사유, 처리 전 신고 수 |
+| `POST /admin/comments/:id/moderation` | `{action: 'hide' \| 'restore', reason(2~500자, 필수), resolveReports?}` | `{id, status, moderationReason, resolvedReportIds}`. 이미 그 상태면 409 `NO_CHANGE`. 지우지 않고 숨깁니다. 감사 로그에 남음 |
+| `GET /admin/comment-reports?status=open\|…&kind=&page=` | — | `AdminPage<AdminCommentReportRow>` — 신고할 때의 글 내용·작성자, 대상, 사유, 신고자, 글의 지금 상태. 처리 전이 먼저 |
+| `PATCH /admin/comment-reports/:id` | `{status: 'reviewing' \| 'resolved' \| 'rejected', note?}` | `{id, status, handledAt, resolutionNote}`. 감사 로그에 남음 |
+| `GET /admin/actions?targetType=&targetId=&page=` | `targetType`: artwork·report·comment·comment_report | `AdminPage<AdminActionRow>` — 모든 관리자의 조치 (관리자·대상·조치·이전·이후·사유·시각), 최근 것부터 |
 
 - `AdminPage<T>` = `{items, page, pageSize, total}`. `pageSize` 기본 20, 최대 50. 목록은 한 쪽씩만 읽습니다.
 - 작품별 조회 수의 조회 함수(`artwork_daily_stats`, `(gallery_id, day)` 인덱스)는 나중에 전시관 주인에게도 줄 수 있게 나눠 두었고, 이번에는 관리자 API 에만 있습니다.
@@ -271,7 +305,7 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 ## 아직 없는 것
 
-회원 정지·전시관 단위 숨김, 소유자용 통계 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
+대댓글·댓글 수정·멘션·알림, 작품별 댓글 허용 설정, 회원 정지·전시관 단위 숨김, 소유자용 통계 API, 이메일 주소 변경, 소셜 로그인, 내 전시관 목록의 페이지 나누기, 제목 외 검색(작가·설명·태그).
 
 ## 실시간 (WebSocket) — 계획, 미구현
 

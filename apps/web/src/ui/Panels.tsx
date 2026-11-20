@@ -16,7 +16,9 @@ import { saveAvatarToAccount, useAuth } from '../api/auth';
 import { useGame, type PanelId } from '../store';
 import { AccountPanel } from './AccountPanel';
 import { AvatarPreview } from './AvatarPreview';
+import type { Gallery } from '../data/types';
 import { ExplorePanel, ProfilePanel, useCategoryCounts } from './ExplorePanel';
+import { CommentThread } from './Social';
 
 const TITLES: Record<PanelId, string> = {
   my: '내 전시관',
@@ -25,12 +27,15 @@ const TITLES: Record<PanelId, string> = {
   character: '캐릭터 꾸미기',
   settings: '화면 설정',
   profile: '공개 프로필',
+  guestbook: '방명록',
 };
 
-export function Panels() {
+/** gallery: 지금 들어와 있는 전시관 (방명록 패널이 쓴다). 전시관 밖이면 null */
+export function Panels({ gallery }: { gallery: Gallery | null }) {
   const panel = useGame((s) => s.panel);
   const setPanel = useGame((s) => s.setPanel);
-  if (!panel) return null;
+  // 전시관을 나가면 방명록 패널은 닫는다
+  if (!panel || (panel === 'guestbook' && !gallery)) return null;
 
   let body: ReactNode;
   if (panel === 'explore') body = <ExplorePanel />;
@@ -38,11 +43,12 @@ export function Panels() {
   else if (panel === 'character') body = <CharacterPanel />;
   else if (panel === 'settings') body = <SettingsPanel />;
   else if (panel === 'profile') body = <ProfilePanel />;
+  else if (panel === 'guestbook') body = <GuestbookPanel gallery={gallery!} />;
   else body = <AccountPanel />;
 
   return (
     <div className="panel-backdrop" onClick={() => setPanel(null)}>
-      <section className="panel" role="dialog" aria-modal="true" aria-label={TITLES[panel]} onClick={(e) => e.stopPropagation()}>
+      <section className={panel === 'guestbook' ? 'panel thread-panel' : 'panel'} role="dialog" aria-modal="true" aria-label={TITLES[panel]} onClick={(e) => e.stopPropagation()}>
         <header>
           <h2>{TITLES[panel]}</h2>
           <button type="button" onClick={() => setPanel(null)} aria-label="닫기">
@@ -52,6 +58,24 @@ export function Panels() {
         <div className="panel-body">{body}</div>
       </section>
     </div>
+  );
+}
+
+/**
+ * 전시관 방명록: 작품 댓글과 별개로 전시관 전체에 남기는 글 (D-114). 관람 화면의 메뉴에서 연다.
+ * 글을 남기거나 읽는 것은 방문 수와 무관하다 (행동 이벤트를 보내지 않는다).
+ */
+function GuestbookPanel({ gallery }: { gallery: Gallery }) {
+  const me = useAuth((s) => s.user);
+  const source = useGame((s) => s.gallerySource);
+  if (source !== 'server') return <p className="panel-note">서버에 연결되어 있을 때 방명록을 볼 수 있습니다.</p>;
+  return (
+    <>
+      <p className="panel-note thread-intro">
+        <strong>{gallery.title}</strong> 에 남기는 인사입니다. 작품마다의 감상은 작품을 크게 본 화면의 댓글에 남겨 주세요.
+      </p>
+      <CommentThread key={gallery.id} kind="guestbook" targetId={gallery.id} isOwner={me?.id === gallery.ownerId} onProfile={(handle) => useGame.getState().openProfile(handle)} />
+    </>
   );
 }
 
@@ -189,6 +213,8 @@ function SettingsPanel() {
           </button>
         ))}
       </div>
+      {/* 마을의 관람객 캐릭터에는 이름표가 없다 (D-119). 실제 접속자가 아님을 여기서 알린다 */}
+      <p className="panel-note">마을과 전시관을 거니는 관람객 캐릭터는 분위기를 위한 안내 캐릭터이며, 실제로 접속한 다른 사람이 아닙니다.</p>
     </>
   );
 }

@@ -9,8 +9,16 @@ import {
   recentStatsDays,
   statsDay,
   statsDayStart,
+  commentStatusOf,
   type AdminActionRow,
+  type AdminActionTarget,
   type AdminArtworkRow,
+  type AdminCommentReportRow,
+  type AdminCommentRow,
+  type CommentKind,
+  type CommentModerationAction,
+  type CommentReportReason,
+  type CommentStatus,
   type AdminGalleryRow,
   type AdminOverviewDto,
   type AdminPage,
@@ -23,7 +31,7 @@ import {
   type ReportStatus,
 } from '@gallery-town/shared';
 import { db } from './db/client';
-import { adminActions, artworkReports, artworks, type UserRow } from './db/schema';
+import { adminActions, artworkReports, artworks, commentReports, comments, type UserRow } from './db/schema';
 import { conflict, notFound } from './lib/errors';
 
 type Row = Record<string, unknown>;
@@ -80,6 +88,12 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
            count(*) filter (where a.moderation = 'removed') as removed
     from artworks a join galleries g on g.id = a.gallery_id join users u on u.id = g.owner_id`);
   const [r] = await rows(sql`select count(*) as open from artwork_reports where status in ('received', 'reviewing')`);
+  const [so] = await rows(sql`
+    select (select count(*) from artwork_likes) as likes,
+           (select count(*) from comments where kind = 'artwork' and deleted_at is null and moderation = 'none') as comments,
+           (select count(*) from comments where kind = 'guestbook' and deleted_at is null and moderation = 'none') as guestbook,
+           (select count(*) from comments where deleted_at is null and moderation = 'hidden') as hidden,
+           (select count(*) from comment_reports where status in ('received', 'reviewing')) as open_reports`);
 
   // 추이: 날짜마다 0 으로 채운다 (데이터가 없는 날도 0 으로 보인다 — 지어낸 수는 없다)
   const trendRows = await rows(sql`
@@ -129,6 +143,8 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
     },
     visitsToday: trend30[trend30.length - 1]!.visits,
     openReports: num(r?.open),
+    social: { likes: num(so?.likes), comments: num(so?.comments), guestbook: num(so?.guestbook), hiddenComments: num(so?.hidden) },
+    openCommentReports: num(so?.open_reports),
     trend7: trend30.slice(-7),
     trend30,
     topGalleries: topGalleries.map((t) => ({ id: String(t.id), title: String(t.title), isCurator: Boolean(t.is_curator), visits: num(t.visits) })),
@@ -393,8 +409,166 @@ export async function updateReport(admin: UserRow, reportId: string, input: { st
   });
 }
 
+// ── 댓글·방명록 (D-116~D-118) ──────────────────────────
+const commentStatusSql: Record<CommentStatus, SQL> = {
+  visible: sql`(c.deleted_at is null and c.moderation = 'none')`,
+  hidden: sql`(c.deleted_at is null and c.moderation = 'hidden')`,
+  deleted: sql`c.deleted_at is not null`,
+};
+const iso8 = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
+
+/** 댓글·방명록 목록 (지운 글·숨긴 글 포함). 작성자·전시관·작품을 한 번의 조인으로 읽는다 */
+export async function listAdminComments(opts: { q?: string; kind?: CommentKind; status?: CommentStatus; reported?: boolean; galleryId?: string; page: number; pageSize: number }): Promise<AdminPage<AdminCommentRow>> {
+  const where = sql.join(
+    [
+      sql`true`,
+      opts.kind ? sql`c.kind = ${opts.kind}` : undefined,
+      opts.status ? commentStatusSql[opts.status] : undefined,
+      opts.galleryId ? sql`c.gallery_id = ${opts.galleryId}` : undefined,
+      opts.reported ? sql`exists (select 1 from comment_reports r where r.comment_id = c.id and r.status in ('received', 'reviewing'))` : undefined,
+      opts.q?.trim() ? sql`(c.body ilike ${contains(opts.q)} or u.nickname ilike ${contains(opts.q)} or u.handle ilike ${contains(opts.q)} or g.title ilike ${contains(opts.q)})` : undefined,
+    ].filter((x): x is SQL => Boolean(x)),
+    sql` and `,
+  );
+  const from = sql`comments c join users u on u.id = c.author_id join galleries g on g.id = c.gallery_id left join artworks a on a.id = c.artwork_id`;
+  const [t] = await rows(sql`select count(*) as n from ${from} where ${where}`);
+  const list = await rows(sql`
+    select c.id, c.kind, c.body, c.deleted_at, c.deleted_by, c.moderation, c.moderation_reason, c.created_at,
+           u.nickname as author_name, u.handle as author_handle, g.id as gallery_id, g.title as gallery_title, a.id as artwork_id, a.title as artwork_title,
+           (select count(*) from comment_reports r where r.comment_id = c.id and r.status in ('received', 'reviewing')) as open_reports
+    from ${from} where ${where}
+    order by c.created_at desc, c.id desc limit ${opts.pageSize} offset ${offsetOf(opts)}`);
+  return page(
+    list.map((c) => ({
+      id: String(c.id),
+      kind: c.kind as CommentKind,
+      body: String(c.body),
+      authorName: String(c.author_name),
+      authorHandle: (c.author_handle as string | null) ?? null,
+      galleryId: String(c.gallery_id),
+      galleryTitle: String(c.gallery_title),
+      artworkId: (c.artwork_id as string | null) ?? null,
+      artworkTitle: (c.artwork_title as string | null) ?? null,
+      status: commentStatusOf({ deletedAt: c.deleted_at, moderation: String(c.moderation) }),
+      deletedBy: (c.deleted_by as 'author' | 'owner' | null) ?? null,
+      moderationReason: (c.moderation_reason as string | null) ?? null,
+      openReports: num(c.open_reports),
+      createdAt: iso(c.created_at),
+    })),
+    opts,
+    num(t?.n),
+  );
+}
+
+/**
+ * 댓글·방명록 조치: 숨김(hide)·다시 보이기(restore). 지우지 않는다 — 숨긴 글은 누구에게도 보이지 않고 수에서도 빠진다.
+ * 사유는 글에 남기고(moderation_reason) 조치는 감사 로그에 쓴다. resolveReports 면 그 글의 처리 전 신고를 함께 닫는다.
+ */
+export async function moderateComment(admin: UserRow, commentId: string, input: { action: CommentModerationAction; reason: string; resolveReports: boolean }, now = new Date()) {
+  if (!iso8(commentId)) throw notFound('글을 찾을 수 없습니다.');
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(comments).where(eq(comments.id, commentId)).for('update');
+    if (!row) throw notFound('글을 찾을 수 없습니다.');
+    const next = input.action === 'hide' ? ('hidden' as const) : ('none' as const);
+    if (row.moderation === next) throw conflict('NO_CHANGE', '이미 그 상태입니다.');
+    const moderationReason = next === 'none' ? null : input.reason;
+    await tx.update(comments).set({ moderation: next, moderationReason, moderatedAt: now }).where(eq(comments.id, commentId));
+    let resolvedReportIds: string[] = [];
+    if (input.resolveReports && input.action === 'hide') {
+      const closed = await tx
+        .update(commentReports)
+        .set({ status: 'resolved', handledBy: admin.id, handledAt: now, resolutionNote: input.reason })
+        .where(and(eq(commentReports.commentId, commentId), inArray(commentReports.status, [...OPEN_REPORT_STATUSES])))
+        .returning({ id: commentReports.id });
+      resolvedReportIds = closed.map((r) => r.id);
+    }
+    const status = commentStatusOf({ deletedAt: row.deletedAt, moderation: next });
+    await tx.insert(adminActions).values({
+      adminId: admin.id,
+      adminName: admin.nickname,
+      targetType: 'comment',
+      targetId: commentId,
+      targetLabel: row.body.slice(0, 80),
+      action: `comment_${input.action}`,
+      before: { kind: row.kind, moderation: row.moderation, status: commentStatusOf(row), moderationReason: row.moderationReason },
+      after: { kind: row.kind, moderation: next, status, moderationReason, ...(resolvedReportIds.length ? { resolvedReportIds } : {}) },
+      reason: input.reason,
+      createdAt: now,
+    });
+    return { id: commentId, status, moderationReason, resolvedReportIds };
+  });
+}
+
+export async function listCommentReports(opts: { status?: ReportStatus | 'open'; kind?: CommentKind; page: number; pageSize: number }): Promise<AdminPage<AdminCommentReportRow>> {
+  const where = sql.join(
+    [opts.status === 'open' ? sql`r.status in ('received', 'reviewing')` : opts.status ? sql`r.status = ${opts.status}` : sql`true`, opts.kind ? sql`r.kind = ${opts.kind}` : undefined].filter((x): x is SQL => Boolean(x)),
+    sql` and `,
+  );
+  const [t] = await rows(sql`select count(*) as n from comment_reports r where ${where}`);
+  const list = await rows(sql`
+    select r.*, c.deleted_at, c.moderation, c.id as live_comment_id, g.title as gallery_title, a.title as artwork_title, rep.nickname as reporter_name, h.nickname as handler_name
+    from comment_reports r
+    left join comments c on c.id = r.comment_id
+    left join galleries g on g.id = r.gallery_id
+    left join artworks a on a.id = r.artwork_id
+    left join users rep on rep.id = r.reporter_id
+    left join users h on h.id = r.handled_by
+    where ${where}
+    order by (r.status in ('received', 'reviewing')) desc, r.created_at desc, r.id
+    limit ${opts.pageSize} offset ${offsetOf(opts)}`);
+  return page(
+    list.map((r) => ({
+      id: String(r.id),
+      commentId: (r.comment_id as string | null) ?? null,
+      kind: r.kind as CommentKind,
+      body: String(r.comment_body),
+      authorName: String(r.author_name),
+      galleryId: (r.gallery_id as string | null) ?? null,
+      galleryTitle: (r.gallery_title as string | null) ?? null,
+      artworkId: (r.artwork_id as string | null) ?? null,
+      artworkTitle: (r.artwork_title as string | null) ?? null,
+      commentStatus: r.live_comment_id ? commentStatusOf({ deletedAt: r.deleted_at, moderation: String(r.moderation) }) : null,
+      reason: r.reason as CommentReportReason,
+      detail: String(r.detail),
+      status: r.status as ReportStatus,
+      reporterName: (r.reporter_name as string | null) ?? null,
+      handledByName: (r.handler_name as string | null) ?? null,
+      handledAt: r.handled_at ? iso(r.handled_at) : null,
+      resolutionNote: (r.resolution_note as string | null) ?? null,
+      createdAt: iso(r.created_at),
+    })),
+    opts,
+    num(t?.n),
+  );
+}
+
+/** 댓글·방명록 신고의 처리 상태를 바꾼다 (검토 중·조치 완료·기각). 작품 신고(updateReport)와 같은 흐름이다 */
+export async function updateCommentReport(admin: UserRow, reportId: string, input: { status: Exclude<ReportStatus, 'received'>; note: string }, now = new Date()) {
+  if (!iso8(reportId)) throw notFound('신고를 찾을 수 없습니다.');
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(commentReports).where(eq(commentReports.id, reportId)).for('update');
+    if (!row) throw notFound('신고를 찾을 수 없습니다.');
+    if (row.status === input.status) throw conflict('NO_CHANGE', '이미 그 상태입니다.');
+    const note = input.note.trim() || null;
+    await tx.update(commentReports).set({ status: input.status, handledBy: admin.id, handledAt: now, resolutionNote: note }).where(eq(commentReports.id, reportId));
+    await tx.insert(adminActions).values({
+      adminId: admin.id,
+      adminName: admin.nickname,
+      targetType: 'comment_report',
+      targetId: reportId,
+      targetLabel: row.commentBody.slice(0, 80),
+      action: 'report_status',
+      before: { status: row.status },
+      after: { status: input.status, commentId: row.commentId, kind: row.kind },
+      reason: note ?? '',
+      createdAt: now,
+    });
+    return { id: reportId, status: input.status, handledAt: now.toISOString(), resolutionNote: note };
+  });
+}
+
 // ── 조치 이력 ───────────────────────────────────────────
-export async function listActions(opts: { targetType?: 'artwork' | 'report'; targetId?: string; page: number; pageSize: number }): Promise<AdminPage<AdminActionRow>> {
+export async function listActions(opts: { targetType?: AdminActionTarget; targetId?: string; page: number; pageSize: number }): Promise<AdminPage<AdminActionRow>> {
   const where = and(opts.targetType ? eq(adminActions.targetType, opts.targetType) : undefined, opts.targetId ? eq(adminActions.targetId, opts.targetId) : undefined);
   const [t] = await db.select({ n: sql<number>`count(*)::int` }).from(adminActions).where(where);
   const list = await db

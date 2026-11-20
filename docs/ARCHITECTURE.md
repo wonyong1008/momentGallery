@@ -108,6 +108,11 @@ admin_actions                     관리자 조치 이력 — 추가만 (트리�
 | `artwork_reports` | id(uuid), artwork_id, gallery_id, artwork_title, reporter_id, reason, detail, status, handled_by, handled_at, resolution_note | reason·status CHECK, 처리 전(received·reviewing) (artwork_id, reporter_id) 부분 UNIQUE, 인덱스(status, created_at) |
 | `admin_actions` | id(bigserial), admin_id, admin_name, target_type, target_id, target_label, action, before·after(JSONB), reason, created_at | 외래 키 없음(관리자 계정이 지워져도 남김), 추가만 하는 트리거 |
 | `street_assignments` | id(text), category, period_start, period_end, plan(JSONB), created_at | 기간마다 주제당 한 행. 같은 ID 는 한 번만 저장 |
+| `artwork_likes` (0.12.0) | artwork_id, user_id (둘이 기본 키), created_at | 작품 좋아요. 한 회원·한 작품에 하나. 수는 세어서 얻음 (D-112) |
+| `comments` (0.12.0) | id(uuid), kind(artwork·guestbook), gallery_id, artwork_id(방명록은 null), author_id, body, deleted_at·deleted_by, moderation(none·hidden)·moderation_reason·moderated_at, created_at | 작품 댓글과 방명록 (D-113). 지운 글은 행을 남기고 표시만. 인덱스: (artwork_id, created_at, id), (gallery_id, kind, created_at, id), (author_id, created_at) |
+| `comment_reports` (0.12.0) | id, comment_id(SET NULL), kind, gallery_id, artwork_id, comment_body·author_name(신고할 때의 내용), reporter_id, reason, detail, status, handled_by·handled_at·resolution_note | 댓글·방명록 신고 (D-117). 처리 전 (comment_id, reporter_id) 부분 유일 |
+
+`galleries` 에는 0.12.0 에 `comments_enabled`·`guestbook_enabled`(기본 true)가 더해졌습니다 (D-115).
 
 외래 키는 대부분 `ON DELETE CASCADE` 입니다 (사용자를 지우면 전시관·작품·세션·일별 수가 함께 지워짐). 신고의 작품·신고자·처리자는 `SET NULL`, 행동 이벤트 원본과 감사 로그는 외래 키가 없습니다.
 
@@ -162,12 +167,14 @@ src/
                        artworkAspects(작품 사진의 비율 기억)
                        textLayout(3D 글자를 판 안에 앉히기: 줄 나눔·줄임) · signboard(세워 둔 안내판의 치수)
     layouts/           plaza / street / gallery 의 좌표·충돌체·NPC 경로. common 의 facadeProps 가 건물 앞 기둥·화분·입간판·간판의 자리
-    npc/               npcSim(상태 머신·계획) · nav(길 찾기) · looks(이름·외형) · population(인원·이름표 거리)
+    npc/               npcSim(상태 머신·계획) · nav(길 찾기) · looks(이름·외형) · population(인원·개발용 이름표 거리)
+    timeAgo.ts         댓글 시각("3분 전")과 수 줄이기
   three/               Player · DecorCamera · CharacterCrowd · NpcCrowd · GalleryBuilding · Gate · Scenery · Instanced
                        TextPlane · SignBoard · textTexture · proceduralTextures · useSurface · useImageTexture
   dev/textAudit.ts     개발 모드 전용 점검(`__audit()`): 글자 면이 잘리거나 가리는지. 배포 번들에 들어가지 않음
   scenes/              PlazaScene · StreetScene · GalleryScene · galleryThemes
-  ui/                  Hud · Panels · AccountPanel(작품 숨기기·운영 조치 안내) · DecoratePanel · Lightbox(확대 이벤트·신고) · Joystick
+  ui/                  Hud(전시관 안에서 방명록 메뉴) · Panels(방명록 패널) · AccountPanel(작품 숨기기·운영 조치 안내·댓글/방명록 받기 설정) · DecoratePanel
+                       Lightbox(확대 이벤트·신고·좋아요/댓글/조회 수·댓글 패널) · Social(수 줄, 글 목록·쓰기·지우기·신고, 키보드 높이) · Joystick
   admin/               관리자 화면 /admin — AdminApp(로그인·권한 확인·메뉴·목록·조치 확인 창) · TrendChart(날짜별 막대) · admin.css.
                        데이터 라우터의 lazy 경로라 관람 화면 번들에 들어가지 않음
 ```
@@ -272,7 +279,7 @@ game/npc/nav.ts ── NavGraph: 지점 그래프 + 자리 → 가장 짧은 길
                         ▼
 game/npc/npcSim.ts ── NpcSim.update(dt, 플레이어 위치): 계획(plan) → WALK → 자리의 행동 → IDLE → …
                         ▼
-three/NpcCrowd.tsx ── CharacterCrowd(위치·자세·옅어짐) + 이름표 스프라이트("이름 · NPC")
+three/NpcCrowd.tsx ── CharacterCrowd(위치·자세·옅어짐). 이름표는 그리지 않음 (개발 모드 ?npcLabels 에서만 "이름 · NPC")
 ```
 
 - **자리** (`NpcSpot`): 배치 모듈이 만듭니다. `(x, z)` 는 서는 곳, `face` 는 바라보는 곳, `inner` 는 앉는 곳(벤치) 또는 문 안쪽, `group` 은 같은 대상의 묶음(같은 작품의 좌우 자리, 같은 건물의 문과 구경 자리). `keepClear` 는 멈춰 서지 않는 곳(안내판 앞, 플레이어가 들어서는 자리, 전시관에서는 작품마다 한가운데 앞)입니다.
@@ -282,8 +289,8 @@ three/NpcCrowd.tsx ── CharacterCrowd(위치·자세·옅어짐) + 이름표 
 - **걷기**: 길의 점을 차례로 따라가고 충돌 계산을 하지 않습니다. 가까운 캐릭터(플레이어 포함)가 있으면 옆으로 비키고, 그렇게 길에서 벗어난 구간에서만 `resolveMovement` 로 장애물을 피합니다.
 - **전시관의 감상 자리** (`artViewSpots`, D-087): 5.3 의 감상 자리(액자 한가운데 앞)는 플레이어의 것이고, NPC 는 같은 거리에서 명패 폭 바깥 좌우에 섭니다. 가구·모서리·문 앞 통로·다른 작품의 명패를 읽는 시선(`blocksPlaqueView`)에 걸리는 쪽은 만들지 않습니다. 배치가 바뀌면 `NpcSim.setStage` 가 길과 자리를 새로 만들고 NPC 는 서 있던 곳에서 이어서 움직입니다.
 - **입장·퇴장** (D-088): 마을에서는 들어간 NPC 가 같은 문으로 돌아오고, 전시관에서는 나간 NPC 가 이름·외형·성격을 다시 받아 새 관람객으로 들어옵니다. 모든 전시관의 안을 따로 돌리지 않습니다.
-- **그리기**: `NpcCrowd` 가 매 프레임 `far`(카메라 뒤이거나 캐릭터 세부 표시 거리 밖)를 정해 주면 시뮬레이션은 그런 NPC 를 4프레임에 한 번, 밀린 시간만큼 갱신합니다. 이름표 텍스처는 이름마다 하나를 만들어 두고 장면을 떠날 때 버립니다.
-- **실제 접속자와의 구분** (D-089): NPC 는 `actor: 'npc'`, 이름표에 "· NPC". 접속자 수에는 넣지 않습니다.
+- **그리기**: `NpcCrowd` 가 매 프레임 `far`(카메라 뒤이거나 캐릭터 세부 표시 거리 밖)를 정해 주면 시뮬레이션은 그런 NPC 를 4프레임에 한 번, 밀린 시간만큼 갱신합니다. 이름표는 그리지 않습니다 (D-119). 개발용 이름표(`?npcLabels`)를 켰을 때만 이름마다 텍스처 하나를 만들어 두고 장면을 떠날 때 버립니다.
+- **실제 접속자와의 구분** (D-089, D-119): NPC 는 `actor: 'npc'` 이고 접속자 수에 넣지 않으며 서버로 보내지 않습니다. 머리 위에 이름표를 그리지 않습니다 — 이름표는 실제 사람의 것이라, 나중에 다른 접속자가 보이게 되면 이름표가 있는 쪽이 사람입니다. NPC 의 `name` 은 식별용 값일 뿐 화면에 나오지 않고(개발 모드 `?npcLabels` 에서만 "이름 · NPC"), 회원의 별명·공개 ID 와 같은 자리에 쓰지 않습니다. 설정 패널에 관람객 캐릭터가 실제 접속자가 아니라는 안내가 있습니다.
 
 ### 5.8 그래픽
 
@@ -330,6 +337,23 @@ three/NpcCrowd.tsx ── CharacterCrowd(위치·자세·옅어짐) + 이름표 
 | 해제 | 장면 교체 시 dispose |
 
 측정값은 [PROGRESS.md](PROGRESS.md) 에 있습니다.
+
+### 5.10 좋아요·댓글·방명록 (0.12.0, D-112~D-120)
+
+```
+packages/shared/src/social.ts   COMMENT_RULES(길이·한도) · normalizeCommentBody · commentIssue · DTO · 신고 사유
+apps/api/src/social.ts          requireArtworkTarget(볼 수 있는 작품인지) · artworkSocial · setLike · listComments · createComment · deleteComment · reportComment
+apps/api/src/routes/social.ts   /api/artworks/:id/social·like·comments, /api/galleries/:id/guestbook, /api/comments/:id(+reports)
+apps/api/src/admin.ts           listAdminComments · moderateComment · listCommentReports · updateCommentReport
+apps/web/src/ui/Social.tsx      ArtworkStats(하트·말풍선·눈) · CommentThread(목록·더 보기·쓰기·지우기·신고) · useKeyboardInset
+```
+
+- **권한이 지나는 곳은 둘**: 작품은 `requireArtworkTarget`(전시관 `canView` + 작품 정상 공개, 주인만 예외), 전시관은 `requireViewableGallery`. 좋아요·댓글·방명록의 읽기와 쓰기가 모두 여기를 지납니다.
+- **수는 세어서 얻습니다**: 좋아요 수·댓글 수를 적어 두는 열이 없습니다. `GET /artworks/:id/social` 이 질의 한 번으로 좋아요·댓글·조회 수와 내가 눌렀는지를 줍니다.
+- **화면**: 작품 상세(확대 보기)에 하트·말풍선·눈과 수만 보이고, 말풍선을 눌러야 댓글 패널이 열립니다 — 넓은 화면은 작품 오른쪽, 900px 이하는 아래에서 올라오는 시트. 방명록은 전시관 안에서 메뉴에 생기는 "방명록" 패널. 둘 다 `CommentThread` 하나를 씁니다. 3D 장면에는 아무것도 더하지 않습니다(드로우콜·삼각형 변화 없음).
+- **조회 수 읽는 순서**: 확대 이벤트(`artwork_expand`)의 답을 받은 뒤에 `social` 을 읽어, 방금 연 것까지 조회 수에 담깁니다.
+- **입력과 캐릭터 조작**: 입력창은 TEXTAREA 라 `game/controls.ts` 의 `isTyping` 이 이동·E·방향키 단축키를 넘기고, 확대 보기·패널이 열린 동안 `input.locked` 로 이동이 잠겨 있습니다.
+- **화면 키보드**: `useKeyboardInset` 이 `visualViewport` 로 키보드가 가린 높이를 CSS 변수 `--kb` 에 넣고, 확대 보기·패널·댓글 시트가 그만큼 위에서 끝납니다.
 
 ## 6. 앞으로
 

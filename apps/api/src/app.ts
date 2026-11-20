@@ -20,6 +20,7 @@ import { userRoutes } from './routes/users';
 import { fileRoutes } from './routes/files';
 import { galleryRoutes } from './routes/galleries';
 import { meRoutes } from './routes/me';
+import { socialRoutes } from './routes/social';
 import { loadSession, type AppEnv } from './session';
 
 export interface AppDeps {
@@ -77,6 +78,7 @@ export function createApp(deps: AppDeps) {
   app.route('/api/users', userRoutes());
   app.route('/api', discoveryRoutes());
   app.route('/api/artworks', artworkRoutes(deps));
+  app.route('/api', socialRoutes());
   app.route('/api/files', fileRoutes(deps));
   app.route('/api/events', eventRoutes());
   app.route('/api/admin', adminRoutes());

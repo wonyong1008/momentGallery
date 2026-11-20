@@ -183,7 +183,7 @@ export async function relatedGalleries(gallery: { id: string; categoryId: number
 // ── 목록·검색 (페이지 나누기) ────────────────────────────
 const sortKey = sql`coalesce(${galleries.publishedAt}, ${galleries.createdAt})`;
 
-function decodeCursor(cursor: string): { at: string; id: string } {
+export function decodeCursor(cursor: string): { at: string; id: string } {
   try {
     const [at, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as [unknown, unknown];
     if (typeof at === 'string' && typeof id === 'string' && !Number.isNaN(Date.parse(at))) return { at, id };
@@ -192,7 +192,7 @@ function decodeCursor(cursor: string): { at: string; id: string } {
   }
   throw badRequest('cursor 값이 올바르지 않습니다.');
 }
-const encodeCursor = (at: Date, id: string) => Buffer.from(JSON.stringify([at.toISOString(), id]), 'utf8').toString('base64url');
+export const encodeCursor = (at: Date, id: string) => Buffer.from(JSON.stringify([at.toISOString(), id]), 'utf8').toString('base64url');
 
 /** LIKE 의 특수 문자를 글자 그대로 찾도록 바꾼다 */
 const likeEscape = (text: string) => text.replace(/[\\%_]/g, (m) => `\\${m}`);

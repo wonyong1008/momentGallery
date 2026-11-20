@@ -1580,3 +1580,355 @@ strong > .curator-badge {
 .profile-head strong {
   font-size: 17px;
 }
+
+/* ── 좋아요·댓글·방명록 (D-112~D-118) ─────────────── */
+/* 화면 키보드가 가린 높이 (ui/Social.tsx 의 useKeyboardInset 이 넣는다). 대화 상자가 그만큼 위에서 끝난다 */
+:root {
+  --kb: 0px;
+}
+.panel-backdrop,
+.lightbox {
+  padding-bottom: calc(16px + var(--kb));
+}
+.lightbox-frame {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  max-width: min(980px, 100%);
+  max-height: 100%;
+  min-height: 0;
+}
+.lightbox-frame.with-comments {
+  max-width: min(1352px, 100%);
+}
+.lightbox-frame .lightbox-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: 980px;
+}
+/* 하트·말풍선·눈 + 수. 댓글 내용은 말풍선을 눌러야 열린다 */
+.art-stats-wrap {
+  margin: 8px 0;
+}
+.art-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.art-stats .stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.art-stats span.stat {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  padding-left: 8px;
+}
+.art-stats .stat svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.art-stats .stat.on {
+  border-color: var(--warm);
+}
+.art-stats .stat.like.on {
+  color: #ff8a9a;
+  border-color: rgba(255, 138, 154, 0.55);
+}
+.art-stats .stat.like.on svg {
+  fill: currentColor;
+}
+.art-stats .stat:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.social-note {
+  margin: 6px 0 0 !important;
+  font-size: 13px;
+  color: var(--ink) !important;
+}
+/* 글 안의 작은 링크 버튼 (다른 곳의 button.link 는 그대로 둔다) */
+.thread button.link,
+.thread-note button.link,
+.social-note button.link {
+  padding: 0;
+  border-radius: 4px;
+  color: var(--warm);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.thread button.link:hover,
+.thread-note button.link:hover,
+.social-note button.link:hover {
+  background: none;
+  color: #ffe6b8;
+}
+
+/* 댓글 패널: 넓은 화면에서는 작품 오른쪽, 좁은 화면에서는 아래에서 올라오는 시트 */
+.comments-pane {
+  position: relative;
+  flex: none;
+  width: 360px;
+  min-height: min(440px, 100%);
+  background: var(--solid);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  overflow: hidden;
+  user-select: text;
+}
+/* 패널의 높이는 작품 상자를 따르고(내용이 늘려 놓지 않는다) 안쪽에서 목록만 스크롤된다 */
+.comments-pane-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.comments-pane header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 12px 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.comments-pane h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.comments-pane h3 span {
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.comments-pane header button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+.thread {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.thread-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  list-style: none;
+  margin: 0;
+  padding: 4px 16px;
+}
+.thread-note {
+  margin: 0 !important;
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted) !important;
+}
+.thread-list .thread-note {
+  padding: 18px 0;
+}
+.thread-note.warn {
+  margin: 10px 14px 0 !important;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 211, 138, 0.4);
+  background: rgba(255, 211, 138, 0.1);
+  color: var(--ink) !important;
+}
+.comment {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.comment:last-child {
+  border-bottom: none;
+}
+.comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+.comment-head strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.comment-head .handle,
+.comment-head time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.thread .comment-head button.handle {
+  color: var(--muted);
+  text-decoration: none;
+}
+.comment-head time {
+  margin-left: auto;
+}
+.owner-badge {
+  font-style: normal;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(159, 220, 200, 0.16);
+  color: var(--brand);
+}
+/* 글은 글자 그대로: 줄바꿈을 살리고, 긴 낱말·주소는 판 안에서 꺾는다 */
+.comment-body {
+  margin: 4px 0 6px !important;
+  color: var(--ink) !important;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 16px;
+}
+.thread .comment-actions button.link {
+  color: var(--muted);
+}
+.thread .comment-actions button.link.danger {
+  color: #ff9d9d;
+}
+.comment .report-box {
+  margin-top: 8px;
+}
+.thread-more {
+  padding: 10px 0 12px;
+  text-align: center;
+}
+.thread-more button {
+  font-size: 13px;
+  padding: 7px 14px;
+}
+.compose {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.16);
+}
+.compose textarea {
+  width: 100%;
+  resize: none;
+  font: inherit;
+  /* 16px 보다 작으면 iOS 가 입력할 때 화면을 확대한다 */
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 11px;
+}
+.compose textarea:focus-visible {
+  outline: 2px solid var(--warm);
+  outline-offset: 1px;
+}
+.compose-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.compose-foot small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.compose-foot small.over {
+  color: #ff9d9d;
+}
+.compose-foot button {
+  padding: 8px 18px;
+}
+.compose .form-error {
+  margin: 0;
+  font-size: 13px;
+}
+.compose-gate {
+  flex: none;
+  border-top: 1px solid var(--line);
+}
+/* 방명록 패널: 목록만 스크롤되고 입력창은 아래에 붙어 있다 */
+.panel.thread-panel {
+  height: min(660px, 100%);
+}
+.panel.thread-panel .panel-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.panel.thread-panel .thread-intro {
+  margin: 0;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 900px) {
+  /* 댓글 패널을 아래에서 올라오는 시트로. 키보드가 올라오면 그 위에 붙는다 */
+  .lightbox-frame.with-comments {
+    max-width: min(980px, 100%);
+  }
+  .comments-pane {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: var(--kb);
+    width: auto;
+    height: 72%;
+    min-height: 0;
+    max-height: calc(100% - var(--kb) - 8px);
+    border-radius: 22px 22px 0 0;
+    border-bottom: none;
+    box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5);
+    z-index: 2;
+    animation: sheet-up 0.18s ease-out;
+  }
+  .comments-pane-inner {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .comments-pane {
+    animation: none;
+  }
+}

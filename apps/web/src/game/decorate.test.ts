@@ -42,6 +42,8 @@ function makeGallery(slots: number[], layout: Partial<Gallery['layout']> = {}, i
     artworks,
     layout: { version: 1, slots: Object.fromEntries(artworks.map((a) => [a.id, a.slot])), ...layout },
     createdAt: '2026-11-20T00:00:00.000Z',
+    commentsEnabled: true,
+    guestbookEnabled: true,
     updatedAt: '2026-11-20T00:00:00.000Z',
   };
 }

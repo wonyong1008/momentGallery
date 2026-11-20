@@ -1,4 +1,4 @@
-// 장면별 NPC 인원과 이름표가 보이는 거리. 인원은 품질 '높음' 기준이고 품질 단계의 npcScale 로 줄어든다 (낮음 0.6, 보통 0.85).
+// 장면별 NPC 인원과 (개발용) 이름표가 보이는 거리. 인원은 품질 '높음' 기준이고 품질 단계의 npcScale 로 줄어든다 (낮음 0.6, 보통 0.85).
 import type { SceneLayout } from '../layouts/common';
 
 /** 광장 8~15명, 전시 거리 4~8명, 전시관 1~4명이 목표 범위다 */
@@ -21,8 +21,8 @@ export function npcCount(base: number, scale: number): number {
 }
 
 /**
- * 이름표("○○ · NPC")가 보이는 거리(m). 가까이 다가가면 NPC 임을 알 수 있고,
- * 멀리 있는 이름표가 간판이나 작품 앞에 떠서 가리는 일은 줄인다. 전시관 안은 작품이 가까이 있어 더 짧다.
+ * 개발용 이름표("○○ · NPC", 주소에 `?npcLabels`)가 보이는 거리(m). 평소 화면에는 NPC 이름표가 없다 (D-119).
+ * 멀리 있는 이름표가 간판이나 작품 앞에 떠서 가리는 일을 줄인다. 전시관 안은 작품이 가까이 있어 더 짧다.
  */
 export const NPC_LABEL_DISTANCE: Record<SceneLayout['kind'], number> = { plaza: 13, street: 12, gallery: 4.5 };
 /** 전시관 안에서 작품을 보고 있는 NPC 의 이름표가 보이는 거리(m). 뒤에서 보면 이름표가 작품 위에 겹쳐 뜨므로 바로 곁에서만 보인다 */

@@ -16,6 +16,8 @@ const MENU: { id: PanelId; label: string; icon: string }[] = [
   { id: 'character', label: '캐릭터', icon: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M5 20c1-4 4-5 7-5s6 1 7 5' },
   { id: 'settings', label: '설정', icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1' },
 ];
+/** 전시관 안에서만 메뉴에 붙는다: 전시관 전체에 남기는 방명록 (D-114) */
+const GUESTBOOK_MENU = { id: 'guestbook' as PanelId, label: '방명록', icon: 'M6 4h11a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z M6 18a2 2 0 0 1 2-2h11 M10 8h5 M10 11h5' };
 
 interface Props {
   locationLabel: string;
@@ -27,6 +29,7 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
   const setPanel = useGame((s) => s.setPanel);
   const prompt = useGame((s) => s.prompt);
   const blocked = useGame((s) => Boolean(s.lightbox || s.panel));
+  const source = useGame((s) => s.gallerySource);
   // 꾸미기 모드에서는 메뉴·안내·전시관 카드를 치우고 꾸미기 패널만 둔다 (다른 곳으로 가다가 저장하지 않은 변경을 잃지 않게).
   const decorating = useGame((s) => Boolean(gallery && s.decor?.galleryId === gallery.id));
 
@@ -53,7 +56,7 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
           <span>{locationLabel}</span>
         </div>
         <nav aria-label="주 메뉴" className="glass">
-          {MENU.map((m) => (
+          {(gallery && source === 'server' ? [GUESTBOOK_MENU, ...MENU] : MENU).map((m) => (
             <button type="button" key={m.id} onClick={() => setPanel(m.id)} aria-label={m.label} title={m.label}>
               <svg viewBox="0 0 24 24" aria-hidden>
                 <path d={m.icon} />

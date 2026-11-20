@@ -66,6 +66,8 @@ function makeGallery(opts: { artworks?: number; frames?: Record<string, FramePla
       ...(opts.furniture?.length ? { furniture: { version: 1 as const, items: opts.furniture } } : {}),
     },
     createdAt: '2026-11-20T00:00:00.000Z',
+    commentsEnabled: true,
+    guestbookEnabled: true,
     updatedAt: '2026-11-20T00:00:00.000Z',
   };
 }
