@@ -36,6 +36,8 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
 
 `src/framing.ts` 는 **액자 배치 규칙**입니다 (D-073~D-076). 전시관 방의 크기와 벽, 액자 크기 4종의 치수, 배치 하나가 벽에서 차지하는 사각형(`frameRect`), 걸 수 있는지의 판단(`checkPlacement` — 겹침·간격·벽 끝·높이·문·이름표·창), 가까운 빈 자리(`findSpot`), 걸 수 있는 자리 안내(`suggestSpots`), 저장된 배치를 지금의 작품·벽 구조에 맞춰 푸는 것(`resolveFrames` — 이전 형식 호환 포함)을 순수 함수로 둡니다. 웹은 꾸미기 화면과 3D 장면에서, API 는 저장할 때의 검증과 읽을 때의 풀기에 같은 함수를 씁니다.
 
+`src/furniture.ts` 는 **가구·소품의 카탈로그와 배치 규칙**입니다 (D-092~D-094). 종류 8종의 치수·색·앉는 자리(`FURNITURE_SPECS`), 저장 값 읽기(`normalizeFurniture`), 방에 원래 있는 기본 벤치·화분(`ROOM_FIXTURES`)과 출입구 통로, 둘 수 있는지(`checkFurniture` — 벽·기본 가구·출입구·작품 앞 감상 공간·겹침·통로), 전체 검증(`validateFurniture`), 가까운 빈 자리(`findFurnitureSpot`), 액자 규칙에 가구를 알려 주는 `featuresWithFurniture` 입니다. 회전된 사각형의 계산은 `src/geometry2d.ts` 에 있습니다.
+
 ## 4. 백엔드 (`apps/api`)
 
 ```
@@ -168,7 +170,7 @@ Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layo
 
 물리 엔진 없이 2D 원/회전 사각형 충돌. 이동은 카메라 기준이고 걷는 동안 카메라가 캐릭터 방향으로 따라 돕니다(뒤로 걸을 때 제외). 카메라는 벽·건물에 가리면 당겨 오고, 세로로 긴 화면에서는 시야각을 넓힙니다.
 
-### 5.5 전시관 꾸미기 모드 (D-062~D-067, D-073~D-078)
+### 5.5 전시관 꾸미기 모드 (D-062~D-067, D-073~D-078, D-092~D-097)
 
 주인이 자기 전시관 안에서 켜는 모드입니다. 관람 모드의 장면(`GalleryScene`)을 그대로 쓰고 그 위에 임시 상태를 입혀 미리 보여 줍니다.
 
@@ -181,7 +183,7 @@ ui/DecoratePanel ──(고르기·크기·벽·위치)──▶ store.decor { g
   upsertGallery(응답) → dataVersion ↑           applyDecor(테마, 꾸미기 항목) → 벽·바닥·액자
 ```
 
-- **임시 상태** `draft = { slots, frames, frameStyle?, wallColor?, floorStyle? }` 는 `game/decorate.ts` 의 순수 함수로만 만들고 바꿉니다 (`draftOf`, `syncDraft`, `setDecorItem`, `resizeFrame`, `moveFrame`, `moveFrameToWall`, `nudgeFrame`, `swapFrames`, `setFrameStyleOf`, `isDirty`, `applyDraft`, `layoutRequestOf`). `frames` 에는 언제나 모든 작품의 배치가 들어 있습니다. 액자를 바꾸는 함수는 걸 수 없는 자리면 draft 를 그대로 돌려주고 이유(`PlacementIssue`)를 함께 줍니다 — 다른 작품을 밀어내지 않습니다. 저장하면 서버 응답으로 전시관 캐시를 바꾸고 draft 를 그 값으로 다시 맞춥니다. 실패하면 draft 는 그대로 두고 오류를 보여 줍니다.
+- **임시 상태** `draft = { slots, frames, furniture, frameStyle?, wallColor?, floorStyle? }` 는 `game/decorate.ts` 의 순수 함수로만 만들고 바꿉니다 (`draftOf`, `syncDraft`, `setDecorItem`, `resizeFrame`, `moveFrame`, `moveFrameToWall`, `nudgeFrame`, `swapFrames`, `setFrameStyleOf`, `isDirty`, `applyDraft`, `layoutRequestOf`). `frames` 에는 언제나 모든 작품의 배치가 들어 있습니다. 액자를 바꾸는 함수는 걸 수 없는 자리면 draft 를 그대로 돌려주고 이유(`PlacementIssue`)를 함께 줍니다 — 다른 작품을 밀어내지 않습니다. 저장하면 서버 응답으로 전시관 캐시를 바꾸고 draft 를 그 값으로 다시 맞춥니다. 실패하면 draft 는 그대로 두고 오류를 보여 줍니다.
 - **저장된 배치 읽기**: `galleryFrames(gallery)` 가 이전 형식(번호)과 새 형식(`frames`)을 같은 모양(작품 ID → 배치)으로 풀어 줍니다. 관람 모드의 장면, 충돌체·NPC 경로, 꾸미기의 시작 상태가 모두 이 값을 씁니다.
 - **액자 그리기**: `ArtFrame` 이 배치의 크기에 맞춰 테두리 두께·깊이, 명패, 벽 조명을 정합니다 (`FRAME_SIZE_SPECS`, 장면의 `FRAME_LOOK`). 사진은 `fitImage` 로 비율을 지킨 채 맞춥니다. 레일의 스포트라이트와 바닥의 빛 웅덩이는 배치에서 만들어 InstancedMesh 로 그립니다 (크게 2개, 메인 3개). 액자가 걸린 자리의 기둥·목재 패널·벽등은 그리지 않습니다 (`freeBays`, D-076).
 - **옮기기** (D-077): ① 고른 액자나 바닥 카드를 누른 채 끌면 `FrameDragger` 가 포인터가 가리키는 벽 위의 점(위에서 보기에서는 가장 가까운 벽)을 계산해 `store.dragDecorTo` 로 임시 자리를 보여 주고, 놓으면 걸 수 있는 자리일 때만 옮깁니다. 끄는 동안 `input.dragLock` 이 시점·화면 이동을 멈춥니다. ② 고른 작품을 걸 수 있는 자리는 `spotsFor`(→ `suggestSpots`)가 계산해 `SpotMarker` 로 그립니다 — 누르면 그 자리로. ③ 패널의 버튼(크기·벽·방향·높이)도 같은 스토어 동작을 씁니다. 크기를 바꿀 수 없으면 `pendingSize` 로 두고 그 크기의 자리를 고르게 합니다.
@@ -191,7 +193,26 @@ ui/DecoratePanel ──(고르기·크기·벽·위치)──▶ store.decor { g
 - **자리 표시**: 위에서 보기에서는 작품마다 그 자리 앞 바닥에 카드(`FloorCard`, 크기는 액자 크기를 따름)를 눕혀 보여 줍니다. 카드의 그림은 벽 액자와 같은 텍스처를 씁니다.
 - **모드의 시작과 끝**: `ui/DecoratePanel.tsx` 의 `useDecorMode` 가 지금 있는 전시관에 맞춰 모드를 열고(패널에서 요청한 경우) 다른 곳으로 가면 끝냅니다. 버튼은 주인(이메일 인증 완료)에게만 보이고(`canDecorate`), 권한은 서버가 저장할 때 다시 확인합니다.
 - **저장하지 않은 변경 보호** (D-078): `DecoratePanel` 이 `useBlocker` 로 다른 경로로 가는 이동(뒤로 가기 포함)을 붙잡고 저장·버리기·계속을 묻습니다. 그래서 라우터는 데이터 라우터(`main.tsx` 의 `createBrowserRouter`)입니다. 새로 고침·탭 닫기는 `useDecorMode` 의 `beforeunload` 가 맡습니다.
-- 충돌체와 NPC 의 감상 자리는 저장된 배치를 따르므로 꾸미는 동안 NPC 는 저장된 배치 기준으로 계속 돌아다니고, 저장하면 새 배치의 자리로 옮겨 갑니다 (5.7).
+- 충돌체와 NPC 의 감상 자리는 저장된 배치(액자·가구)를 따릅니다. 꾸미는 동안에는 NPC 를 숨기고(D-097), 저장하면 새 배치의 자리로 다시 계산됩니다 (5.7).
+
+#### 가구·소품 (D-092~D-097)
+
+```
+packages/shared/furniture.ts  FURNITURE_SPECS(카탈로그) · checkFurniture · validateFurniture · featuresWithFurniture
+        │                                  (벽·기본 가구·출입구·감상 공간·겹침·통로 0.8m·15개)
+        ▼
+store.decor { draft.furniture, placing(미리 보기), furnitureSelected, furnitureDrag, furnitureIssue }
+        │  game/decorate.ts: newFurnitureAt · putFurniture · removeFurniture · rotated/moved/recoloredFurniture
+        ▼
+GalleryScene → three/FurnitureLayer (종류 × 갈래 InstancedMesh, 미리 보기, 바닥 테두리, 조명 빛 번짐)
+             → FurnitureDragger (바닥 평면 광선 → dragFurnitureTo)
+             → buildGalleryLayout(…, furniture): 충돌체 · 가구 둘레 지점 · 앉는 자리 → Player · NpcCrowd
+```
+
+- 저장 형식: `layout_data.furniture = { version: 1, items: [{ id, type, x, z, rotation, variant? }] }`. 화면(`layoutRequestOf`)은 가구를 바꿨을 때만 `furniture` 를 보냅니다. 서버는 받은 목록 전체와 그때의 액자 배치로 `validateFurniture` 를 돌립니다.
+- 가구가 바뀔 때마다 `store` 의 `withDraft` 가 `decor.features` 에 가구의 점유 영역(`floorItems`)을 넣어, 액자 옮기기·"여기에 걸기"가 가구 앞을 피합니다 (D-094).
+- 모델(`three/furnitureModels.ts`)은 종류마다 base(정점 색)·tint(정점 명암 × 인스턴스 색)·glow(조명을 받지 않는 갓) 지오메트리를 합쳐 두고, 장면 안에서 쓰는 곳이 있는 동안만 참조 수로 유지한 뒤 dispose 합니다. 재질은 `FurnitureLayer` 하나가 만들어 모든 종류에 줍니다.
+- 꾸미는 동안에는 NPC 를 그리지 않고(`NpcCrowd` 를 내림), 관람 모드로 돌아오면 저장된 가구 기준의 배치로 다시 시작합니다.
 
 ### 5.6 캐릭터
 

@@ -40,6 +40,20 @@ export const input = {
     active: false,
     grab: null as { du: number; dv: number } | null,
   },
+  /** 꾸미기 모드에서 지금 화면 가운데가 가리키는 바닥 위치 (three/DecorCamera 가 적는다). 새 가구를 처음 놓는 곳 */
+  decorFocus: { x: 0, z: 0 },
+  /**
+   * 꾸미기 모드에서 누르고 있는 가구 (three/FurnitureLayer 가 적고, 장면의 FurnitureDragger 가 포인터를 따라 옮긴다).
+   * ghost 면 새로 놓으려는 가구다. grab 은 처음 누른 바닥 위치와 가구 가운데의 차이
+   */
+  furnitureDrag: {
+    id: null as string | null,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    active: false,
+    grab: null as { dx: number; dz: number } | null,
+  },
   /** 꾸미기 패널·상단 바가 화면을 가리는 비율 (ui/DecoratePanel 이 잰다) */
   insets: { top: 0, right: 0, bottom: 0 },
 };

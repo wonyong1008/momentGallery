@@ -297,6 +297,7 @@
 | --- | --- | --- |
 | 운영자 전시관 12곳의 작품 72점 (SVG) | 시드 기반 스크립트가 도형으로 그림 | `apps/web/scripts/generate-seed-art.mjs` → `apps/web/public/seed/` |
 | 3D 모델 전부 (캐릭터와 머리카락·옷·신발, 건물, 게이트, 분수, 나무, 꽃, 화분, 가구, 조명, 산, 구름) | three.js 기본 도형을 코드로 변형·조합 | `apps/web/src/three/` (`avatarGeometry.ts`, `Fountain.tsx`, `Scenery.tsx`, `GalleryBuilding.tsx`), `apps/web/src/scenes/` |
+| 전시관 가구·소품 8종 (소파, 안락의자, 긴 벤치, 원형 테이블, 큰·작은 화분, 스탠드 조명, 조각 진열대) — 0.9.0 | three.js 기본 도형을 코드로 조합·정점 색으로 칠함. 외부 모델·텍스처를 쓰지 않음. 꾸미기 패널의 가구 그림도 직접 그린 SVG | `apps/web/src/three/furnitureModels.ts`, `apps/web/src/ui/FurniturePanel.tsx` |
 | 그림 텍스처 (Gallery Town 깃발, 줄무늬 차양, 분수 물막, 전시관 창밖 풍경) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
 | 무늬 텍스처 (돌바닥, 타일, 잔디, 마루, 기와, 회벽, 벽돌, 콘크리트, 카펫) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
 | 간판·명패 글자 | 캔버스 + 시스템 글꼴 (폰트 파일 없음) | `apps/web/src/three/textTexture.ts` |

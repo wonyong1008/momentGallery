@@ -1,9 +1,13 @@
 // 프론트엔드(apps/web)와 백엔드(apps/api)가 함께 쓰는 상수·타입.
 // 빌드 없이 TypeScript 소스를 그대로 가져다 쓴다 (Vite, tsx, Vitest 모두 지원).
 import { FRAME_STYLES, type FramePlacement, type FrameStyle } from './framing';
+import { FURNITURE_MAX_ITEMS, type GalleryFurniture } from './furniture';
 
 // 액자 배치 규칙 (벽·크기·위치, 겹침 검사). FRAME_STYLES 도 여기서 나온다
 export * from './framing';
+// 가구·소품 카탈로그와 배치 규칙 (점유 영역, 겹침·출입구·감상 공간·통로 검사)
+export * from './furniture';
+export * from './geometry2d';
 // 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소
 export * from './seed';
 
@@ -113,6 +117,7 @@ export const LIMITS = {
   galleriesPerUser: 1,
   artworksPerGallery: 10,
   frameSlots: 10,
+  furniturePerGallery: FURNITURE_MAX_ITEMS,
   galleryTitleMax: 40,
   galleryDescriptionMax: 300,
   artworkTitleMax: 60,
@@ -177,6 +182,8 @@ export interface GalleryLayoutData extends GalleryDecor {
   slots: Record<string, number>;
   /** 작품 ID → 액자 배치 (version 2) */
   frames?: Record<string, FramePlacement>;
+  /** 주인이 놓은 가구·소품 (furniture.ts). 없으면 가구가 없는 전시관. version 은 가구 데이터 형식의 버전 */
+  furniture?: GalleryFurniture;
 }
 
 /** 저장된 값에서 지금 목록에 있는 꾸미기 항목만 골라 낸다. 모르는 값·필드는 버린다 (테마 기본 모습으로 보인다). */

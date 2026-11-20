@@ -80,7 +80,7 @@
 | `POST /galleries` 🔒 | `{title, description, category, interiorTheme, exterior, exteriorColor, isPublic}` | 201 `GalleryDto`. 409 `GALLERY_LIMIT` |
 | `PATCH /galleries/:id` 🔒 | 위 필드 중 일부 | `GalleryDto` |
 | `DELETE /galleries/:id` 🔒 | — | 204. 작품과 저장된 이미지 파일도 삭제 |
-| `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 번호}, frames?: {작품ID: 액자 배치}, frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기"). 걸 수 없는 배치는 400 |
+| `PUT /galleries/:id/layout` 🔒 | `{slots?: {작품ID: 번호}, frames?: {작품ID: 액자 배치}, furniture?: 가구 배치[], frameStyle?, wallColor?, floorStyle?}` | `GalleryDto`. 전시관 꾸미기 저장 (아래 "꾸미기"). 걸 수 없는 배치·둘 수 없는 가구는 400 |
 
 - 전시관 ID 는 바뀌지 않습니다. 운영자 전시관은 `world-landscapes` 같은 이름, 사용자 전시관은 `g_` + 무작위 12자.
 - `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `wood·white·classic·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
@@ -88,7 +88,7 @@
 
 ### 꾸미기 (`PUT /galleries/:id/layout`)
 
-주인이 전시관 안에서 바꾼 액자 배치(크기·벽·위치)와 액자·벽·바닥을 저장합니다. `gallery_layouts.layout_data`(JSONB)에 들어가고 `GalleryDto.layout` 으로 누구에게나 내려갑니다.
+주인이 전시관 안에서 바꾼 액자 배치(크기·벽·위치), 가구·소품, 액자·벽·바닥을 저장합니다. `gallery_layouts.layout_data`(JSONB)에 들어가고 `GalleryDto.layout` 으로 누구에게나 내려갑니다.
 
 | 필드 | 값 | 생략하면 | `null` 이면 |
 | --- | --- | --- | --- |
@@ -97,12 +97,13 @@
 | `frameStyle` | `black·wood·gold·white` | 그대로 | 지워서 테마의 액자로 |
 | `wallColor` | 정해진 14색 중 하나 (`WALL_COLORS`) | 그대로 | 지워서 테마의 벽으로 |
 | `floorStyle` | `oak·walnut·tile·concrete·carpet` | 그대로 | 지워서 테마의 바닥으로 |
+| `furniture` | 가구 배치의 배열 (아래, 최대 15개). **보낸 목록이 전체 목록**이 됩니다 | 지금 가구 유지 | 모두 치움 |
 
 - 보낸 항목만 바뀝니다. 아무 항목도 없으면 400.
 - `slots` 를 보낼 때: 빠진 작품은 빈 자리 중 가장 앞에 배정합니다. 이 전시관에 없는 작품·중복된 자리·범위 밖 자리는 400.
 - 목록에 없는 색·스타일은 400 입니다 (임의의 문자열을 저장하지 않습니다).
 - 주인만 저장할 수 있습니다: 로그인 전 401, 이메일 인증 전 403 `EMAIL_NOT_VERIFIED`, 남의 공개 전시관 403 `FORBIDDEN`, 남의 비공개 전시관 404.
-- 응답의 `layout` 은 `{version: 1 | 2, slots, frames?, frameStyle?, wallColor?, floorStyle?}`. 고르지 않은 항목은 빠져 있고 화면은 내부 테마(`interiorTheme`)의 기본 모습을 씁니다.
+- 응답의 `layout` 은 `{version: 1 | 2, slots, frames?, furniture?, frameStyle?, wallColor?, floorStyle?}`. 가구가 없는 전시관(0.8.0 이전 포함)은 `furniture` 가 없습니다. 고르지 않은 항목은 빠져 있고 화면은 내부 테마(`interiorTheme`)의 기본 모습을 씁니다.
 
 #### 액자 배치 (`frames`, layout version 2)
 
@@ -125,6 +126,31 @@
 - **검증** (`packages/shared/src/framing.ts`, 화면과 같은 규칙): 액자끼리 겹치거나 최소 간격보다 가까움, 벽 끝·높이 제한을 벗어남, 문·이름표·창을 가림 → 400. 메시지에 어느 작품이 왜 안 되는지 들어 있습니다. 이 전시관에 없는 작품, 목록에 없는 벽·크기·스타일도 400.
 - version 2 에서 `slots` 는 작품의 순서(대표 사진)만 정합니다. 액자는 움직이지 않습니다.
 - 내부 테마를 바꾸면(`PATCH /galleries/:id` 의 `interiorTheme`) 벽 구조가 달라질 수 있습니다(`wood`·`sage` 는 안쪽 벽 가운데에 창). 걸 수 없게 된 액자는 서버가 가까운 빈 자리로 옮겨 저장합니다.
+
+#### 가구·소품 (`furniture`, 0.9.0)
+
+```json
+{ "id": "f_9RhGiNYEQl", "type": "sofa", "x": -5.9, "z": -2.4, "rotation": 105, "variant": "#b9d8a8" }
+```
+
+| 필드 | 값 |
+| --- | --- |
+| `id` | 인스턴스 ID. `f_` + 영문·숫자 4~24자, 전시관 안에서 겹치지 않음 (화면이 만든다) |
+| `type` | `sofa`(2인용 소파) · `armchair`(안락의자) · `longBench`(긴 벤치) · `roundTable`(원형 테이블) · `plantLarge`(큰 화분) · `plantSmall`(작은 화분) · `floorLamp`(스탠드 조명) · `sculpture`(조각 진열대) |
+| `x`, `z` | 가구 가운데의 바닥 위치(m, 방 가운데가 원점, 문은 +Z). 5cm 단위로 맞춥니다 |
+| `rotation` | 회전(도). 15° 단위로 맞추고 0~345 로 저장합니다. 0 이면 정면(앉는 쪽)이 문 쪽(+Z)을 봅니다 |
+| `variant` | (선택) 그 종류의 색 목록(`FURNITURE_SPECS[type].variants`) 중 하나. 기본 색이면 저장하지 않습니다 |
+
+- 응답과 DB 에는 `layout.furniture = { version: 1, items: [...] }` 로 들어갑니다. 이 `version` 은 가구 데이터 형식의 버전이고 액자 형식의 `layout.version` 과 따로 갑니다.
+- 종류별 치수·색·앉는 자리는 `packages/shared/src/furniture.ts` 의 `FURNITURE_SPECS`(공통 카탈로그)에 있고, 전시관에는 인스턴스마다 위의 값만 저장합니다.
+- **검증** (`validateFurniture`, 화면과 같은 규칙) → 400, 메시지에 어느 가구가 왜 안 되는지 들어 있습니다:
+  - 벽에서 0.22m 안쪽을 벗어남 (벽 기둥·걸레받이), 방 가운데의 기본 벤치·모서리 화분과 겹침, 출입구에서 입장 자리까지의 통로(가운데 폭 3.2m, z 4.3m 부터 문까지)
+  - 작품 앞의 **감상 공간**(액자와 명패 폭 + 좌우 0.1m × 벽에서 감상 자리 뒤 0.4m 까지: 작게 2.3 · 보통 2.8 · 크게 3.4 · 메인 4.2m). 이전 형식 전시관은 슬롯 번호의 자리 10곳으로 계산합니다
+  - 다른 가구와 겹침(5cm 간격, 회전한 모양 그대로), 16개 이상, 같은 ID, 모르는 종류·색, 방 밖 좌표
+  - **통로**: 문에서 모든 작품의 감상 자리까지 0.8m 폭의 길이 남아야 합니다 (가구가 없어도 닿지 않는 곳은 보지 않음)
+- 가구를 보내지 않는 저장(벽 색만, 액자만)과 작품 올리기는 가구를 그대로 둡니다. 액자나 순서를 바꾸는 저장에서도 가구 전체를 다시 검사합니다 — 가구가 놓인 감상 공간 앞으로 액자를 옮기면 400 입니다.
+- 새 작품을 올릴 때(version 2)와 테마를 바꿔 액자를 옮길 때는 가구가 놓인 감상 공간 앞을 피해 겁니다. 저장된 배치를 **읽을 때는** 가구 때문에 액자를 옮기지 않습니다.
+- DB 에 잘못 들어간 가구 값(모르는 종류·형식)은 읽을 때 걸러 냅니다.
 
 ## 작품
 

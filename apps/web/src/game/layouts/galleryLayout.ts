@@ -1,7 +1,24 @@
 // 전시관 내부: 14 x 20 크기의 직사각형 방. 문은 +Z 벽 가운데에 있다.
 // 작품은 벽의 액자 배치(FramePlacement: 벽·위치·크기)에 걸린다. 배치 규칙(겹침·문·창)은 packages/shared 의 framing.ts 가 정하고,
 // 이전 형식의 전시관은 미리 정해진 액자 슬롯 10곳 중 artwork.slot 이 가리키는 자리에 걸린다.
-import { FRAME_SIZE_SPECS, LEGACY_SLOT_COUNT, legacyPlacement, ROOM_SIZE, wallSpot, type FramePlacement, type FrameSize, type WallFeatures, type WallId } from '@gallery-town/shared';
+import {
+  FRAME_SIZE_SPECS,
+  FRAME_VIEW_DISTANCE,
+  FURNITURE_SPECS,
+  furnitureRect,
+  LEGACY_SLOT_COUNT,
+  legacyPlacement,
+  rectToWorld,
+  ROOM_FIXTURES,
+  ROOM_SIZE,
+  rotationRad,
+  wallSpot,
+  type FramePlacement,
+  type FrameSize,
+  type FurniturePlacement,
+  type WallFeatures,
+  type WallId,
+} from '@gallery-town/shared';
 import type { Artwork } from '../../data/types';
 import { CHAR } from '../characterDims';
 import { isBlocked, type Bounds, type Collider } from '../collision';
@@ -10,8 +27,8 @@ import type { NpcSpot, SceneLayout, Waypoint } from './common';
 export const ROOM = { halfW: ROOM_SIZE.halfW, halfD: ROOM_SIZE.halfD, height: ROOM_SIZE.height };
 /** 보통 크기 액자의 그림 상자와 기본 높이 */
 export const FRAME = { maxW: FRAME_SIZE_SPECS.medium.maxW, maxH: FRAME_SIZE_SPECS.medium.maxH, centerY: FRAME_SIZE_SPECS.medium.centerY };
-/** 작품을 감상하는 자리가 벽에서 떨어진 거리. 큰 작품은 더 물러나서 본다 */
-const VIEW_DISTANCE: Record<FrameSize, number> = { small: 1.9, medium: 2.4, large: 3, hero: 3.8 };
+/** 작품을 감상하는 자리가 벽에서 떨어진 거리. 큰 작품은 더 물러나서 본다 (가구의 감상 공간 규칙과 같은 값, packages/shared) */
+const VIEW_DISTANCE = FRAME_VIEW_DISTANCE;
 /** 감상 자리에서 이 거리 안에 있으면 "크게 보기" 안내가 뜬다. 큰 작품은 벽 가까이나 액자 끝 앞에 서 있어도 뜨도록 넓게 잡는다 */
 export const VIEW_RADIUS: Record<FrameSize, number> = { small: 2.5, medium: 2.5, large: 3, hero: 3.6 };
 
@@ -50,20 +67,12 @@ export const FRAME_SIZE_NAMES: Record<FrameSize, { name: string; short: string; 
 /** 액자 슬롯의 이름 (FRAME_SLOTS 와 같은 순서). 자리를 고르는 화면에 쓴다 */
 export const SLOT_NAMES = ['안쪽 벽 왼쪽', '안쪽 벽 오른쪽', '왼쪽 벽 안쪽', '오른쪽 벽 안쪽', '왼쪽 벽 가운데', '오른쪽 벽 가운데', '왼쪽 벽 문 쪽', '오른쪽 벽 문 쪽', '문 옆 왼쪽', '문 옆 오른쪽'];
 
-/** 방 가운데에 나란히 놓인 벤치 두 개 */
-export const BENCH_SIZE = { hw: 1.4, hd: 0.5 };
-export const BENCHES = [
-  { x: 0, z: -3.2 },
-  { x: 0, z: 2.6 },
-];
+/** 방 가운데에 나란히 놓인 벤치 두 개 (가구 배치 규칙도 이 값을 피한다: packages/shared 의 ROOM_FIXTURES) */
+export const BENCH_SIZE = ROOM_FIXTURES.benchSize;
+export const BENCHES = ROOM_FIXTURES.benches;
 export const EXIT_DOOR = { x: 0, z: ROOM.halfD - 0.4 };
 /** 방 네 모서리의 화분 */
-export const PLANTS = [
-  { x: -ROOM.halfW + 0.8, z: -ROOM.halfD + 0.8 },
-  { x: ROOM.halfW - 0.8, z: -ROOM.halfD + 0.8 },
-  { x: -ROOM.halfW + 0.8, z: ROOM.halfD - 0.8 },
-  { x: ROOM.halfW - 0.8, z: ROOM.halfD - 0.8 },
-];
+export const PLANTS = ROOM_FIXTURES.plants;
 /** 안쪽 벽 가운데의 아치 창 (테마에 따라 있다) */
 export const WINDOW = { x: 0, width: 1.9, sill: 0.55, springY: 2.75 };
 
@@ -182,15 +191,55 @@ export function artViewSpots(placements: readonly FramePlacement[], colliders: r
 }
 
 /**
+ * 가구의 충돌체. 둥근 물건은 원, 나머지는 회전된 사각형. 낮은 가구는 이동만 막고 카메라는 그 위로 지나가며,
+ * 눈높이까지 올라오는 것(큰 화분·스탠드 조명·조각)은 카메라도 통과하지 않는다.
+ */
+export function furnitureColliders(items: readonly FurniturePlacement[]): Collider[] {
+  return items.map((item) => {
+    const spec = FURNITURE_SPECS[item.type];
+    if (spec.round) return { type: 'circle' as const, x: item.x, z: item.z, r: (spec.w / 2) * 0.92, low: !spec.tall };
+    return { type: 'box' as const, x: item.x, z: item.z, hw: spec.w / 2, hd: spec.d / 2, rot: rotationRad(item.rotation), low: !spec.tall };
+  });
+}
+
+/** 가구 둘레를 도는 길의 지점: 가구의 네 모서리에서 대각선으로 비켜 선 곳 (길 찾기 그래프가 가구를 돌아가게 한다) */
+const FURNITURE_CORNER_GAP = 0.6;
+
+/** 가구에 앉는 자리 (소파·안락의자·벤치). 정면 앞 0.5m 에서 다가가 뒤로 앉는다 */
+export function furnitureSeats(items: readonly FurniturePlacement[]): NpcSpot[] {
+  return items.flatMap((item) => {
+    const spec = FURNITURE_SPECS[item.type];
+    if (!spec.seats || spec.seatY === undefined) return [];
+    const rect = furnitureRect(item);
+    return spec.seats.map((seat) => ({
+      kind: 'sit' as const,
+      ...rectToWorld(rect, seat.x, spec.d / 2 + 0.5),
+      inner: rectToWorld(rect, seat.x, seat.z),
+      yaw: rect.rot,
+      seatY: spec.seatY!,
+      group: `furniture:${item.id}`,
+    }));
+  });
+}
+
+/**
  * 전시관 내부의 충돌체와 NPC 경로·자리. frames(작품 ID → 배치)를 주면 그 배치를, 없으면 이전 형식대로 artwork.slot 의 자리를 쓴다.
  * 감상 자리는 지금의 액자 배치에서 계산하므로 주인이 액자를 옮겨 저장하면 관람객이 서는 자리도 따라 바뀐다.
  */
-export function buildGalleryLayout(artworks: readonly Artwork[], frames?: Readonly<Record<string, FramePlacement>>, features: WallFeatures = { window: false }): SceneLayout {
+export function buildGalleryLayout(
+  artworks: readonly Artwork[],
+  frames?: Readonly<Record<string, FramePlacement>>,
+  features: WallFeatures = { window: false },
+  furniture: readonly FurniturePlacement[] = [],
+): SceneLayout {
   const bounds: Bounds = { type: 'rect', minX: -ROOM.halfW, maxX: ROOM.halfW, minZ: -ROOM.halfD, maxZ: ROOM.halfD };
   const colliders: Collider[] = [
     ...BENCHES.map((b) => ({ type: 'box' as const, x: b.x, z: b.z, hw: BENCH_SIZE.hw, hd: BENCH_SIZE.hd, rot: 0, low: true })),
-    ...PLANTS.map((p) => ({ type: 'circle' as const, x: p.x, z: p.z, r: 0.5, low: true })),
+    ...PLANTS.map((p) => ({ type: 'circle' as const, x: p.x, z: p.z, r: ROOM_FIXTURES.plantRadius, low: true })),
+    ...furnitureColliders(furniture),
   ];
+  /** 캐릭터가 서 있을 수 없는 곳 (가구를 놓은 뒤 자리·지점을 거를 때) */
+  const blocked = (x: number, z: number, margin = 0.3) => isBlocked(x, z, margin, colliders, bounds);
   // 길을 잇는 지점: 벤치 양옆 통로와 방 가운데 줄. 자리들과는 서로 보이는 것끼리 이어진다 (game/npc/nav.ts 의 dense).
   const waypoints: Waypoint[] = [
     [0, 5.6],
@@ -202,7 +251,17 @@ export function buildGalleryLayout(artworks: readonly Artwork[], frames?: Readon
     [-3.3, -6.2],
     [3.3, -6.2],
     [0, -6.4],
-  ].map(([x, z]) => ({ x, z, links: [] }));
+  ]
+    // 가구가 놓인 지점은 빼고, 가구 둘레에 돌아가는 지점을 더한다
+    .concat(
+      furniture.flatMap((item) => {
+        const spec = FURNITURE_SPECS[item.type];
+        const rect = furnitureRect(item);
+        return [-1, 1].flatMap((sx) => [-1, 1].map((sz) => rectToWorld(rect, sx * (spec.w / 2 + FURNITURE_CORNER_GAP), sz * (spec.d / 2 + FURNITURE_CORNER_GAP)))).map((p) => [p.x, p.z]);
+      }),
+    )
+    .filter(([x, z]) => !blocked(x, z, 0.45))
+    .map(([x, z]) => ({ x, z, links: [] }));
 
   const placements = artworks.map((a) => (frames ? frames[a.id] : legacyPlacement(a.slot))).filter((p): p is FramePlacement => Boolean(p));
   const spots: NpcSpot[] = [
@@ -213,14 +272,18 @@ export function buildGalleryLayout(artworks: readonly Artwork[], frames?: Readon
   // 벤치: 안쪽 벽을 보고 앉는다. 벤치마다 두 자리
   BENCHES.forEach((b, i) => {
     for (const lx of [-0.7, 0.7]) {
+      // 다가서는 자리에 가구가 놓였으면 그 자리는 쓰지 않는다
+      if (blocked(b.x + lx, b.z - BENCH_SIZE.hd - 0.5)) continue;
       spots.push({ kind: 'sit', x: b.x + lx, z: b.z - BENCH_SIZE.hd - 0.5, inner: { x: b.x + lx, z: b.z - 0.14 }, yaw: Math.PI, seatY: INDOOR_SEAT_Y, group: `bench:${i}` });
     }
   });
+  // 주인이 놓은 소파·의자·벤치: 정면 앞이 막히지 않은 자리만
+  for (const seat of furnitureSeats(furniture)) if (!blocked(seat.x, seat.z)) spots.push(seat);
   // 창이 있는 테마: 창밖을 내다보는 자리 (감상 자리와 겹치면 두지 않는다)
   if (features.window) {
     for (const x of [-0.75, 0.8]) {
       const z = -ROOM.halfD + 1.7;
-      if (spots.every((s) => Math.hypot(s.x - x, s.z - z) >= SPOT_GAP) && placements.every((q) => !blocksPlaqueView(x, z, q))) {
+      if (!blocked(x, z) && spots.every((s) => Math.hypot(s.x - x, s.z - z) >= SPOT_GAP) && placements.every((q) => !blocksPlaqueView(x, z, q))) {
         spots.push({ kind: 'look', x, z, face: { x: WINDOW.x, z: -ROOM.halfD }, pitch: 0.1, sweep: 0.35, group: 'window' });
         break;
       }

@@ -29,9 +29,31 @@ export function useKeyboard(): void {
       if (e.code === 'Escape') {
         if (game.lightbox) game.closeLightbox();
         else if (game.panel) game.setPanel(null);
-        // 꾸미기 모드: 고른 작품을 놓는다 (모드를 끝내지는 않는다 — 저장하지 않은 변경을 실수로 버리지 않게)
+        // 꾸미기 모드: 놓으려던 가구를 취소하거나 고른 것을 놓는다 (모드를 끝내지는 않는다 — 저장하지 않은 변경을 실수로 버리지 않게)
+        else if (game.decor?.placing) game.cancelFurniturePlacing();
+        else if (game.decor?.furnitureSelected) game.selectFurniture(null);
         else if (game.decor?.selected) game.selectDecorArtwork(null);
         return;
+      }
+      // 꾸미기 모드의 가구: R 로 90° 돌리기(Shift 를 함께 누르면 15°), Enter 로 놓기, Delete·Backspace 로 치우기
+      const decor = game.decor;
+      if (decor && !game.panel && (decor.placing || decor.furnitureSelected)) {
+        const onButton = e.target instanceof HTMLElement && e.target.closest('button, a');
+        if (e.code === 'KeyR') {
+          e.preventDefault();
+          game.rotateFurniture(e.shiftKey ? 15 : 90);
+          return;
+        }
+        if (decor.placing && e.code === 'Enter' && !onButton) {
+          e.preventDefault();
+          game.confirmFurniturePlacing();
+          return;
+        }
+        if (decor.furnitureSelected && (e.code === 'Delete' || e.code === 'Backspace')) {
+          e.preventDefault();
+          game.removeSelectedFurniture();
+          return;
+        }
       }
       if (game.lightbox && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
         stepLightbox(e.code === 'ArrowRight' ? 1 : -1);

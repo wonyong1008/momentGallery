@@ -1,9 +1,42 @@
 import { create } from 'zustand';
 import { AVATAR_PALETTE, DEFAULT_AVATAR, normalizeAvatar, type AvatarCustomization } from '@gallery-town/shared';
 import type { Artwork, Gallery } from './data/types';
-import { wallFeaturesOf, type FramePlacement, type FrameSize, type FrameStyle, type PlacementIssue, type WallFeatures, type WallId } from '@gallery-town/shared';
+import {
+  featuresWithFurniture,
+  wallFeaturesOf,
+  type FramePlacement,
+  type FrameSize,
+  type FrameStyle,
+  type FurnitureIssue,
+  type FurniturePlacement,
+  type FurnitureType,
+  type PlacementIssue,
+  type WallFeatures,
+  type WallId,
+} from '@gallery-town/shared';
 import { aspectOf } from './game/artworkAspects';
-import { draftOf, moveFrame, moveFrameToWall, nudgeFrame, placementAt, resizeFrame, setFrameStyleOf, swapFrames, syncDraft, type DecorDraft, type DecorView, type FrameEdit, type FrameTarget } from './game/decorate';
+import {
+  draftOf,
+  furnitureIssueAt,
+  moveFrame,
+  moveFrameToWall,
+  movedFurniture,
+  newFurnitureAt,
+  nudgeFrame,
+  placementAt,
+  putFurniture,
+  recoloredFurniture,
+  removeFurniture,
+  resizeFrame,
+  rotatedFurniture,
+  setFrameStyleOf,
+  swapFrames,
+  syncDraft,
+  type DecorDraft,
+  type DecorView,
+  type FrameEdit,
+  type FrameTarget,
+} from './game/decorate';
 import { DEFAULT_SEASON, DEFAULT_TIME, isSeason, isTimeOfDay, SEASON_SETTINGS, TIME_SETTINGS, type Season, type SeasonSettings, type TimeOfDay, type TimeSettings } from './game/environment';
 import { detectDefaultQuality, QUALITY_LEVELS, type QualityLevel, type QualitySettings } from './game/quality';
 
@@ -75,6 +108,14 @@ export interface DecorState {
   issue: (PlacementIssue & { blocked?: string }) | null;
   /** 끌어서 옮기는 중인 액자의 임시 자리. issue 가 있으면 놓을 수 없는 자리다 */
   drag: { artworkId: string; placement: FramePlacement; issue: PlacementIssue | null } | null;
+  /** 고른 가구 (옮기기·돌리기·색·치우기). 작품을 고르면 풀린다 */
+  furnitureSelected: string | null;
+  /** 새로 놓으려는 가구 (미리 보기). 확정하기 전까지 draft 에 들어가지 않는다. issue 가 있으면 놓을 수 없는 자리다 */
+  placing: { item: FurniturePlacement; issue: FurnitureIssue | null } | null;
+  /** 끌어서 옮기는 중인 가구의 임시 자리 (고른 가구만) */
+  furnitureDrag: { item: FurniturePlacement; issue: FurnitureIssue | null } | null;
+  /** 가구로 마지막에 하려던 것이 안 된 이유 */
+  furnitureIssue: FurnitureIssue | null;
 }
 
 interface GameState {
@@ -122,6 +163,24 @@ interface GameState {
   /** 끌어서 옮기기: 포인터가 가리키는 자리를 임시로 보여 주고(drag), 놓으면 걸 수 있는 자리일 때만 옮긴다 */
   dragDecorTo: (artworkId: string, target: FrameTarget) => void;
   endDecorDrag: (commit: boolean) => void;
+  /** 가구: 새로 놓기 시작 (near = 화면 가운데가 가리키는 바닥) */
+  startFurniturePlacing: (type: FurnitureType, near: { x: number; z: number }) => void;
+  /** 새 가구를 놓을 자리를 그 바닥 위치로 옮긴다 (바닥 누르기) */
+  moveFurnitureGhost: (x: number, z: number) => void;
+  confirmFurniturePlacing: () => void;
+  cancelFurniturePlacing: () => void;
+  /** 가구를 누르면 고르고, 고른 것을 다시 누르면 놓는다 */
+  pickFurniture: (id: string) => void;
+  selectFurniture: (id: string | null) => void;
+  /** 놓으려는 가구 또는 고른 가구를 돌린다 (도) */
+  rotateFurniture: (delta: number) => void;
+  /** 놓으려는 가구 또는 고른 가구를 조금 옮긴다 (m) */
+  nudgeFurniture: (dx: number, dz: number) => void;
+  setFurnitureVariant: (variant: string) => void;
+  removeSelectedFurniture: () => void;
+  /** 끌어서 옮기기: 고른 가구(또는 놓으려는 가구)의 임시 자리를 보여 주고, 놓으면 둘 수 있는 자리일 때만 옮긴다 */
+  dragFurnitureTo: (x: number, z: number) => void;
+  endFurnitureDrag: (commit: boolean) => void;
   /** 이 전시관에 들어가면 바로 꾸미기 모드를 연다 ("내 전시관" 패널에서 꾸미기를 누른 경우) */
   decorRequest: string | null;
   setDecorRequest: (galleryId: string | null) => void;
@@ -146,6 +205,32 @@ function editSelected(decor: DecorState | null, edit: (decor: DecorState, artwor
   return { decor: { ...decor, draft: result.draft, pendingSize: result.issue ? decor.pendingSize : null, swapping: false, issue: result.issue, drag: null } };
 }
 
+/**
+ * draft 를 바꾼 꾸미기 상태. 가구가 바뀌면 액자 규칙이 보는 벽 구조(가구가 놓인 감상 공간)도 다시 만든다 —
+ * 가구 앞에는 액자를 걸 자리를 보여 주지 않고, 액자를 그리로 옮기지 못하게 한다.
+ */
+function withDraft(decor: DecorState, draft: DecorDraft): DecorState {
+  if (draft === decor.draft) return decor;
+  const features = draft.furniture === decor.draft.furniture ? decor.features : featuresWithFurniture(decor.features, draft.furniture);
+  return { ...decor, draft, features };
+}
+
+/** 가구 쪽 임시 상태를 모두 비운 꾸미기 상태 */
+const clearFurniture = (decor: DecorState): DecorState => ({ ...decor, furnitureSelected: null, placing: null, furnitureDrag: null, furnitureIssue: null });
+
+/** 놓으려는 가구가 있으면 그것을, 없으면 고른 가구를 바꾼다 */
+function editFurniture(decor: DecorState | null, change: (item: FurniturePlacement) => FurniturePlacement): Partial<GameState> {
+  if (!decor) return {};
+  if (decor.placing) {
+    const item = change(decor.placing.item);
+    return { decor: { ...decor, placing: { item, issue: furnitureIssueAt(decor.draft, item) }, furnitureIssue: null } };
+  }
+  const current = decor.draft.furniture.find((f) => f.id === decor.furnitureSelected);
+  if (!current) return {};
+  const result = putFurniture(decor.draft, change(current));
+  return { decor: { ...withDraft(decor, result.draft), furnitureIssue: result.issue, furnitureDrag: null } };
+}
+
 export const useGame = create<GameState>((set) => ({
   prompt: null,
   setPrompt: (prompt) => set({ prompt }),
@@ -166,26 +251,52 @@ export const useGame = create<GameState>((set) => ({
   // 위에서 보기로 시작한다: 방 전체와 벽마다 걸린 작품이 한눈에 들어온다.
   startDecor: (gallery) =>
     set({
-      decor: { galleryId: gallery.id, draft: draftOf(gallery), selected: null, view: 'top', features: wallFeaturesOf(gallery.interiorTheme), pendingSize: null, swapping: false, issue: null, drag: null },
+      decor: (() => {
+        const draft = draftOf(gallery);
+        return {
+          galleryId: gallery.id,
+          draft,
+          selected: null,
+          view: 'top' as const,
+          features: featuresWithFurniture(wallFeaturesOf(gallery.interiorTheme), draft.furniture),
+          pendingSize: null,
+          swapping: false,
+          issue: null,
+          drag: null,
+          furnitureSelected: null,
+          placing: null,
+          furnitureDrag: null,
+          furnitureIssue: null,
+        };
+      })(),
       decorRequest: null,
       prompt: null,
       lightbox: null,
       panel: null,
     }),
   endDecor: () => set((s) => (s.decor ? { decor: null } : s)),
-  setDecorDraft: (draft) => set((s) => (s.decor && s.decor.draft !== draft ? { decor: { ...s.decor, draft, pendingSize: null, swapping: false, issue: null, drag: null } } : s)),
+  setDecorDraft: (draft) =>
+    set((s) => {
+      if (!s.decor || s.decor.draft === draft) return s;
+      const next = withDraft(s.decor, draft);
+      const keep = next.furnitureSelected && draft.furniture.some((f) => f.id === next.furnitureSelected) ? next.furnitureSelected : null;
+      return { decor: { ...next, pendingSize: null, swapping: false, issue: null, drag: null, furnitureSelected: keep, furnitureDrag: null, furnitureIssue: null } };
+    }),
   syncDecor: (gallery) =>
     set((s) => {
       const decor = s.decor;
       if (!decor || decor.galleryId !== gallery.id) return s;
       const draft = syncDraft(decor.draft, gallery);
-      const features = wallFeaturesOf(gallery.interiorTheme);
+      const features = featuresWithFurniture(wallFeaturesOf(gallery.interiorTheme), draft.furniture);
       const selected = decor.selected && Object.hasOwn(draft.frames, decor.selected) ? decor.selected : null;
       if (draft === decor.draft && features.window === decor.features.window && selected === decor.selected) return s;
       return { decor: { ...decor, draft, features, selected, drag: null } };
     }),
   setDecorView: (view) => set((s) => (s.decor && s.decor.view !== view ? { decor: { ...s.decor, view, drag: null } } : s)),
-  selectDecorArtwork: (selected) => set((s) => (s.decor && s.decor.selected !== selected ? { decor: { ...s.decor, selected, pendingSize: null, swapping: false, issue: null, drag: null } } : s)),
+  selectDecorArtwork: (selected) =>
+    set((s) =>
+      s.decor && s.decor.selected !== selected ? { decor: { ...(selected ? clearFurniture(s.decor) : s.decor), selected, pendingSize: null, swapping: false, issue: null, drag: null } } : s,
+    ),
   pickDecorArtwork: (artworkId) =>
     set((s) => {
       const decor = s.decor;
@@ -195,7 +306,7 @@ export const useGame = create<GameState>((set) => ({
         return { decor: { ...decor, draft: result.draft, swapping: Boolean(result.issue), issue: result.issue ? { ...result.issue, blocked: result.blocked } : null } };
       }
       const selected = decor.selected === artworkId ? null : artworkId;
-      return { decor: { ...decor, selected, pendingSize: null, swapping: false, issue: null, drag: null } };
+      return { decor: { ...clearFurniture(decor), selected, pendingSize: null, swapping: false, issue: null, drag: null } };
     }),
   pickDecorSpot: (target) => set((s) => editSelected(s.decor, (decor, id) => moveFrame(decor.draft, id, target, decor.features, { size: decor.pendingSize ?? undefined, aspect: aspectOf(id) }))),
   requestDecorSize: (size) =>
@@ -236,6 +347,68 @@ export const useGame = create<GameState>((set) => ({
       // 걸 수 없는 자리에 놓으면 원래 자리로 돌아가고 이유를 보여 준다
       if (issue) return { decor: { ...decor, drag: null, issue } };
       return { decor: { ...decor, draft: { ...decor.draft, frames: { ...decor.draft.frames, [artworkId]: placement } }, drag: null, pendingSize: null, issue: null } };
+    }),
+  startFurniturePlacing: (type, near) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor) return s;
+      // 이미 놓으려던 것이 있으면 그 방향과 (같은 종류면) 색을 이어받는다
+      const prev = decor.placing?.item;
+      const placing = newFurnitureAt(decor.draft, type, near, { rotation: prev?.rotation, variant: prev?.type === type ? prev.variant : undefined });
+      return { decor: { ...clearFurniture(decor), selected: null, swapping: false, pendingSize: null, issue: null, drag: null, placing } };
+    }),
+  moveFurnitureGhost: (x, z) => set((s) => editFurniture(s.decor?.placing ? s.decor : null, (item) => movedFurniture(item, x, z))),
+  confirmFurniturePlacing: () =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor?.placing) return s;
+      const result = putFurniture(decor.draft, decor.placing.item);
+      if (result.issue) return { decor: { ...decor, placing: { ...decor.placing, issue: result.issue }, furnitureIssue: result.issue } };
+      // 놓은 가구를 고른 상태로 둔다: 바로 돌리거나 색을 바꿀 수 있다
+      return { decor: { ...withDraft(decor, result.draft), placing: null, furnitureSelected: decor.placing.item.id, furnitureIssue: null } };
+    }),
+  cancelFurniturePlacing: () => set((s) => (s.decor?.placing ? { decor: { ...s.decor, placing: null, furnitureDrag: null, furnitureIssue: null } } : s)),
+  pickFurniture: (id) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor || decor.placing || !decor.draft.furniture.some((f) => f.id === id)) return s;
+      return { decor: { ...clearFurniture(decor), selected: null, swapping: false, pendingSize: null, issue: null, drag: null, furnitureSelected: decor.furnitureSelected === id ? null : id } };
+    }),
+  selectFurniture: (id) => set((s) => (s.decor && s.decor.furnitureSelected !== id ? { decor: { ...clearFurniture(s.decor), selected: id ? null : s.decor.selected, furnitureSelected: id } } : s)),
+  rotateFurniture: (delta) => set((s) => editFurniture(s.decor, (item) => rotatedFurniture(item, delta))),
+  nudgeFurniture: (dx, dz) => set((s) => editFurniture(s.decor, (item) => movedFurniture(item, item.x + dx, item.z + dz))),
+  setFurnitureVariant: (variant) => set((s) => editFurniture(s.decor, (item) => recoloredFurniture(item, variant))),
+  removeSelectedFurniture: () =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor?.furnitureSelected) return s;
+      return { decor: { ...clearFurniture(withDraft(decor, removeFurniture(decor.draft, decor.furnitureSelected))) } };
+    }),
+  dragFurnitureTo: (x, z) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor) return s;
+      if (decor.placing) {
+        const item = movedFurniture(decor.placing.item, x, z);
+        if (item.x === decor.placing.item.x && item.z === decor.placing.item.z) return s;
+        return { decor: { ...decor, placing: { item, issue: furnitureIssueAt(decor.draft, item) } } };
+      }
+      const current = decor.furnitureDrag?.item ?? decor.draft.furniture.find((f) => f.id === decor.furnitureSelected);
+      if (!current) return s;
+      const item = movedFurniture(current, x, z);
+      if (decor.furnitureDrag && item.x === current.x && item.z === current.z) return s;
+      return { decor: { ...decor, furnitureDrag: { item, issue: furnitureIssueAt(decor.draft, item) } } };
+    }),
+  endFurnitureDrag: (commit) =>
+    set((s) => {
+      const decor = s.decor;
+      if (!decor?.furnitureDrag) return s;
+      const { item, issue } = decor.furnitureDrag;
+      if (!commit) return { decor: { ...decor, furnitureDrag: null } };
+      // 둘 수 없는 자리에 놓으면 원래 자리로 돌아가고 이유를 보여 준다
+      if (issue) return { decor: { ...decor, furnitureDrag: null, furnitureIssue: issue } };
+      const result = putFurniture(decor.draft, item);
+      return { decor: { ...withDraft(decor, result.draft), furnitureDrag: null, furnitureIssue: result.issue } };
     }),
   decorRequest: null,
   setDecorRequest: (decorRequest) => set({ decorRequest }),

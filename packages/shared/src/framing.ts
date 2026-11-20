@@ -4,6 +4,7 @@
 // 좌표: 방은 가운데가 원점인 14 x 20 m 직사각형이고 문은 +Z 벽(front) 가운데에 있다.
 // 액자의 position.x 는 벽을 따라간 위치(m)로, 안쪽 벽·문 쪽 벽에서는 월드 X, 왼쪽·오른쪽 벽에서는 월드 Z 와 같다.
 // position.y 는 그림 가운데의 높이(m)다.
+import { rectsOverlap, type FloorRect } from './geometry2d';
 
 /** 전시관 내부의 크기 (m). 반폭(X)·반깊이(Z)·천장 높이 */
 export const ROOM_SIZE = { halfW: 7, halfD: 10, height: 5 } as const;
@@ -80,17 +81,22 @@ export interface WallRect {
   v1: number;
 }
 
-/** 내부 테마에 따라 달라지는 벽의 구조 */
+/** 내부 테마에 따라 달라지는 벽의 구조와, 액자 앞을 막는 바닥의 물건 */
 export interface WallFeatures {
   /** 안쪽 벽 가운데의 아치 창 */
   window: boolean;
+  /**
+   * 주인이 놓은 가구의 점유 영역 (furniture.ts 의 featuresWithFurniture 가 채운다).
+   * 액자 앞의 감상 공간(artZone)에 가구가 있으면 그 자리에는 걸 수 없다. 없으면 가구를 보지 않는다 (저장된 배치를 읽을 때)
+   */
+  floorItems?: readonly FloorRect[];
 }
 
 /** 안쪽 벽에 창이 있는 내부 테마 (apps/web 의 galleryThemes 와 같아야 한다 — 테스트가 확인한다) */
 export const WINDOW_THEMES: readonly string[] = ['wood', 'sage'];
 export const wallFeaturesOf = (interiorTheme: string): WallFeatures => ({ window: WINDOW_THEMES.includes(interiorTheme) });
 
-export type PlacementIssueCode = 'edge' | 'low' | 'high' | 'door' | 'sign' | 'window' | 'overlap';
+export type PlacementIssueCode = 'edge' | 'low' | 'high' | 'door' | 'sign' | 'window' | 'overlap' | 'furniture';
 /** 그 자리에 걸 수 없는 이유. overlap 이면 겹치는 작품의 ID 가 함께 온다 */
 export interface PlacementIssue {
   code: PlacementIssueCode;
@@ -112,6 +118,8 @@ export function placementIssueText(issue: PlacementIssue, titleOf?: (artworkId: 
       return '문 위의 전시관 이름표를 가리는 자리입니다.';
     case 'window':
       return '창문을 가리는 자리입니다.';
+    case 'furniture':
+      return '이 자리 앞에 가구가 놓여 있어 작품과 명패가 가려집니다. 가구를 먼저 옮겨 주세요.';
     case 'overlap': {
       const title = issue.artworkId ? titleOf?.(issue.artworkId) : undefined;
       return title ? `「${title}」 액자와 겹치거나 너무 가깝습니다.` : '다른 액자와 겹치거나 너무 가깝습니다.';
@@ -233,6 +241,27 @@ export function wallObstacles(wallId: WallId, features: WallFeatures): Obstacle[
   return [];
 }
 
+/** 작품을 감상하는 자리가 벽에서 떨어진 거리 (플레이어가 서는 자리). 큰 작품은 더 물러나서 본다 */
+export const FRAME_VIEW_DISTANCE: Record<FrameSize, number> = { small: 1.9, medium: 2.4, large: 3, hero: 3.8 };
+/** 감상 공간이 액자(명패 포함) 양옆으로 더 넓은 폭, 감상 자리 뒤로 더 깊은 거리 (m) */
+const ART_ZONE_SIDE = 0.1;
+const ART_ZONE_BEHIND = 0.4;
+
+/**
+ * 액자 앞의 감상 공간 (바닥 위의 사각형): 액자와 명패의 폭, 벽에서 감상 자리 뒤까지.
+ * 여기에 가구를 두면 플레이어의 감상 자리와 작품 사이를 막거나 아래쪽 명패를 가린다.
+ */
+export function artZone(p: FramePlacement): FloorRect {
+  const rect = frameRect(p);
+  const along = (rect.u0 + rect.u1) / 2;
+  const halfAlong = (rect.u1 - rect.u0) / 2 + ART_ZONE_SIDE;
+  const depth = FRAME_VIEW_DISTANCE[p.size] + ART_ZONE_BEHIND;
+  const s = wallSpot(p.wallId, along);
+  const x = s.x + (s.nx * depth) / 2;
+  const z = s.z + (s.nz * depth) / 2;
+  return p.wallId === 'back' || p.wallId === 'front' ? { x, z, hw: halfAlong, hd: depth / 2, rot: 0 } : { x, z, hw: depth / 2, hd: halfAlong, rot: 0 };
+}
+
 const overlaps = (a: WallRect, b: WallRect, gap: number): boolean => a.u0 < b.u1 + gap - EPS && a.u1 > b.u0 - gap + EPS && a.v0 < b.v1 + gap - EPS && a.v1 > b.v0 - gap + EPS;
 
 /** 다른 액자들: [작품 ID, 배치] */
@@ -246,6 +275,10 @@ export function checkPlacement(p: FramePlacement, others: OtherFrames, features:
   if (rect.v0 < WALL_V_MIN - EPS) return { code: 'low' };
   if (rect.v1 > WALL_V_MAX + EPS) return { code: 'high' };
   for (const o of wallObstacles(p.wallId, features)) if (overlaps(rect, o, 0)) return { code: o.code };
+  if (features.floorItems?.length) {
+    const zone = artZone(p);
+    if (features.floorItems.some((item) => rectsOverlap(item, zone))) return { code: 'furniture' };
+  }
   for (const [artworkId, other] of others) {
     if (other.wallId !== p.wallId) continue;
     const gap = Math.max(FRAME_SIZE_SPECS[p.size].clearance, FRAME_SIZE_SPECS[other.size].clearance);

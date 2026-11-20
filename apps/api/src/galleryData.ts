@@ -1,6 +1,17 @@
 // 전시관 조회와 GalleryDto 조립, 소유권 확인.
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import { normalizeDecor, wallFeaturesOf, type ArtworkDto, type CategoryId, type ExteriorStyle, type GalleryDto, type GalleryLayoutData, type InteriorTheme } from '@gallery-town/shared';
+import {
+  FURNITURE_DATA_VERSION,
+  normalizeDecor,
+  normalizeFurniture,
+  wallFeaturesOf,
+  type ArtworkDto,
+  type CategoryId,
+  type ExteriorStyle,
+  type GalleryDto,
+  type GalleryLayoutData,
+  type InteriorTheme,
+} from '@gallery-town/shared';
 import { db } from './db/client';
 import { artworks, categories, galleries, galleryLayouts, users, type ArtworkRow, type GalleryRow, type UserRow } from './db/schema';
 import { forbidden, notFound } from './lib/errors';
@@ -63,7 +74,15 @@ export async function loadGalleries(where: SQL | undefined): Promise<GalleryDto[
     // 액자를 따로 배치한 전시관(version 2)은 작품마다 배치를 내보낸다. 지금의 작품 목록과 벽 구조에 맞춰 풀어서 준다
     const frames = currentFrames(stored, artworkDtos.map((a) => a.id), slots, wallFeaturesOf(gallery.theme));
     // 꾸미기 항목은 지금 목록에 있는 값만 내보낸다 (모르는 값은 테마 기본 모습으로 보인다)
-    const layout: GalleryLayoutData = { version: frames ? 2 : 1, slots, ...(frames ? { frames } : {}), ...normalizeDecor(stored) };
+    // 가구는 읽을 수 있는 것만 내보낸다. 가구가 없는 전시관(0.8.0 이전 포함)은 furniture 가 없다
+    const furniture = normalizeFurniture(stored?.furniture);
+    const layout: GalleryLayoutData = {
+      version: frames ? 2 : 1,
+      slots,
+      ...(frames ? { frames } : {}),
+      ...normalizeDecor(stored),
+      ...(furniture.length ? { furniture: { version: FURNITURE_DATA_VERSION, items: furniture } } : {}),
+    };
     return {
       id: gallery.id,
       ownerId: gallery.ownerId,

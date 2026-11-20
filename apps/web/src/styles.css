@@ -1338,3 +1338,74 @@ strong > .curator-badge {
     padding: 9px 10px;
   }
 }
+
+/* 꾸미기: 가구·조명·장식 */
+.decor-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.furn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.furn-card {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 6px 7px;
+  border-radius: 12px;
+  text-align: center;
+}
+.furn-card svg {
+  width: 44px;
+  height: 44px;
+}
+.furn-card strong {
+  font-size: 13px;
+}
+.furn-card span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.furn-card.selected {
+  box-shadow: 0 0 0 3px #5fd19b;
+  border-color: transparent;
+}
+.furn-card:disabled {
+  opacity: 0.45;
+}
+.furn-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.furn-thumb svg {
+  width: 38px;
+  height: 38px;
+}
+.furn-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.furn-colors .swatch {
+  width: 32px;
+  height: 32px;
+  border-width: 2px;
+}
+.decor-count {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+.decor-count.full {
+  color: #ffb4ab;
+}
