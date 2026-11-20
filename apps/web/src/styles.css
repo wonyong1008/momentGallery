@@ -955,6 +955,24 @@ button.danger {
   background: #ffb347;
 }
 
+/* 운영팀이 꾸며 둔 전시 표시 */
+.curator-badge {
+  display: inline-block;
+  margin: 0 6px 0 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 211, 138, 0.2);
+  color: var(--warm);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+strong > .curator-badge {
+  margin: 0 0 0 6px;
+}
+
 /* 내 전시관 패널: 꾸미기에서 정한 액자 자리 (벽 · 크기) */
 .artwork-place {
   flex: 1;

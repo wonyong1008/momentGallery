@@ -1,3 +1,4 @@
+import { artworkImageUrl } from '@gallery-town/shared';
 import type { ReactNode } from 'react';
 import { CATEGORIES } from '../data/categories';
 import { listGalleriesByCategory } from '../data/galleries';
@@ -64,9 +65,12 @@ function ExplorePanel() {
           <h3 style={{ color: c.color }}>{c.name}</h3>
           {listGalleriesByCategory(c.id).map((g) => (
             <button type="button" key={g.id} className="gallery-row" onClick={() => goTo(`/gallery/${g.id}`)}>
-              <img src={g.coverImageUrl ?? undefined} alt="" loading="lazy" />
+              <img src={g.coverImageUrl ? artworkImageUrl(g.coverImageUrl, 'thumb') : undefined} alt="" loading="lazy" />
               <span>
-                <strong>{g.title}</strong>
+                <strong>
+                  {g.title}
+                  {g.isOperator && <i className="curator-badge">큐레이터 전시</i>}
+                </strong>
                 <em>{g.description}</em>
               </span>
             </button>

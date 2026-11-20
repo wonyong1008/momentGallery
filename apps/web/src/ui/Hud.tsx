@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { artworkImageUrl } from '@gallery-town/shared';
 import { recommendGalleries } from '../data/galleries';
 import type { Gallery } from '../data/types';
 import { exitGallery } from '../game/galleryExit';
@@ -123,7 +124,11 @@ function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: bool
       <button type="button" className="gallery-card-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span>
           <strong>{gallery.title}</strong>
-          <em>만든 이 · {gallery.ownerName}</em>
+          <em>
+            {/* 운영팀이 미리 꾸며 둔 전시는 회원의 전시와 구분해 알린다 */}
+            {gallery.isOperator && <i className="curator-badge">큐레이터 전시</i>}
+            만든 이 · {gallery.ownerName}
+          </em>
         </span>
         <span aria-hidden>{open ? '▾' : '▸'}</span>
       </button>
@@ -141,7 +146,7 @@ function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: bool
           <h3>다른 전시관 추천</h3>
           {recommended.map((g) => (
             <button type="button" key={g.id} className="gallery-row small" onClick={() => goTo(`/gallery/${g.id}`)}>
-              <img src={g.coverImageUrl ?? undefined} alt="" />
+              <img src={g.coverImageUrl ? artworkImageUrl(g.coverImageUrl, 'thumb') : undefined} alt="" loading="lazy" />
               <span>
                 <strong>{g.title}</strong>
               </span>

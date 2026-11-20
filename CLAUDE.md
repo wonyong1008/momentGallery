@@ -7,13 +7,14 @@
 - 실행: `npm run db:up` → `npm run dev:api`(8787) + `npm run dev`(5173). 처음이면 `cp .env.example .env`, `npm run db:migrate`, `npm run db:seed`.
 - 작업 단위를 끝낼 때마다 `npm run typecheck:all && npm run test:all && npm run build` 를 모두 통과시킨다. API 테스트는 DB 컨테이너가 필요하다.
 - 스키마를 고치면 `npm run db:generate` 로 마이그레이션을 만들고 `npm run db:migrate`. 이미 커밋된 마이그레이션 파일은 고치지 않는다.
-- `apps/web/src/data/seed/galleries.json` 을 고치면 `npm run seed:art`(작품 SVG)와 `npm run db:seed`(DB 반영).
+- `apps/web/src/data/seed/galleries.json` 을 고치면 `npm run seed:art`(직접 그린 작품 SVG)와 `npm run db:seed`(DB 반영). 큐레이터 전시의 사진을 더하거나 바꾸면 `photo-sources.json` 에 출처를 적고 `npm run seed:photos`(제공처에 CC0 를 다시 확인한 뒤 받아 크기별 WebP 로 만든다. 위키미디어 서버의 요청 제한 때문에 한 장에 10초쯤 걸린다).
 
 ## 지켜야 할 것
 
 - 문서 갱신: 기능을 끝내면 `docs/PROGRESS.md`·`docs/TODO.md`·`docs/CHANGELOG.md` 를, API 가 바뀌면 `docs/API.md` 를 고치고, 결정이 생기면 `docs/DECISIONS.md` 에 번호를 붙여 추가한다. 테스트하지 않은 것은 완료로 적지 않는다.
 - 지금은 로컬 개발 단계다. AWS 리소스 생성, 배포, CI/CD 는 사용자가 다시 지시할 때까지 하지 않는다 (D-024).
-- 외부 에셋은 원 제공처에서 CC0 가 확인된 것만 쓰고 `docs/ASSET_LICENSES.md` 에 기록한다 (D-038).
+- 외부 에셋은 원 제공처에서 CC0 가 확인된 것만 쓰고 `docs/ASSET_LICENSES.md` 에 기록한다 (D-038). 전시 작품 이미지는 한 장씩 확인한다 (D-080): 위키미디어 공용은 파일 페이지가 CC0 이고 올린 사람의 자작("Own work")이며 제한 표시가 없는 것, 미술관은 작품 기록이 CC0 인 것(클리블랜드 미술관 Open Access). Unsplash·Pexels·Pixabay 라이선스, CC BY, "퍼블릭 도메인"으로만 표시된 것(NASA 등)은 CC0 가 아니다. 요청 제한(429)이나 봇 확인에 걸리면 간격을 늘려 기다리고 우회하지 않는다.
+- 작품의 제목·설명에는 출처가 말하는 것만 적는다 (D-084). 사진 설명에 없는 장소 이름을 짐작해 붙이지 않는다.
 - 비밀값을 저장소에 넣지 않는다. `.env` 는 Git 에서 제외되고 `.env.example` 에는 로컬 개발용 기본값만 둔다.
 - NPC 는 실제 접속자로 위장하지 않는다 (이름표에 항상 "NPC").
 - 3D 환경을 새로 만들거나 고칠 때의 품질 기준 (D-071): ① 물체끼리 부자연스럽게 겹치지 않는다 ② 글자는 잘리지 않고 읽힌다 ③ 건물·가구를 자연스럽게 놓는다 ④ 캐릭터 이동과 출입구 동선을 막지 않는다 ⑤ 카메라 시점·거리에 따라 중요한 글자나 출입구가 가리지 않는다 ⑥ 공중에 떠 있거나 바닥을 뚫는 물체가 없다 ⑦ 렌더링 성능을 유지한다. 고친 장면에서 `await __audit()` 와 `await __perf()`(전후)를 PC·모바일 크기에서 돌리고, 발견한 문제와 결과를 PROGRESS 에 적는다.
@@ -35,6 +36,7 @@
 - 3D 글자는 `three/TextPlane.tsx`(벽·판에 붙이는 글자 면)나 `three/SignBoard.tsx`(지지대로 세워 둔 안내판)로만 만든다. 글자를 판 안에 앉히는 계산은 `game/textLayout.ts` 가 한다 (줄 나눔 → 줄임 → 마지막에만 말줄임표, D-069). 길어질 수 있는 글자(전시관·작품 제목, 별명)에는 `wrap`·`wrapSub` 와 여백(`padX`)을 준다. 안내판의 지지대는 판 양옆에 세운다 — 치수는 `game/signboard.ts`.
 - 건물 정면 앞에 놓는 것(현관 기둥, 화분, 입간판, 제목 간판)의 자리는 `game/layouts/common.ts` 의 `facadeProps(양식)` 에서만 정한다. `three/GalleryBuilding.tsx` 의 모양과 광장·거리의 충돌체(`facadeColliders`)가 같은 값을 쓴다 (D-070). 클래식 양식은 벽 앞에 기둥이 있으므로 기둥 뒤에 글자를 두지 않는다.
 - 전시관 내부에서 방의 가운데 줄(x = 0)에는 천장등이 달려 있고 문 위에 이름표가 있다. 이 줄에 매다는 것은 이름표를 가리지 않는 높이로 둔다 (D-072).
+- 큐레이터(운영자) 전시관은 시드 JSON 의 `layout` 으로 꾸민다 (D-082). 회원과 같은 배치 규칙·같은 팔레트만 쓰고, 시드를 넣을 때와 웹 테스트(`data/galleries.test.ts`)가 `validateFrames` 로 검증한다. 작품 이미지의 주소는 `artworkImageUrl(주소, 'thumb'|'texture'|'full')` 로 고른다 — 목록은 thumb, 3D 액자는 `three/useImageTexture.ts` 의 `useFrameTexture`(거리에 따라 바꿈), 크게 보기는 full (D-081).
 - 전시관 데이터는 `data/galleries.ts` 를 통해서만 읽고 쓴다. 번들 시드로 시작해 API 데이터로 교체되고, 바뀌면 `dataVersion` 이 올라가 장면이 다시 그려진다.
 - 캔버스(R3F) 안에서는 라우터 훅을 쓰지 않는다. 장면 전환은 `game/nav.ts`.
 - 저장 실패를 숨기지 않는다. 서버 응답을 받기 전에 화면에 먼저 반영하는 값(지금은 캐릭터 외형)은 저장 결과를 화면에 보여 준다 (`api/auth.ts` 의 `avatarSync`). 예시 데이터를 보여 주는 중인지와 서버 연결 상태는 `store.ts` 의 `gallerySource`·`serverReachable` 이고 `api/client.ts` 가 갱신한다 (D-060, D-061).

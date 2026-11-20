@@ -2,7 +2,7 @@
 // 바꾼 내용은 저장하기 전까지 이 화면에만 있고(store 의 decor.draft), 저장하면 서버의 gallery_layouts(JSONB)에 들어간다.
 import { useEffect, useRef, useState } from 'react';
 import { useBlocker } from 'react-router-dom';
-import { FLOOR_STYLES, FRAME_SIZES, FRAME_SIZE_SPECS, FRAME_STYLES, heightRange, placementIssueText, WALL_COLORS, WALL_IDS, type GalleryDecor, type UserDto } from '@gallery-town/shared';
+import { artworkImageUrl, FLOOR_STYLES, FRAME_SIZES, FRAME_SIZE_SPECS, FRAME_STYLES, heightRange, placementIssueText, WALL_COLORS, WALL_IDS, type GalleryDecor, type UserDto } from '@gallery-town/shared';
 import { useAuth } from '../api/auth';
 import { api, ApiError } from '../api/client';
 import { upsertGallery } from '../data/galleries';
@@ -143,7 +143,7 @@ function FrameEditor({ gallery, decor }: { gallery: Gallery; decor: DecorState }
   return (
     <section className="decor-frame" aria-label="고른 작품의 액자">
       <div className="decor-frame-head">
-        <img src={artwork.imageUrl} alt="" />
+        <img src={artworkImageUrl(artwork.imageUrl, 'thumb')} alt="" />
         <div>
           <strong>{artwork.title || '제목 없음'}</strong>
           <span>
@@ -380,7 +380,7 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
                         title={a.title}
                         onClick={() => game.pickDecorArtwork(a.id)}
                       >
-                        <img src={a.imageUrl} alt="" loading="lazy" />
+                        <img src={artworkImageUrl(a.imageUrl, 'thumb')} alt="" loading="lazy" />
                         {frame && <i>{FRAME_SIZE_NAMES[frame.size].short}</i>}
                       </button>
                     );

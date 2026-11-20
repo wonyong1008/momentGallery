@@ -19,7 +19,7 @@ import { NpcCrowd } from '../three/NpcCrowd';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { glowTexture, patternTexture, windowViewTexture } from '../three/proceduralTextures';
 import { TextPlane } from '../three/TextPlane';
-import { useImageTexture, type ImageTexture } from '../three/useImageTexture';
+import { useFrameTexture, type ImageTexture } from '../three/useImageTexture';
 import { useSurface } from '../three/useSurface';
 import { applyDecor, FRAME_STYLE_SETTINGS, GALLERY_THEMES, type GalleryTheme } from './galleryThemes';
 
@@ -180,7 +180,7 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
         <TextPlane
           position={[0, 3.98, 0.03]}
           size={[6, 1]}
-          text={{ lines: [gallery.title, `만든 이 · ${gallery.ownerName}`], color: theme.plaque.text, subColor: theme.plaque.text, bg: theme.plaque.bg, radius: 12, fontSize: 56, subScale: 0.42, padX: 28, wrap: 2 }}
+          text={{ lines: [gallery.title, gallery.isOperator ? `큐레이터 전시 · ${gallery.ownerName}` : `만든 이 · ${gallery.ownerName}`], color: theme.plaque.text, subColor: theme.plaque.text, bg: theme.plaque.bg, radius: 12, fontSize: 56, subScale: 0.42, padX: 28, wrap: 2 }}
         />
       </group>
 
@@ -750,8 +750,13 @@ const FRAME_LOOK: Record<FrameSize, { wash: number; washOpacity: number; plaqueF
   hero: { wash: 1.25, washOpacity: 1.2, plaqueFont: 42, plaquePx: 200, plaquePad: 22 },
 };
 
+/** 액자 텍스처의 긴 변 최대 크기(px). 그림 폭 1m 가 화면에서 차지하는 픽셀 수에 맞춘 값이다 */
+const TEXTURE_SIZE: Record<FrameSize, number> = { small: 512, medium: 1024, large: 1024, hero: 2048 };
+
 function ArtFrame({ artwork, placement, theme, view, state, onOpen }: ArtFrameProps) {
-  const image = useImageTexture(artwork.imageUrl);
+  const slot = frameSpot(placement);
+  // 멀리서는 작은 파일, 가까이 오면 큰 파일. 작은 액자는 낮은 해상도로 충분하고, 메인 작품은 가까이서 가장 선명한 파일을 쓴다.
+  const image = useFrameTexture(artwork.imageUrl, { x: slot.x, y: placement.position.y, z: slot.z }, TEXTURE_SIZE[placement.size], placement.size === 'hero');
   const [hover, setHover] = useState(false);
   // 사진 비율을 기억해 둔다: 꾸미기 모드가 벽에서 차지하는 자리를 사진 모양에 맞춰 잡는다.
   useEffect(() => {
@@ -759,7 +764,6 @@ function ArtFrame({ artwork, placement, theme, view, state, onOpen }: ArtFramePr
   }, [artwork.id, image]);
   const spec = FRAME_SIZE_SPECS[placement.size];
   const look = FRAME_LOOK[placement.size];
-  const slot = frameSpot(placement);
   // 이미지 비율을 유지하면서 그 크기의 그림 상자 안에 맞춘다 (늘이거나 자르지 않는다).
   const { w, h } = fitImage(placement, image?.aspect);
   // 작품마다 고른 액자 스타일이 있으면 그것을, 없으면 전시관의 액자(테마 또는 꾸미기에서 고른 것)를 쓴다.

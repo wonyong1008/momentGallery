@@ -465,5 +465,2084 @@
         "description": "모든 도형이 모인 자리."
       }
     ]
+  },
+  {
+    "id": "ukiyoe-masters",
+    "title": "호쿠사이와 히로시게",
+    "category": "illustration",
+    "description": "에도 시대 목판화의 두 거장. 후지산과 비, 눈, 불꽃놀이의 풍경을 원작 판화로 만납니다. (클리블랜드 미술관 공개 소장품)",
+    "exterior": "cottage",
+    "exteriorColor": "#e9d8c0",
+    "interiorTheme": "wood",
+    "artworks": [
+      {
+        "title": "맑은 아침의 시원한 바람 (붉은 후지)",
+        "description": "가쓰시카 호쿠사이, 〈후가쿠 36경〉 중, 1830년대 초. 다색 목판화. 클리블랜드 미술관 소장",
+        "image": "1.webp"
+      },
+      {
+        "title": "가이 지방 미사카 호수의 수면",
+        "description": "가쓰시카 호쿠사이, 〈후가쿠 36경〉 중, 1830년대 초. 호수에 비친 후지산. 클리블랜드 미술관 소장",
+        "image": "2.webp"
+      },
+      {
+        "title": "쇼노의 소나기",
+        "description": "우타가와 히로시게, 〈도카이도 53역참〉 중, 1833년. 비탈길을 뛰어가는 여행자들. 클리블랜드 미술관 소장",
+        "image": "3.webp"
+      },
+      {
+        "title": "오하시 다리와 아타케의 소나기",
+        "description": "우타가와 히로시게, 〈명소 에도 100경〉 중, 1857년. 훗날 반 고흐가 따라 그린 판화. 클리블랜드 미술관 소장",
+        "image": "4.webp"
+      },
+      {
+        "title": "료고쿠의 불꽃놀이",
+        "description": "우타가와 히로시게, 〈명소 에도 100경〉 중, 1858년. 클리블랜드 미술관 소장",
+        "image": "5.webp"
+      },
+      {
+        "title": "메구로의 북 다리와 석양 언덕",
+        "description": "우타가와 히로시게, 〈명소 에도 100경〉 중, 1857년. 눈 내린 돌다리. 클리블랜드 미술관 소장",
+        "image": "6.webp"
+      },
+      {
+        "title": "달맞이 곶",
+        "description": "우타가와 히로시게, 〈명소 에도 100경〉 중, 1857년. 클리블랜드 미술관 소장",
+        "image": "7.webp"
+      },
+      {
+        "title": "기소 가도의 오노 폭포",
+        "description": "가쓰시카 호쿠사이, 〈여러 지방의 폭포 순례〉 중, 1830년대 초. 클리블랜드 미술관 소장",
+        "image": "8.webp"
+      },
+      {
+        "title": "간바라의 밤눈",
+        "description": "우타가와 히로시게, 〈도카이도 53역참〉 중, 1833년. 클리블랜드 미술관 소장",
+        "image": "9.webp"
+      },
+      {
+        "title": "오카자키의 야하기 다리",
+        "description": "우타가와 히로시게, 〈도카이도 53역참〉 중, 1833년. 클리블랜드 미술관 소장",
+        "image": "10.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "wallColor": "#f8eedd",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.46
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.8,
+          "aspect": 1.37
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.8,
+          "aspect": 1.498
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -4.9,
+          "aspect": 0.672
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -2.45,
+          "aspect": 0.66
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0,
+          "aspect": 0.652
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 2.45,
+          "aspect": 0.681
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.9,
+          "aspect": 0.697
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.519
+        }
+      ]
+    }
+  },
+  {
+    "id": "impressionist-light",
+    "title": "인상주의의 빛",
+    "category": "illustration",
+    "description": "모네의 수련을 중심으로 피사로, 세잔, 반 고흐, 시슬레, 르누아르가 그린 빛과 계절. (클리블랜드 미술관 공개 소장품)",
+    "exterior": "classic",
+    "exteriorColor": "#e8c9b0",
+    "interiorTheme": "classic",
+    "artworks": [
+      {
+        "title": "수련 (아가판투스)",
+        "description": "클로드 모네, 1915~26년경. 지베르니 연못을 그린 대작의 한 폭. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "1.webp"
+      },
+      {
+        "title": "앙티브의 정원사 집",
+        "description": "클로드 모네, 1888년. 지중해의 봄빛. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "2.webp"
+      },
+      {
+        "title": "푸르빌의 썰물",
+        "description": "클로드 모네, 1882년. 디에프 근처 해안. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "3.webp"
+      },
+      {
+        "title": "생마메스, 루앙 운하",
+        "description": "알프레드 시슬레, 1885년. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "4.webp"
+      },
+      {
+        "title": "퐁투아즈의 수문",
+        "description": "카미유 피사로, 1872년. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "5.webp"
+      },
+      {
+        "title": "큰 플라타너스 (생레미의 도로 공사)",
+        "description": "빈센트 반 고흐, 1889년. 가을의 생레미. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "6.webp"
+      },
+      {
+        "title": "생트빅투아르 산",
+        "description": "폴 세잔, 1904년경. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "7.webp"
+      },
+      {
+        "title": "알피유 산의 두 그루 포플러",
+        "description": "빈센트 반 고흐, 1889년. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "8.webp"
+      },
+      {
+        "title": "꽃병의 장미",
+        "description": "피에르 오귀스트 르누아르, 1890년경. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "9.webp"
+      }
+    ],
+    "layout": {
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 2.151
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -4.45,
+          "aspect": 1.406
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": 0.1,
+          "aspect": 1.356
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.6,
+          "aspect": 1.195
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -4.4,
+          "aspect": 1.575
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 0.05,
+          "aspect": 1.253
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.45,
+          "aspect": 1.261
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.4,
+          "aspect": 0.748
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.377
+        }
+      ]
+    }
+  },
+  {
+    "id": "world-city-lights",
+    "title": "세계 도시의 밤",
+    "category": "travel",
+    "description": "홍콩, 퀘벡, 부다페스트, 덴버, 오사카, 토론토. 해가 진 뒤에 불이 켜지는 도시들.",
+    "exterior": "modern",
+    "exteriorColor": "#b9c4d6",
+    "interiorTheme": "dark",
+    "artworks": [
+      {
+        "title": "빅토리아 하버의 밤",
+        "description": "홍콩 센트럴의 고층 건물이 항구에 비친 모습. 사진: Wilfredor · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "샤토 프롱트낙",
+        "description": "조명을 밝힌 캐나다 퀘벡 시의 샤토 프롱트낙. 사진: Wilfredor · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "세체니 다리",
+        "description": "부다 성에서 내려다본 헝가리 부다페스트의 세체니 다리. 사진: Wilfredor · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "프라이스 빌딩",
+        "description": "캐나다 퀘벡 시의 프라이스 빌딩과 저녁 하늘. 사진: Wilfredor · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "덴버의 야경",
+        "description": "미국 덴버 도심을 높은 층 창 너머로 본 모습. 사진: Raysonho · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "나카노시마의 밤",
+        "description": "일본 오사카 나카노시마의 강변. 사진: Sakai Yayoi · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "불 밝힌 사장교",
+        "description": "인도 프라야그라지의 새 다리. 사진: Vanshiikaa · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "토론토 스카이라인",
+        "description": "2024년 8월의 저녁, 호수 건너에서 본 캐나다 토론토. 사진: TheWxResearcher · 위키미디어 공용",
+        "image": "8.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "floorStyle": "concrete",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.506
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -4.15,
+          "aspect": 1.563
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.79
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.539
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.15,
+          "aspect": 1.51
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 2.047
+        }
+      ]
+    }
+  },
+  {
+    "id": "flower-portraits",
+    "title": "꽃의 초상",
+    "category": "photo",
+    "description": "가까이 다가가 본 꽃과 그 위에 앉은 나비. 작은 액자를 리듬 있게 건 밝은 방입니다.",
+    "exterior": "cottage",
+    "exteriorColor": "#f7c9c9",
+    "interiorTheme": "white",
+    "artworks": [
+      {
+        "title": "가자니아",
+        "description": "캐나다 퀘벡 시에서 찍은 가자니아의 한가운데. 사진: Wilfredor · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "붉은 튤립과 꽃등에",
+        "description": "스웨덴 뤼세실의 남쪽 담장 아래 핀 튤립. 사진: W.carter · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "포트메이리언의 튤립",
+        "description": "영국 웨일스 포트메이리언의 튤립 밭. 사진: Lawsonstu · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "해바라기",
+        "description": "캐나다 퀘벡의 로제 반 덴 헨데 식물원에서. 사진: Wilfredor · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "흰 파피오페딜룸",
+        "description": "미국 피츠버그 핍스 온실에 핀 난초. 사진: Cbaile19 · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "금잔화 위의 노랑나비",
+        "description": "인도 케랄라에서 찍은 레몬 이미그런트 나비. 사진: Jeevan Jose · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "금잔화 위의 커먼 제저벨",
+        "description": "인도 케랄라에서 찍은 흰나비과의 나비. 사진: Jeevan Jose · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "햇살 속의 푸른 방가지똥",
+        "description": "스웨덴 뤼세실, 라일락 그늘에 든 한 줄기 빛. 사진: W.carter · 위키미디어 공용",
+        "image": "8.webp"
+      },
+      {
+        "title": "튤립의 속",
+        "description": "수술과 암술을 가까이에서. 사진: Terry.grignon · 위키미디어 공용",
+        "image": "9.webp"
+      },
+      {
+        "title": "요요기의 벚꽃",
+        "description": "일본 도쿄 요요기에 핀 이른 벚꽃. 사진: Syced · 위키미디어 공용",
+        "image": "10.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "wallColor": "#faf8f3",
+      "floorStyle": "oak",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.453
+        },
+        {
+          "wallId": "back",
+          "size": "small",
+          "x": -4.2,
+          "y": 3.2,
+          "aspect": 1.401
+        },
+        {
+          "wallId": "back",
+          "size": "small",
+          "x": -4.2,
+          "y": 1.4,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "back",
+          "size": "small",
+          "x": 4.2,
+          "y": 3.2,
+          "aspect": 1.402
+        },
+        {
+          "wallId": "back",
+          "size": "small",
+          "x": 4.2,
+          "y": 1.4,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": -2.35,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 0.25,
+          "aspect": 1.407
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 2.6,
+          "aspect": 0.783
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -1.7,
+          "aspect": 0.563
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 1.65,
+          "aspect": 0.753
+        }
+      ]
+    }
+  },
+  {
+    "id": "quiet-moods",
+    "title": "고요한 순간",
+    "category": "photo",
+    "description": "안개 낀 호수, 얼음 위의 빗방울, 해 질 녘의 실루엣. 조용한 날씨가 만든 풍경을 비대칭으로 걸었습니다.",
+    "exterior": "modern",
+    "exteriorColor": "#c8d3dc",
+    "interiorTheme": "concrete",
+    "artworks": [
+      {
+        "title": "안개 속의 호수",
+        "description": "오스트리아 입스탈 알프스, 뒤렌슈타인알름의 호수. 사진: Leonhard Lenz · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "빗속의 붉은 부표",
+        "description": "스웨덴 로데보의 옛 화강암 채석장 앞 피오르. 사진: W.carter · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "눈과 안개의 호수",
+        "description": "2023년 3월, 미국 뉴욕 주 오스카와나 호수에 눈이 내리는 날. 사진: Reconrabbit · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "살얼음 위의 가랑비",
+        "description": "스웨덴 홀마 물방앗간 연못. 색을 보정하지 않은 그대로의 빛. 사진: W.carter · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "안개 낀 연못의 아침",
+        "description": "영국 쇼트우드 커먼의 연못과 안개 속의 소 떼. 사진: DanielMichaelPerry · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "야자수 실루엣",
+        "description": "오스트레일리아 뉴사우스웨일스 주 발리나의 해 질 녘. 사진: John Robert McPherson · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "금빛 구름",
+        "description": "오스트레일리아 브리즈번 웨이벌 하이츠에서 본 저녁 하늘. 사진: John Robert McPherson · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "붉은 해",
+        "description": "인도 만다르마니 해변의 일몰. 사진: Anupamchatterjee88 · 위키미디어 공용",
+        "image": "8.webp"
+      },
+      {
+        "title": "보랏빛 저녁",
+        "description": "스웨덴 브로피오르의 트롬메실렌 만에 내린 해 질 녘. 사진: W.carter · 위키미디어 공용",
+        "image": "9.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "wallColor": "#8fa6bd",
+      "floorStyle": "concrete",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": -2.6,
+          "aspect": 1.494
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.4,
+          "aspect": 0.628
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -3.65,
+          "aspect": 1.328
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 0,
+          "aspect": 1
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 3.65,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -3.7,
+          "aspect": 0.667
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 3.7,
+          "aspect": 0.643
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.5
+        }
+      ]
+    }
+  },
+  {
+    "id": "shores",
+    "title": "바다와 해변",
+    "category": "travel",
+    "description": "크레타의 만, 안달루시아의 파라솔, 메인 주의 바위 해안. 여러 나라의 바닷가를 한자리에 모았습니다.",
+    "exterior": "cottage",
+    "exteriorColor": "#c5dff0",
+    "interiorTheme": "white",
+    "artworks": [
+      {
+        "title": "저녁의 파라솔",
+        "description": "스페인 안달루시아, 린콘 데 라 빅토리아의 해변. 사진: Jebulon · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "코모스 만",
+        "description": "그리스 크레타 섬, 고대 항구 유적이 있는 코모스의 바다. 사진: Jebulon · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "푸앵트 뒤 오크의 해안선",
+        "description": "프랑스 노르망디 칼바도스의 절벽 해안. 사진: Jebulon · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "루비 비치의 바위와 파도",
+        "description": "미국 워싱턴 주 올림픽 국립공원. 사진: Ron Clausen · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "케이프 네딕의 바다",
+        "description": "미국 메인 주 케이프 네딕의 바위 해안. 사진: Daderot · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "후안 그리에고의 일몰",
+        "description": "베네수엘라 마르가리타 섬의 만에 지는 해. 사진: Wilfredor · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "풀리캇 해변의 파도",
+        "description": "인도 풀리캇 해변으로 밀려오는 물결. 사진: Bharmitha Selvaraj · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "코르코바도의 해변",
+        "description": "코스타리카 코르코바도 국립공원. 사진: Bernard Gagnon · 위키미디어 공용",
+        "image": "8.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "wood",
+      "wallColor": "#c9dcea",
+      "floorStyle": "oak",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -4.15,
+          "aspect": 1.503
+        },
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.561
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 4.15,
+          "aspect": 1.502
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -2.5,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": 2.15,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -3.95,
+          "aspect": 1.755
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0,
+          "aspect": 1.328
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 3.95,
+          "aspect": 1.634
+        }
+      ]
+    }
+  },
+  {
+    "id": "lines-of-architecture",
+    "title": "건축의 선",
+    "category": "travel",
+    "description": "나선 계단과 성당의 아치, 옛 거리의 지붕선. 건물이 그리는 선을 따라가는 전시입니다.",
+    "exterior": "modern",
+    "exteriorColor": "#d9d6cf",
+    "interiorTheme": "concrete",
+    "artworks": [
+      {
+        "title": "바티칸 박물관의 나선 계단",
+        "description": "아래에서 올려다본 나선 계단과 유리 천장. 사진: Wilfredor · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "성 삼위일체 대성당",
+        "description": "캐나다 퀘벡 시의 성공회 대성당 내부. 사진: Wilfredor · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "세인트 메리 대성당의 신랑",
+        "description": "영국 스코틀랜드 에든버러. 사진: Michael D Beckwith · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "케크 센터의 나선 계단",
+        "description": "미국 워싱턴 D.C. 미국 학술원 케크 센터. 사진: Jorge Mendoza · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "나선 계단, 세로로",
+        "description": "미국 워싱턴 D.C. 미국 학술원 케크 센터. 사진: Jorge Mendoza · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "샐퍼드 대성당의 추모 예배당",
+        "description": "영국 샐퍼드. 사진: Michael D Beckwith · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "붉은 계단",
+        "description": "미국 몬태나 주 빌링스, 뱁콕 극장 건물의 계단실. 사진: Chevsapher · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "인스브루크 구시가의 저녁",
+        "description": "오스트리아 티롤, 헤르초크 프리드리히 거리. 사진: Wilfredor · 위키미디어 공용",
+        "image": "8.webp"
+      },
+      {
+        "title": "파울리스타 대로의 창",
+        "description": "브라질 상파울루의 건물 정면. 사진: Wilfredor · 위키미디어 공용",
+        "image": "9.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "frames": [
+        {
+          "wallId": "right",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.499
+        },
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": -2.35,
+          "aspect": 1.406
+        },
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": 2.35,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -4.1,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -0.85,
+          "aspect": 0.667
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 1.85,
+          "aspect": 0.667
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.6,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": 4.6,
+          "aspect": 1.192
+        }
+      ]
+    }
+  },
+  {
+    "id": "dog-friends",
+    "title": "강아지 친구들",
+    "category": "pets",
+    "description": "래브라도, 복서, 골든 리트리버. 표정이 살아 있는 개들의 초상입니다.",
+    "exterior": "cottage",
+    "exteriorColor": "#ffe0a3",
+    "interiorTheme": "wood",
+    "artworks": [
+      {
+        "title": "복서 강아지",
+        "description": "이란에서 찍은 복서. 사진: Mostafameraji · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "래브라도 리트리버의 옆얼굴",
+        "description": "초콜릿색 래브라도 리트리버. 사진: Dktue · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "복서의 초상",
+        "description": "이란에서 찍은 암컷 복서. 사진: Mostafameraji · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "숲속의 골든 리트리버",
+        "description": "세 살 된 수컷 골든 리트리버. 사진: Johan Spaedtke · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "코끝",
+        "description": "가까이에서 본 복서의 코와 눈. 사진: Mostafameraji · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "나뭇가지를 문 골든 리트리버",
+        "description": "사진: Cheetyuh · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "잠든 래브라도 강아지",
+        "description": "초콜릿색 래브라도 리트리버 강아지. 사진: Jacek Proszyk · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "물을 터는 골든 리트리버",
+        "description": "스웨덴 뤼세실의 산드비크에서. 사진: W.carter · 위키미디어 공용",
+        "image": "8.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "wood",
+      "wallColor": "#f4e3ae",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -3.8,
+          "aspect": 0.667
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 3.8,
+          "aspect": 0.667
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -2.3,
+          "aspect": 1.499
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 2.3,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "back",
+          "size": "small",
+          "x": -3.7,
+          "y": 3.2,
+          "aspect": 1
+        },
+        {
+          "wallId": "back",
+          "size": "small",
+          "x": -3.7,
+          "y": 1.4,
+          "aspect": 1
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.7,
+          "aspect": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "wild-moments",
+    "title": "숲과 초원의 동물",
+    "category": "pets",
+    "description": "여우와 다람쥐, 노루, 코끼리 가족. 야생에서 마주친 순간들입니다.",
+    "exterior": "classic",
+    "exteriorColor": "#cfe6c4",
+    "interiorTheme": "sage",
+    "artworks": [
+      {
+        "title": "도토리를 먹는 다람쥐",
+        "description": "풀밭에 앉은 다람쥐. 사진: TylerMascola · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "가지 위의 회색 다람쥐",
+        "description": "미국 동부에서. 사진: Tfbybyhf · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "숲속의 노루",
+        "description": "스웨덴 뤼세실 브라스타드의 작은 숲. 사진: W.carter · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "산길에서 만난 여우",
+        "description": "이탈리아 아오스타 계곡의 산행 중에. 사진: Leonardo P30 · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "코끼리 가족",
+        "description": "탄자니아 사파리에서. 사진: Floodmfx · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "날아가는 큰박쥐",
+        "description": "인도날여우박쥐라고도 부르는 큰박쥐. 사진: Trikansh sharma · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "아기 여우",
+        "description": "루마니아 트란스퍼거러샨 고갯길에서. 사진: Andrei.st1 · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "초원의 코끼리",
+        "description": "우간다 머치슨 폭포 국립공원. 사진: Rebeccananonof · 위키미디어 공용",
+        "image": "8.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "wood",
+      "floorStyle": "walnut",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -4.05,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.4,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.05,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.3,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.35,
+          "aspect": 1.599
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.6,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.6,
+          "aspect": 0.75
+        }
+      ]
+    }
+  },
+  {
+    "id": "small-birds",
+    "title": "작은 새들",
+    "category": "pets",
+    "description": "벌새와 물총새, 딱새와 왜가리. 작은 액자를 두 줄로 걸어 새들이 가지에 나란히 앉은 듯 꾸몄습니다.",
+    "exterior": "cottage",
+    "exteriorColor": "#d6ece4",
+    "interiorTheme": "white",
+    "artworks": [
+      {
+        "title": "검은딱새",
+        "description": "털갈이 중인 검은딱새. 미국 캘리포니아 팰로앨토 베이랜즈. 사진: Saiquaticlifeform · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "볕을 쬐는 뱀목가마우지",
+        "description": "날개를 반쯤 편 암컷. 사진: Serebit · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "애나벌새",
+        "description": "2023년 3월, 멕시코 티후아나의 공원에서. 사진: Laurel Wreath of Victors · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "담황벌새",
+        "description": "벌새과의 담황벌새(Leucippus fallax). 사진: Wilfredor · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "소나무 위의 벌새",
+        "description": "미국 워싱턴 주 클라크 카운티. 사진: JoyD Smiths PTMr8 · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "물총새",
+        "description": "인도 케랄라 무이얌의 물총새. 사진: Sneha Forestry · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "습지 앞의 검은댕기해오라기",
+        "description": "가지에 앉은 검은댕기해오라기. 사진: Serebit · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "흰목물총새",
+        "description": "인도 술탄푸르 습지. 사진: Veganbhumika · 위키미디어 공용",
+        "image": "8.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "wallColor": "#cfe0c3",
+      "floorStyle": "oak",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": -2.2,
+          "y": 3.2,
+          "aspect": 1.555
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 0,
+          "y": 3.2,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 2.2,
+          "y": 3.2,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": -2.2,
+          "y": 1.4,
+          "aspect": 1.264
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": -0.05,
+          "y": 1.4,
+          "aspect": 1.51
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 2.15,
+          "y": 1.4,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -1.55,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 2.45,
+          "aspect": 0.564
+        }
+      ]
+    }
+  },
+  {
+    "id": "color-and-form",
+    "title": "색과 형태",
+    "category": "illustration",
+    "description": "터너의 불빛에서 르동의 꿈, 클레와 몬드리안의 선까지. 그림이 추상으로 건너가던 길목의 작품들. (클리블랜드 미술관 공개 소장품)",
+    "exterior": "modern",
+    "exteriorColor": "#f3d7b6",
+    "interiorTheme": "white",
+    "artworks": [
+      {
+        "title": "눈 속의 사육제",
+        "description": "파울 클레, 1923년. 종이에 수채와 잉크. 클리블랜드 미술관 소장",
+        "image": "1.webp"
+      },
+      {
+        "title": "빨강, 노랑, 파랑의 구성",
+        "description": "피트 몬드리안, 1927년. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "2.webp"
+      },
+      {
+        "title": "전쟁의 신",
+        "description": "파울 클레, 1937년. 클리블랜드 미술관 소장",
+        "image": "3.webp"
+      },
+      {
+        "title": "구성",
+        "description": "오토 프로인틀리히, 1924년. 클리블랜드 미술관 소장",
+        "image": "4.webp"
+      },
+      {
+        "title": "바다의 바위",
+        "description": "레이먼드 존슨, 1920~22년. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "5.webp"
+      },
+      {
+        "title": "국화",
+        "description": "피트 몬드리안, 1906~42년. 추상으로 가기 전의 꽃 그림. 클리블랜드 미술관 소장",
+        "image": "6.webp"
+      },
+      {
+        "title": "국회의사당의 화재, 1834년 10월 16일",
+        "description": "조지프 말러드 윌리엄 터너, 1835년. 캔버스에 유채. 클리블랜드 미술관 소장",
+        "image": "7.webp"
+      },
+      {
+        "title": "오르페우스",
+        "description": "오딜롱 르동, 1903~10년경. 파스텔. 클리블랜드 미술관 소장",
+        "image": "8.webp"
+      },
+      {
+        "title": "꽃병",
+        "description": "오딜롱 르동, 1916년. 파스텔. 클리블랜드 미술관 소장",
+        "image": "9.webp"
+      },
+      {
+        "title": "종소리, 비 내리는 겨울밤",
+        "description": "찰스 버치필드, 1917년 12월. 수채. 클리블랜드 미술관 소장",
+        "image": "10.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.45,
+          "aspect": 0.916
+        },
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": 0.05,
+          "aspect": 0.986
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.5,
+          "aspect": 0.864
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -3.8,
+          "aspect": 0.719
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -0.2,
+          "aspect": 1.168
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 3.6,
+          "aspect": 0.932
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -2.95,
+          "aspect": 1.347
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.75,
+          "aspect": 0.827
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 3.55,
+          "aspect": 0.629
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 6.25,
+          "aspect": 0.652
+        }
+      ]
+    }
+  },
+  {
+    "id": "old-things",
+    "title": "오래된 물건들",
+    "category": "family",
+    "description": "타자기와 진공관 라디오, 회중시계, 낡은 책과 축음기. 손때 묻은 물건들을 작은 액자에 담아 진열장처럼 걸었습니다.",
+    "exterior": "classic",
+    "exteriorColor": "#e2c9a8",
+    "interiorTheme": "brick",
+    "artworks": [
+      {
+        "title": "1940년대의 타자기",
+        "description": "오래 쓴 우드스톡 타자기. 사진: Cbaile19 · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "작가의 타자기",
+        "description": "스위스 작가 프란츠 홀러가 쓰던 타자기. 스위스 문학 기록 보관소. 사진: Hadi · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "나팔 축음기",
+        "description": "나무 받침 위의 오래된 축음기. 사진: Amitbalani · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "진공관 라디오",
+        "description": "네덜란드 덴 하르토흐 포드 박물관에 전시된 옛 라디오. 사진: Alf van Beem · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "프랑스의 옛 라디오",
+        "description": "프랑스에서 찍은 오래된 라디오 수신기. 사진: Alf van Beem · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "회중시계의 속",
+        "description": "미국 필라델피아 프랭클린 과학관의 회중시계. 사진: Jason Zhang · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "링컨의 회중시계",
+        "description": "1850년경. 미국 국립 미국사 박물관 전시품. 사진: Daderot · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "낡은 책 네 권",
+        "description": "쌓아 둔 옛 책. 사진: Ch. Maderthoner · 위키미디어 공용",
+        "image": "8.webp"
+      },
+      {
+        "title": "책등",
+        "description": "세워 둔 옛 책의 책등. 사진: Ch. Maderthoner · 위키미디어 공용",
+        "image": "9.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "wood",
+      "floorStyle": "walnut",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": -1.15,
+          "y": 3.2,
+          "aspect": 1.146
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 1.05,
+          "y": 3.2,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -2.2,
+          "aspect": 0.706
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": -1.15,
+          "y": 1.4,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "small",
+          "x": 1.15,
+          "y": 1.4,
+          "aspect": 1.332
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 1.65,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "back",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "front",
+          "size": "small",
+          "x": -4.2,
+          "y": 2.1,
+          "aspect": 0.96
+        },
+        {
+          "wallId": "front",
+          "size": "small",
+          "x": 4.2,
+          "y": 2.1,
+          "aspect": 1.039
+        }
+      ]
+    }
+  },
+  {
+    "id": "seoul-night",
+    "title": "서울의 밤",
+    "category": "photo",
+    "description": "불 밝힌 옛 누각과 궁궐 마당, 간판이 켜진 골목. 한 여행자가 걸으며 담은 서울의 밤입니다.",
+    "exterior": "modern",
+    "exteriorColor": "#a9b4cc",
+    "interiorTheme": "dark",
+    "artworks": [
+      {
+        "title": "불 밝힌 누각",
+        "description": "조명을 받은 옛 누각과 그 뒤의 도심. 사진: Syced · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "등불이 켜진 골목",
+        "description": "돌길 위로 노란 등이 걸린 서울의 골목. 사진: Syced · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "골목 안쪽",
+        "description": "간판 아래로 이어지는 좁은 길. 사진: Syced · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "간판의 불빛",
+        "description": "가게 간판이 줄지어 켜진 골목. 사진: Syced · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "네온의 거리",
+        "description": "색색의 간판이 겹쳐 보이는 밤거리. 사진: Syced · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "밤의 궁궐 마당",
+        "description": "넓은 마당 너머로 이어지는 행각. 사진: Syced · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "어둠 속의 전각",
+        "description": "단청이 희미하게 드러난 전각의 처마. 사진: Syced · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "전각의 정면",
+        "description": "밤의 전각을 정면에서. 사진: Syced · 위키미디어 공용",
+        "image": "8.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "wallColor": "#2f3a5f",
+      "floorStyle": "walnut",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -4.05,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -1.35,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 1.35,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.05,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -4.35,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.35,
+          "aspect": 1.333
+        }
+      ]
+    }
+  },
+  {
+    "id": "classic-cars",
+    "title": "클래식카의 시간",
+    "category": "family",
+    "description": "둥근 펜더와 크롬 그릴, 노란 택시. 오래된 자동차들을 어두운 벽과 큰 액자로 만납니다.",
+    "exterior": "modern",
+    "exteriorColor": "#c9c2b8",
+    "interiorTheme": "concrete",
+    "artworks": [
+      {
+        "title": "은빛 그릴",
+        "description": "뉴질랜드 네이피어에서 만난 옛 자동차의 앞모습. 사진: Daderot · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "하늘색 세단",
+        "description": "뉴질랜드 네이피어의 거리에 선 옛 자동차. 사진: Daderot · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "자줏빛 핫로드",
+        "description": "뉴질랜드 네이피어. 사진: Daderot · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "박물관의 옛 자동차들",
+        "description": "미국 매사추세츠 주 콜링스 재단의 전시. 사진: Daderot · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "노란 택시",
+        "description": "1920년대 시트로엥 B14G 택시. 사진: Alf van Beem · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "흰색 세단",
+        "description": "보츠와나 가보로네 국립박물관 앞에 전시된 1930년대풍 자동차. 사진: Lkabs · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "잉골슈타트의 올드타이머",
+        "description": "독일 잉골슈타트. 사진: Christian-wittmann-1 · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "운전석",
+        "description": "2009년 네덜란드 잔드보르트 올드타이머 축제에서 본 옛 자동차의 계기판. 사진: Alf van Beem · 위키미디어 공용",
+        "image": "8.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "wallColor": "#3a3a40",
+      "floorStyle": "concrete",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.05,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.479
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.4,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -2.6,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 2.6,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.333
+        }
+      ]
+    }
+  },
+  {
+    "id": "gardens-and-ponds",
+    "title": "공원과 정원",
+    "category": "family",
+    "description": "모래 정원과 연못, 돌다리와 정자. 천천히 걷고 싶은 정원을 모았습니다.",
+    "exterior": "cottage",
+    "exteriorColor": "#cfe6c4",
+    "interiorTheme": "sage",
+    "artworks": [
+      {
+        "title": "모래 위의 물결",
+        "description": "미국 오리건 주 포틀랜드 일본 정원의 평정(平庭). 사진: Vulturesong · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "가을의 평정",
+        "description": "미국 오리건 주 포틀랜드 일본 정원. 사진: Daderot · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "연못가의 소나무",
+        "description": "일본 오사카 엑스포 70 기념공원의 일본 정원. 사진: Bindyeyes · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "생각하는 정원",
+        "description": "제주도 생각하는 정원의 돌다리와 연못. 사진: Bernard Gagnon · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "다이센 공원의 일본 정원",
+        "description": "일본 오사카 사카이 시. 사진: Sakai Yayoi · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "연못 위의 나무다리",
+        "description": "영국 런던 부시 파크의 우드랜드 가든. 사진: AndyScott · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "다리 끝의 정자",
+        "description": "흐린 하늘 아래, 돌다리 끝에 선 정자. 사진: Z3lvs · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "연못가의 단풍나무",
+        "description": "미국 포틀랜드 란쑤 중국 정원. 사진: Z3lvs · 위키미디어 공용",
+        "image": "8.webp"
+      },
+      {
+        "title": "양치식물 사이의 길",
+        "description": "중국 청두 식물원. 사진: Daderot · 위키미디어 공용",
+        "image": "9.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "wood",
+      "floorStyle": "oak",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -4.3,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 4.3,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -4.3,
+          "aspect": 1.628
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.3,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.6,
+          "aspect": 0.804
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.6,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.5
+        }
+      ]
+    }
+  },
+  {
+    "id": "night-sky",
+    "title": "별과 달의 밤하늘",
+    "category": "free",
+    "description": "성운과 은하수, 달과 별의 궤적. 망원경과 긴 노출로 담은 밤하늘을 남색 벽에 걸었습니다.",
+    "exterior": "modern",
+    "exteriorColor": "#b7b9d9",
+    "interiorTheme": "concrete",
+    "artworks": [
+      {
+        "title": "하트 성운 (IC 1805)",
+        "description": "수소와 산소의 빛으로 담은 카시오페이아자리의 성운. 사진: Patricebaumelle · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "오리온 대성운 (M42)",
+        "description": "코소보 드라가시의 천문 캠프에서 긴 노출로 찍은 오리온 대성운. 사진: Astroclubkosova · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "용골자리 에타 성운",
+        "description": "칠레 산티아고의 망원경으로 본 용골자리 에타 성운. 사진: Simiestroi · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "하트와 영혼 성운",
+        "description": "굴절 망원경과 냉각 카메라로 담은 두 성운. 사진: Taavi Niittee · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "상현달",
+        "description": "2024년 4월, 에스토니아 퇴르바에서 찍은 상현달. 사진: Taavi Niittee · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "피오르 위의 은하수",
+        "description": "스웨덴 뤼세실, 오뷔 피오르에 비친 별과 은하수. 사진: W.carter · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "별이 비친 바다",
+        "description": "스웨덴 뤼세실 뢰에 산드비크에서 본 오뷔 피오르의 밤. 사진: W.carter · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "후두와 별의 궤적",
+        "description": "캐나다 앨버타 주 드럼헬러 근처의 후두 바위와 긴 노출의 별 궤적. 사진: kissmykumbaya · 위키미디어 공용",
+        "image": "8.webp"
+      },
+      {
+        "title": "북극성 둘레의 별 궤적",
+        "description": "북극성을 중심으로 도는 별들을 겹쳐 쌓은 사진. 사진: Youniverse Multiverse · 위키미디어 공용",
+        "image": "9.webp"
+      },
+      {
+        "title": "보름달을 지나는 우주정거장",
+        "description": "2015년 6월, 오스트레일리아 바이런 베이에서 본 국제우주정거장의 달 통과. 사진: Dylan O'Donnell · 위키미디어 공용",
+        "image": "10.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "black",
+      "wallColor": "#2f3a5f",
+      "floorStyle": "carpet",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.532
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": -5.5,
+          "aspect": 1.287
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -1.4,
+          "aspect": 1.345
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 2.2,
+          "aspect": 0.648
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 5.5,
+          "aspect": 1.504
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -3.8,
+          "aspect": 0.667
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 0,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 3.8,
+          "aspect": 0.664
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.332
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.502
+        }
+      ]
+    }
+  },
+  {
+    "id": "trees-and-forest",
+    "title": "나무와 숲",
+    "category": "free",
+    "description": "거대한 세쿼이아와 가을의 너도밤나무 숲, 이끼 낀 운무림. 여유 있는 간격으로 건 숲의 풍경입니다.",
+    "exterior": "cottage",
+    "exteriorColor": "#c9dfb8",
+    "interiorTheme": "wood",
+    "artworks": [
+      {
+        "title": "자이언트 세쿼이아",
+        "description": "미국 캘리포니아 세쿼이아 국립공원의 자이언트 포레스트. 사진: Daniel G. Rego · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "야블라니차 산의 가을 숲",
+        "description": "북마케도니아 고르나 벨리차 마을 위쪽의 숲길. 사진: Sentimentalna · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "키 큰 나무 사이의 가을 길",
+        "description": "가을빛으로 물든 숲길. 사진: Vovogov90 · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "벨리츠의 단풍 길",
+        "description": "독일 브란덴부르크 주 벨리츠 하일슈테텐. 사진: NutzerAusBerlin · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "가문비 숲의 어린 너도밤나무",
+        "description": "스웨덴 뤼세실, 안개 낀 빈터에 선 너도밤나무. 사진: W.carter · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "낙엽이 깔린 길",
+        "description": "가을의 숲길. 사진: Paxxen · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "햇빛 속의 단풍잎",
+        "description": "2026년 10월, 미국 매사추세츠 주 찰턴의 숲길에 떨어진 단풍잎. 사진: Peter Cooper Jr. · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "이끼 낀 운무림",
+        "description": "스리랑카 피두루탈라갈라의 운무림. 사진: Javith Dulnita · 위키미디어 공용",
+        "image": "8.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "wood",
+      "wallColor": "#cfe0c3",
+      "frames": [
+        {
+          "wallId": "left",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": -4.55,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 0.35,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": 4.9,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": -3.6,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "back",
+          "size": "medium",
+          "x": 3.6,
+          "aspect": 0.75
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": -4.5,
+          "aspect": 1.4
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.333
+        }
+      ]
+    }
+  },
+  {
+    "id": "peaks-and-lakes",
+    "title": "산과 호수",
+    "category": "free",
+    "description": "베르니나의 빙하, 돌로미티의 암봉, 몬태나의 산중 호수. 크고 작은 액자를 섞어 산의 높낮이처럼 걸었습니다.",
+    "exterior": "classic",
+    "exteriorColor": "#c5d6e8",
+    "interiorTheme": "brick",
+    "artworks": [
+      {
+        "title": "베르니나 산군",
+        "description": "스위스 발 랑가르드에서 본 피츠 팔뤼, 피츠 벨라비스타, 피츠 베르니나. 사진: Esb · 위키미디어 공용",
+        "image": "1.webp"
+      },
+      {
+        "title": "크로다 데이 토니",
+        "description": "2024년 7월, 이탈리아 돌로미티의 암봉과 들꽃. 사진: Tomzawa · 위키미디어 공용",
+        "image": "2.webp"
+      },
+      {
+        "title": "구름에 싸인 봉우리",
+        "description": "2024년 7월, 이탈리아 돌로미티 크로다 데이 토니. 사진: Tomzawa · 위키미디어 공용",
+        "image": "3.webp"
+      },
+      {
+        "title": "구름 사이의 암봉",
+        "description": "2024년 7월, 이탈리아 돌로미티 크로다 데이 토니. 사진: Tomzawa · 위키미디어 공용",
+        "image": "4.webp"
+      },
+      {
+        "title": "우즐 호수",
+        "description": "미국 몬태나 주 베어투스 압사로카 야생 보호구역. 사진: Whubsch · 위키미디어 공용",
+        "image": "5.webp"
+      },
+      {
+        "title": "산중 호수로 가는 길",
+        "description": "미국 몬태나 주의 비튼 패스 산길. 사진: Whubsch · 위키미디어 공용",
+        "image": "6.webp"
+      },
+      {
+        "title": "체르크니차 호수",
+        "description": "슬로베니아, 오토슈키 그리치 전망대에서 본 호수와 슬리브니차 산. 사진: Ajznponar · 위키미디어 공용",
+        "image": "7.webp"
+      },
+      {
+        "title": "코빌리차 봉",
+        "description": "북마케도니아 테토보에서 본 샤르 산맥의 눈 덮인 봉우리. 사진: Делфина · 위키미디어 공용",
+        "image": "8.webp"
+      },
+      {
+        "title": "불러드 산과 빙하호",
+        "description": "미국 알래스카 주 멘덴홀 계곡. 사진: Thomson200 · 위키미디어 공용",
+        "image": "9.webp"
+      },
+      {
+        "title": "체피노 계곡의 빛줄기",
+        "description": "불가리아 체피노 계곡과 멀리 릴라 산맥. 사진: Nannoyani · 위키미디어 공용",
+        "image": "10.webp"
+      }
+    ],
+    "layout": {
+      "frameStyle": "white",
+      "wallColor": "#e4ddd0",
+      "floorStyle": "tile",
+      "frames": [
+        {
+          "wallId": "back",
+          "size": "hero",
+          "x": 0,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "large",
+          "x": -3.4,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 0.3,
+          "aspect": 0.753
+        },
+        {
+          "wallId": "left",
+          "size": "medium",
+          "x": 3.75,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -4.25,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "medium",
+          "x": -0.3,
+          "aspect": 1.333
+        },
+        {
+          "wallId": "right",
+          "size": "large",
+          "x": 3.95,
+          "aspect": 1.336
+        },
+        {
+          "wallId": "front",
+          "size": "small",
+          "x": -5,
+          "y": 2.1,
+          "aspect": 1.457
+        },
+        {
+          "wallId": "front",
+          "size": "small",
+          "x": -2.6,
+          "y": 2.1,
+          "aspect": 1.5
+        },
+        {
+          "wallId": "front",
+          "size": "medium",
+          "x": 4.5,
+          "aspect": 1.51
+        }
+      ]
+    }
   }
 ]

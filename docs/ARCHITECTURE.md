@@ -32,6 +32,8 @@ API 서버 (Hono, Node.js)       apps/api      http://127.0.0.1:8787
 
 주제 목록, 내부 테마·외관 목록, 외벽 색, 캐릭터 팔레트, 각종 제한(`LIMITS`), API 응답 타입(DTO)을 한 곳에 둡니다. 빌드 없이 TypeScript 소스를 웹(Vite)과 API(tsx)가 직접 가져다 씁니다. 서버의 입력 검증과 화면의 선택지가 같은 목록을 쓰므로 어긋날 수 없습니다.
 
+`src/seed.ts` 는 **큐레이터 전시관 시드의 형식**(`SeedGallery`: 작품, 이미지 파일, 액자 배치와 꾸미기)과 그것을 푸는 함수(`seedFrames`, `seedImagePath`), 그리고 **작품 이미지의 크기별 주소**(`artworkImageUrl(주소, 'thumb'|'texture'|'full')`)입니다. DB 시드와 웹의 번들 예시가 같은 함수로 같은 JSON 을 읽습니다.
+
 `src/framing.ts` 는 **액자 배치 규칙**입니다 (D-073~D-076). 전시관 방의 크기와 벽, 액자 크기 4종의 치수, 배치 하나가 벽에서 차지하는 사각형(`frameRect`), 걸 수 있는지의 판단(`checkPlacement` — 겹침·간격·벽 끝·높이·문·이름표·창), 가까운 빈 자리(`findSpot`), 걸 수 있는 자리 안내(`suggestSpots`), 저장된 배치를 지금의 작품·벽 구조에 맞춰 푸는 것(`resolveFrames` — 이전 형식 호환 포함)을 순수 함수로 둡니다. 웹은 꾸미기 화면과 3D 장면에서, API 는 저장할 때의 검증과 읽을 때의 풀기에 같은 함수를 씁니다.
 
 ## 4. 백엔드 (`apps/api`)
@@ -116,7 +118,9 @@ users ─┬─< auth_identities        로그인 수단 (provider, provider_use
 
 ### 4.3 시드
 
-`npm run db:seed` 는 주제 6개, 운영자 계정(로그인 수단이 없어 로그인 불가), 운영자 전시관 12곳과 작품 72점을 upsert 합니다. 원본은 `apps/web/src/data/seed/galleries.json` 하나이며 웹의 번들 시드와 같은 파일입니다. 여러 번 실행해도 중복되지 않고 사용자 데이터는 건드리지 않습니다.
+운영자(큐레이터) 전시관 30곳은 `apps/web/src/data/seed/galleries.json` 하나에서 나옵니다. 기존 12곳은 직접 그린 SVG 작품과 예전 자리 10곳(layout version 1), 새 18곳은 CC0 사진·그림과 `layout`(액자 배치·벽 색·바닥·액자, version 2)을 가집니다. `runSeed()` 는 배치를 회원의 꾸미기와 같은 규칙으로 검증하고(`seedLayoutData`), 어긋나면 멈춥니다. 사진의 출처는 `photo-sources.json` 에 있고 `npm run seed:photos`(`apps/api/scripts/build-seed-photos.mjs`)가 제공처에 라이선스를 다시 확인한 뒤 받아 크기별 WebP 로 `apps/web/public/seed/<전시관>/` 에 만듭니다 (D-080~D-082).
+
+`npm run db:seed` 는 주제 6개, 운영자 계정(로그인 수단이 없어 로그인 불가), 운영자 전시관 30곳과 작품 231점을 upsert 합니다. 운영자 전시관의 배치(`layout_data`)는 시드가 덮어씁니다. 원본은 `apps/web/src/data/seed/galleries.json` 하나이며 웹의 번들 시드와 같은 파일입니다. 여러 번 실행해도 중복되지 않고 사용자 데이터는 건드리지 않습니다.
 
 ## 5. 프론트엔드 (`apps/web`)
 
@@ -157,7 +161,7 @@ src/
 Y 가 위, 바닥은 XZ. `yaw = 0` → +Z. 장면의 모든 수치는 `game/layouts/*` 가 만들고 단위 테스트로 검증합니다.
 
 - 광장: 반지름 30. 둘레 12자리 중 짝수는 거리 입구, 홀수는 주제 대표 전시관. 그 사이에 돌 화단 12개.
-- 거리: 폭 14, 길이 57. 부지 6개에 그 주제의 공개 전시관을 운영자 것부터 채웁니다. 사용자 전시관이 생기면 빈 부지에 건물이 섭니다.
+- 거리: 폭 14, 길이 71. 부지 8개에 그 주제의 공개 전시관을 운영자 것부터 채웁니다 (큐레이터 전시 5곳 + 회원 전시관 3곳, D-083). 사용자 전시관이 생기면 빈 부지에 건물이 섭니다.
 - 전시관: 14×20×5 방. 액자는 벽 네 면 위의 배치(`FramePlacement`: 벽, 벽을 따라간 위치, 높이, 크기)에 걸립니다. 방의 크기·벽 좌표·배치 규칙은 `packages/shared/src/framing.ts` 가 정의하고(서버와 함께 쓰기 위한 예외, D-074) `game/layouts/galleryLayout.ts` 가 그것으로 월드 좌표(`frameSpot`)·감상 자리·NPC 경로를 만듭니다. 이전 형식의 전시관은 예전 자리 10곳(`FRAME_SLOTS`)에 걸립니다. 테마가 달라도 방의 구조는 같고, 안쪽 벽의 창만 테마에 따라 있습니다.
 
 ### 5.4 이동·충돌·카메라

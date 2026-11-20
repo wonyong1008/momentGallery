@@ -139,6 +139,7 @@
 - `slot` 은 이전 형식(layout version 1) 전시관에서는 액자의 자리(정해진 10곳)이고, 액자를 따로 배치한 전시관(version 2)에서는 작품의 순서일 뿐입니다 — 액자는 `PUT /galleries/:id/layout` 의 `frames` 로 옮깁니다. version 2 전시관에 작품을 올리면 서버가 빈 자리를 찾아 겁니다 (그 번호의 예전 자리 → 가까운 빈 자리 → 작은 액자). 어디에도 걸 수 없으면 409 `NO_WALL_SPACE`. 작품을 지우면 그 배치도 함께 지워집니다.
 - **업로드 처리**: 파일 이름과 Content-Type 을 믿지 않고 실제로 디코딩해 JPEG·PNG·WebP 인지 확인합니다. EXIF 방향을 반영한 뒤 긴 변 1600px 이하의 WebP 로 다시 인코딩해 저장하므로 촬영 위치 같은 메타데이터가 남지 않습니다. 저장 이름은 서버가 만든 무작위 값입니다.
 - `imageUrl`: 운영자 작품은 웹의 정적 경로(`/seed/…`), 올린 작품은 `/api/files/galleries/<전시관ID>/<무작위>.webp`.
+- 큐레이터 전시의 사진(`/seed/<전시관>/<이름>.webp`)은 같은 이름으로 `<이름>.tex.webp`(1024px)와 `<이름>.thumb.webp`(360px)가 함께 있습니다. 응답에는 큰 파일(1600px)의 주소만 실리고, 화면은 `packages/shared` 의 `artworkImageUrl(주소, 'thumb' | 'texture' | 'full')` 로 쓰임새에 맞는 주소를 얻습니다. 그 밖의 이미지는 같은 함수가 원래 주소를 돌려줍니다.
 
 ## 이미지 파일
 

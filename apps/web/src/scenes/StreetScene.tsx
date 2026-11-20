@@ -59,14 +59,14 @@ export function StreetScene({ category }: { category: Category }) {
     const t: TreeItem[] = [];
     const l: InstanceItem[] = [];
     const b: FlowerSpot[] = [];
-    for (const z of [5, 19, 33, 47]) {
+    for (const z of [5, 19, 33, 47, 61]) {
       for (const side of [-1, 1]) {
         l.push({ x: side * (STREET.halfWidth + 0.9), z });
         b.push({ x: side * (STREET.halfWidth + 1.8), z: z + 1.6, r: 1.1 }, { x: side * (STREET.halfWidth + 1.6), z: z - 1.7, r: 0.9 });
         t.push({ x: side * (11.5 + rng() * 2), z: z + rng() * 2 - 1, scale: 1.1 + rng() * 0.7, rotY: rng() * 6 });
       }
     }
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < 40; i++) {
       const side = i % 2 ? 1 : -1;
       t.push({ x: side * (20 + rng() * 22), z: STREET.minZ - 14 + rng() * (length + 34), scale: 1 + rng() * 0.9, rotY: rng() * 6, far: true });
     }

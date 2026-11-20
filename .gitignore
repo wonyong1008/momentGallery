@@ -10,3 +10,6 @@ coverage/
 
 # apps/api — 업로드 파일 (로컬 Storage)
 apps/api/storage/
+
+# 큐레이터 전시 사진의 원본 (받아서 변환만 하고 저장소에는 넣지 않는다)
+apps/web/.seed-cache/

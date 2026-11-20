@@ -4,6 +4,8 @@ import { FRAME_STYLES, type FramePlacement, type FrameStyle } from './framing';
 
 // 액자 배치 규칙 (벽·크기·위치, 겹침 검사). FRAME_STYLES 도 여기서 나온다
 export * from './framing';
+// 운영자 전시관 시드의 형식, 작품 이미지의 크기별 주소
+export * from './seed';
 
 // ── 주제 ────────────────────────────────────────────────
 export const CATEGORIES = [

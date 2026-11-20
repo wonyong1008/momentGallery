@@ -1,6 +1,7 @@
 // 전시관 데이터 접근 지점.
 // 시작할 때는 번들에 포함된 운영자 시드로 채워 두고, API 서버에 닿으면 서버 데이터로 바꾼다.
 // (API 서버 없이 프론트엔드만 띄워도 광장과 운영자 전시관은 볼 수 있다.)
+import { normalizeDecor, seedArtworkId, seedFrames, seedImagePath, type SeedGallery } from '@gallery-town/shared';
 import { api } from '../api/client';
 import { useGame } from '../store';
 import seed from './seed/galleries.json';
@@ -9,44 +10,40 @@ import type { CategoryId, ExteriorStyle, Gallery, InteriorTheme } from './types'
 const OPERATOR_ID = '00000000-0000-4000-8000-000000000001';
 const SEED_TIME = '2026-11-18T00:00:00.000Z';
 
-interface SeedGallery {
-  id: string;
-  title: string;
-  category: string;
-  description: string;
-  exterior: string;
-  exteriorColor: string;
-  interiorTheme: string;
-  artworks: { title: string; description: string }[];
-}
-
 export const OPERATOR_NAME = 'Gallery Town 운영팀';
 
-const SEED_GALLERIES: Gallery[] = (seed as SeedGallery[]).map((g) => ({
-  id: g.id,
-  title: g.title,
-  category: g.category as CategoryId,
-  description: g.description,
-  ownerId: OPERATOR_ID,
-  ownerName: OPERATOR_NAME,
-  exterior: g.exterior as ExteriorStyle,
-  exteriorColor: g.exteriorColor,
-  interiorTheme: g.interiorTheme as InteriorTheme,
-  isPublic: true,
-  isOperator: true,
-  coverImageUrl: `/seed/${g.id}/1.svg`,
-  artworks: g.artworks.map((a, i) => ({
-    id: `${g.id}-a${i + 1}`,
+/** 번들에 들어 있는 운영자 전시관. 서버(DB 시드)와 같은 규칙으로 푼다 (packages/shared 의 seed.ts) */
+const SEED_GALLERIES: Gallery[] = (seed as SeedGallery[]).map((g) => {
+  const artworks = g.artworks.map((a, i) => ({
+    id: seedArtworkId(g.id, i),
     title: a.title,
     description: a.description,
-    imageUrl: `/seed/${g.id}/${i + 1}.svg`,
+    imageUrl: seedImagePath(g.id, i, a),
     slot: i,
     sortOrder: i,
-  })),
-  layout: { version: 1, slots: Object.fromEntries(g.artworks.map((_, i) => [`${g.id}-a${i + 1}`, i])) },
-  createdAt: SEED_TIME,
-  updatedAt: SEED_TIME,
-}));
+  }));
+  const frames = seedFrames(g);
+  const slots = Object.fromEntries(artworks.map((a) => [a.id, a.slot]));
+  const { frames: _frames, ...decor } = g.layout ?? { frames: [] };
+  return {
+    id: g.id,
+    title: g.title,
+    category: g.category as CategoryId,
+    description: g.description,
+    ownerId: OPERATOR_ID,
+    ownerName: OPERATOR_NAME,
+    exterior: g.exterior as ExteriorStyle,
+    exteriorColor: g.exteriorColor,
+    interiorTheme: g.interiorTheme as InteriorTheme,
+    isPublic: true,
+    isOperator: true,
+    coverImageUrl: artworks[0]?.imageUrl ?? null,
+    artworks,
+    layout: frames ? { version: 2, slots, frames, ...normalizeDecor(decor) } : { version: 1, slots },
+    createdAt: SEED_TIME,
+    updatedAt: SEED_TIME,
+  };
+});
 
 /** 지금 알고 있는 전시관들. 공개 전시관 전체 + (로그인했다면) 내 비공개 전시관 */
 let GALLERIES: Gallery[] = SEED_GALLERIES;

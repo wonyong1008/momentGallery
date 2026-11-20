@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { GalleryDto } from '@gallery-town/shared';
+import { seedFrames, validateFrames, wallFeaturesOf, type GalleryDto, type SeedGallery } from '@gallery-town/shared';
 import { db } from '../src/db/client';
 import { OPERATOR_NAME, OPERATOR_USER_ID, SEED_GALLERIES_PATH, runSeed } from '../src/db/seed';
 import { artworks, authIdentities, categories, galleries, galleryLayouts, users } from '../src/db/schema';
@@ -10,8 +10,8 @@ import { Client, createGallery, errorCode, makeImage, makeTestApp, resetDb, sign
 const { app } = makeTestApp();
 
 const seedJson = JSON.parse(readFileSync(SEED_GALLERIES_PATH, 'utf8')) as { id: string; title: string; category: string; interiorTheme: string; artworks: { title: string }[] }[];
-const expectedGalleries = seedJson.length; // 지금은 12
-const expectedArtworks = seedJson.reduce((n, g) => n + g.artworks.length, 0); // 지금은 72
+const expectedGalleries = seedJson.length; // 지금은 30
+const expectedArtworks = seedJson.reduce((n, g) => n + g.artworks.length, 0);
 
 const counts = async () => ({
   categories: await db.$count(categories),
@@ -35,8 +35,36 @@ describe('시드', () => {
     expect(await db.select().from(galleries).orderBy(galleries.id)).toEqual(before);
   });
 
-  it('시드 JSON 은 전시관 12개·작품 72개다', () => {
-    expect([expectedGalleries, expectedArtworks]).toEqual([12, 72]);
+  it('시드 JSON 은 전시관 30개이고 주제마다 5개씩이다', () => {
+    expect(expectedGalleries).toBe(30);
+    const perCategory = new Map<string, number>();
+    for (const g of seedJson) perCategory.set(g.category, (perCategory.get(g.category) ?? 0) + 1);
+    expect([...perCategory.values()]).toEqual([5, 5, 5, 5, 5, 5]);
+    expect(new Set(seedJson.map((g) => g.id)).size).toBe(30);
+  });
+
+  it('액자를 배치한 큐레이터 전시관은 version 2 배치와 사진 경로로 들어가고, 다시 시드해도 그대로다', async () => {
+    const placed = (seedJson as unknown as SeedGallery[]).filter((g) => g.layout);
+    expect(placed.length).toBeGreaterThanOrEqual(18);
+    const read = async (id: string) => (await (await new Client(app).get(`/api/galleries/${id}`)).json()) as GalleryDto;
+    for (const source of placed) {
+      const dto = await read(source.id);
+      expect(dto.isOperator, source.id).toBe(true);
+      expect(dto.layout.version, source.id).toBe(2);
+      expect(Object.keys(dto.layout.frames ?? {}), source.id).toEqual(dto.artworks.map((a) => a.id));
+      expect(dto.layout.frames, source.id).toEqual(seedFrames(source));
+      expect(validateFrames(dto.layout.frames!, wallFeaturesOf(source.interiorTheme)), source.id).toBeNull();
+      expect(dto.artworks.map((a) => a.imageUrl)).toEqual(source.artworks.map((_, i) => `/seed/${source.id}/${i + 1}.webp`));
+      // 벽 색·바닥·액자는 회원이 꾸미기에서 고를 수 있는 값이다
+      expect(dto.layout.wallColor).toBe(source.layout!.wallColor);
+      expect(dto.layout.frameStyle).toBe(source.layout!.frameStyle);
+      expect(dto.layout.floorStyle).toBe(source.layout!.floorStyle);
+    }
+    const before = await read(placed[0]!.id);
+    await runSeed();
+    expect(await read(placed[0]!.id)).toEqual(before);
+    const [row] = await db.select().from(galleryLayouts).where(eq(galleryLayouts.galleryId, placed[0]!.id));
+    expect(row!.layoutData).toEqual(before.layout);
   });
 
   it('운영자 전시관은 JSON 순서대로, 웹이 쓰던 ID·이미지 경로 그대로 나온다', async () => {

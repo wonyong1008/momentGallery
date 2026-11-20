@@ -17,7 +17,7 @@ npm install
 cp .env.example .env      # 로컬 개발용 기본값. 고칠 필요 없음
 npm run db:up             # PostgreSQL 17 + Mailpit 컨테이너
 npm run db:migrate        # 테이블 생성
-npm run db:seed           # 운영자 전시관 12곳 등록 (여러 번 실행해도 중복 없음)
+npm run db:seed           # 큐레이터(운영자) 전시관 30곳 등록 (여러 번 실행해도 중복 없음)
 ```
 
 그다음 터미널 두 개에서 각각:
@@ -39,7 +39,7 @@ curl http://127.0.0.1:8787/api/health        # {"status":"ok","db":"ok"}  — DB
 ```
 
 ```bash
-curl http://127.0.0.1:8787/api/galleries     # DB 에 들어 있는 공개 전시관 12곳
+curl http://127.0.0.1:8787/api/galleries     # DB 에 들어 있는 공개 전시관 30곳
 ```
 
 API 서버 없이 `npm run dev` 만 실행해도 광장과 운영자 전시관은 볼 수 있습니다(번들된 시드 데이터). 로그인과 내 전시관만 비활성화됩니다.

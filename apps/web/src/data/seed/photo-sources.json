@@ -1,0 +1,1527 @@
+{
+  "ukiyoe-masters": [
+    {
+      "file": "1",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 111654,
+      "title": "South Wind, Clear Sky, from Thirty-Six Views of Mount Fuji",
+      "creator": "Katsushika Hokusai (Japanese, 1760–1849)",
+      "date": "early 1830s",
+      "page": "https://clevelandart.org/art/1930.189",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 152504,
+      "title": "Thirty-Six Views of Mt. Fuji:  The Surface of Lake Misaka in Kai Province",
+      "creator": "Katsushika Hokusai (Japanese, 1760–1849)",
+      "date": "early 1830s",
+      "page": "https://clevelandart.org/art/1985.325",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 126086,
+      "title": "Driving Rain at Shōno, from Fifty-Three Stations of the Tokaidō",
+      "creator": "Utagawa Hiroshige (Japanese, 1797–1858)",
+      "date": "1833",
+      "page": "https://clevelandart.org/art/1948.306",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 103244,
+      "title": "Sudden Shower over Shin-Ōhashi Bridge and Atake, from One Hundred Famous Views of Edo",
+      "creator": "Utagawa Hiroshige (Japanese, 1797–1858)",
+      "date": "1857",
+      "page": "https://clevelandart.org/art/1921.318",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 120225,
+      "title": "Fireworks at Ryōgoku, from the series One Hundred Views of Famous Places in Edo",
+      "creator": "Utagawa Hiroshige (Japanese, 1797–1858)",
+      "date": "1858",
+      "page": "https://clevelandart.org/art/1940.986",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 106968,
+      "title": "Meguro Drum Bridge and Sunset Hill, from One Hundred Views of Famous Places in Edo",
+      "creator": "Utagawa Hiroshige (Japanese, 1797–1858)",
+      "date": "1857",
+      "page": "https://clevelandart.org/art/1924.971",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 152499,
+      "title": "The Moon-Viewing Promontory, from One Hundred Views of Famous Places in Edo",
+      "creator": "Utagawa Hiroshige (Japanese, 1797–1858)",
+      "date": "1857",
+      "page": "https://clevelandart.org/art/1985.320",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 95381,
+      "title": "Ono Waterfall on the Kiso Road (from the series a Tour of Waterfalls in the Provinces)",
+      "creator": "Katsushika Hokusai (Japanese, 1760–1849)",
+      "date": "early 1830s",
+      "page": "https://clevelandart.org/art/1916.1137",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 152495,
+      "title": "Evening Snow at Kambara (number sixteen of the series Fifty-three Stations of the Tokaido)",
+      "creator": "Utagawa Hiroshige (Japanese, 1797–1858)",
+      "date": "1833",
+      "page": "https://clevelandart.org/art/1985.317",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "10",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 97307,
+      "title": "Yahagi Bridge at Okazaki (Station 39),  From the series Fifty-Three Stations of the Tokaido",
+      "creator": "Utagawa Hiroshige (Japanese, 1797–1858)",
+      "date": "1833",
+      "page": "https://clevelandart.org/art/1916.939",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "impressionist-light": [
+    {
+      "file": "1",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 136510,
+      "title": "Water Lilies (Agapanthus)",
+      "creator": "Claude Monet (French, 1840–1926)",
+      "date": "c. 1915–26",
+      "page": "https://clevelandart.org/art/1960.81",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 95272,
+      "title": "Gardener's House at Antibes",
+      "creator": "Claude Monet (French, 1840–1926)",
+      "date": "1888",
+      "page": "https://clevelandart.org/art/1916.1044",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 125234,
+      "title": "Low Tide at Pourville, near Dieppe, 1882",
+      "creator": "Claude Monet (French, 1840–1926)",
+      "date": "1882",
+      "page": "https://clevelandart.org/art/1947.196",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 136760,
+      "title": "Saint-Mammès, Loing Canal",
+      "creator": "Alfred Sisley (French, 1840–1899)",
+      "date": "1885",
+      "page": "https://clevelandart.org/art/1961.262",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 155626,
+      "title": "The Lock at Pontoise",
+      "creator": "Camille Pissarro (French, 1830–1903)",
+      "date": "1872",
+      "page": "https://clevelandart.org/art/1990.7",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 125249,
+      "title": "The Large Plane Trees (Road Menders at Saint-Rémy)",
+      "creator": "Vincent van Gogh (Dutch, 1853–1890)",
+      "date": "1889",
+      "page": "https://clevelandart.org/art/1947.209",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 135185,
+      "title": "Mount Sainte-Victoire",
+      "creator": "Paul Cezanne (French, 1839–1906)",
+      "date": "c. 1904",
+      "page": "https://clevelandart.org/art/1958.21",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 135310,
+      "title": "Two Poplars in the Alpilles near Saint-Rémy",
+      "creator": "Vincent van Gogh (Dutch, 1853–1890)",
+      "date": "1889",
+      "page": "https://clevelandart.org/art/1958.32",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 120286,
+      "title": "Roses in a Vase",
+      "creator": "Pierre-Auguste Renoir (French, 1841–1919)",
+      "date": "c. 1890",
+      "page": "https://clevelandart.org/art/1941.14",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "world-city-lights": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Hong Kong Harbour 9.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Hong_Kong_Harbour_9.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Chateau Frontenac illuminated at night in Quebec City.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Chateau_Frontenac_illuminated_at_night_in_Quebec_City.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Széchenyi Chain Bridge in Budapest at night.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Sz%C3%A9chenyi_Chain_Bridge_in_Budapest_at_night.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Price Building illuminated at night in Quebec City.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Price_Building_illuminated_at_night_in_Quebec_City.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:DenverNightCityscape.jpg",
+      "creator": "Raysonho @ Open Grid Scheduler / Scalable Grid Engine",
+      "page": "https://commons.wikimedia.org/wiki/File:DenverNightCityscape.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Osaka Nakanoshima 2026 yoru 02.jpg",
+      "creator": "Sakai Yayoi",
+      "page": "https://commons.wikimedia.org/wiki/File:Osaka_Nakanoshima_2026_yoru_02.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:New bridge.jpg",
+      "creator": "Vanshiikaa",
+      "page": "https://commons.wikimedia.org/wiki/File:New_bridge.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Toronto Skyline at night 2024-08-23.jpg",
+      "creator": "TheWxResearcher",
+      "page": "https://commons.wikimedia.org/wiki/File:Toronto_Skyline_at_night_2024-08-23.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "flower-portraits": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Gazania krebsiana, Quebec city, Quebec, Canada 131.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Gazania_krebsiana,_Quebec_city,_Quebec,_Canada_131.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Big red tulips with small hoverfly.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Big_red_tulips_with_small_hoverfly.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Tulips at Portmeirion.JPG",
+      "creator": "Lawsonstu",
+      "page": "https://commons.wikimedia.org/wiki/File:Tulips_at_Portmeirion.JPG",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Helianthus annuus L, Tiffany, Helianthe annuel - Tournesol, Plante annuelle. Jardin universitaire Roger-Van den Hende 41.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Helianthus_annuus_L,_Tiffany,_Helianthe_annuel_-_Tournesol,_Plante_annuelle._Jardin_universitaire_Roger-Van_den_Hende_41.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Paphiopedilum delenatii var album, 2015-03-13, Phipps Conservatory.jpg",
+      "creator": "Cbaile19",
+      "page": "https://commons.wikimedia.org/wiki/File:Paphiopedilum_delenatii_var_album,_2015-03-13,_Phipps_Conservatory.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Catopsilia pomona 3 by kadavoor.jpg",
+      "creator": "Jeevan Jose, Kerala, India",
+      "page": "https://commons.wikimedia.org/wiki/File:Catopsilia_pomona_3_by_kadavoor.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Common Jezebel Delias eucharis by kadavoor 3.jpg",
+      "creator": "Jeevan Jose, Kerala, India",
+      "page": "https://commons.wikimedia.org/wiki/File:Common_Jezebel_Delias_eucharis_by_kadavoor_3.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Common Blue-Sow-Thistle in a patch of sunlight.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Common_Blue-Sow-Thistle_in_a_patch_of_sunlight.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Wikimedia Commons",
+      "title": "File:Tulip reproduction closeup.jpg",
+      "creator": "Terry.grignon",
+      "page": "https://commons.wikimedia.org/wiki/File:Tulip_reproduction_closeup.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "10",
+      "provider": "Wikimedia Commons",
+      "title": "File:Cherry blossom in Yoyogi 2.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Cherry_blossom_in_Yoyogi_2.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "quiet-moods": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Lake at Dürrensteinalm with fog 2022-08-06 01.jpg",
+      "creator": "Leonhard Lenz",
+      "page": "https://commons.wikimedia.org/wiki/File:Lake_at_D%C3%BCrrensteinalm_with_fog_2022-08-06_01.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Red buoy in Loddebo in the rain 1.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Red_buoy_in_Loddebo_in_the_rain_1.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Oscawana Lake under snow and fog March 2023.jpg",
+      "creator": "Reconrabbit",
+      "page": "https://commons.wikimedia.org/wiki/File:Oscawana_Lake_under_snow_and_fog_March_2023.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Light rain on thin ice at Holma mill pond.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Light_rain_on_thin_ice_at_Holma_mill_pond.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Shortwood Common lake and fog.jpg",
+      "creator": "DanielMichaelPerry",
+      "page": "https://commons.wikimedia.org/wiki/File:Shortwood_Common_lake_and_fog.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Phoenix canariensis in silhouette at sunset Palm Lakes Resort Ballina NSW L1030170.jpg",
+      "creator": "John Robert McPherson",
+      "page": "https://commons.wikimedia.org/wiki/File:Phoenix_canariensis_in_silhouette_at_sunset_Palm_Lakes_Resort_Ballina_NSW_L1030170.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Archontophoenix alexandrae in silhouette at sunset Heinrich Gerns Park Wavell Heights P1410251.jpg",
+      "creator": "John Robert McPherson",
+      "page": "https://commons.wikimedia.org/wiki/File:Archontophoenix_alexandrae_in_silhouette_at_sunset_Heinrich_Gerns_Park_Wavell_Heights_P1410251.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Sunset silhouette at mandarmani.jpg",
+      "creator": "Anupamchatterjee88",
+      "page": "https://commons.wikimedia.org/wiki/File:Sunset_silhouette_at_mandarmani.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Wikimedia Commons",
+      "title": "File:Sunset over Trommekilen from Norrkila 6.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Sunset_over_Trommekilen_from_Norrkila_6.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "shores": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Parasols, Evening, Beach, Rincon de la Victoria, Andalusia, Spain.jpg",
+      "creator": "Jebulon",
+      "page": "https://commons.wikimedia.org/wiki/File:Parasols,_Evening,_Beach,_Rincon_de_la_Victoria,_Andalusia,_Spain.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Komos site baie Crète.jpg",
+      "creator": "Jebulon",
+      "page": "https://commons.wikimedia.org/wiki/File:Komos_site_baie_Cr%C3%A8te.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Coast line from Pointe du Hoc.jpg",
+      "creator": "Jebulon",
+      "page": "https://commons.wikimedia.org/wiki/File:Coast_line_from_Pointe_du_Hoc.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Ruby Beach rocks and waves.jpg",
+      "creator": "Ron Clausen",
+      "page": "https://commons.wikimedia.org/wiki/File:Ruby_Beach_rocks_and_waves.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Sea view - Cliff House Maine - Cape Neddick, Maine - DSC04463.jpg",
+      "creator": "Daderot",
+      "page": "https://commons.wikimedia.org/wiki/File:Sea_view_-_Cliff_House_Maine_-_Cape_Neddick,_Maine_-_DSC04463.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Juan Griego Sunset.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Juan_Griego_Sunset.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Pulicat beach waves.jpg",
+      "creator": "Bharmitha Selvaraj",
+      "page": "https://commons.wikimedia.org/wiki/File:Pulicat_beach_waves.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Corcovado National Park, Costa RIca 02.jpg",
+      "creator": "Bernard Gagnon",
+      "page": "https://commons.wikimedia.org/wiki/File:Corcovado_National_Park,_Costa_RIca_02.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "lines-of-architecture": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Spiral staircase in the Vatican Museums from bottom 02.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Spiral_staircase_in_the_Vatican_Museums_from_bottom_02.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Cathedral of the Holy Trinity, Quebec city, Canada 001.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Cathedral_of_the_Holy_Trinity,_Quebec_city,_Canada_001.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:St Marys Cathedral Nave Edinburgh.jpg",
+      "creator": "Michael D Beckwith",
+      "page": "https://commons.wikimedia.org/wiki/File:St_Marys_Cathedral_Nave_Edinburgh.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Spiral Staircase, Keck Center (U.S. National Academies).jpg",
+      "creator": "Jorge Mendoza",
+      "page": "https://commons.wikimedia.org/wiki/File:Spiral_Staircase,_Keck_Center_(U.S._National_Academies).jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Spiral Staircase, Keck Center (U.S. National Academies) (Portrait View).jpg",
+      "creator": "Jorge Mendoza",
+      "page": "https://commons.wikimedia.org/wiki/File:Spiral_Staircase,_Keck_Center_(U.S._National_Academies)_(Portrait_View).jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Salford Cathedral Memorial Chapel.jpg",
+      "creator": "Michael D Beckwith",
+      "page": "https://commons.wikimedia.org/wiki/File:Salford_Cathedral_Memorial_Chapel.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Babcock Theatre Building, Stairs and Glass, Billings MT, 2026.jpg",
+      "creator": "Chevsapher",
+      "page": "https://commons.wikimedia.org/wiki/File:Babcock_Theatre_Building,_Stairs_and_Glass,_Billings_MT,_2026.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Herzog-Friedrich-Straße in Innsbruck's Historic Old Town, Austria.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Herzog-Friedrich-Stra%C3%9Fe_in_Innsbruck%27s_Historic_Old_Town,_Austria.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Wikimedia Commons",
+      "title": "File:Building in Paulista Avenue 09.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Building_in_Paulista_Avenue_09.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "dog-friends": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Boxer dog in iran.jpg",
+      "creator": "Mostafameraji",
+      "page": "https://commons.wikimedia.org/wiki/File:Boxer_dog_in_iran.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Portrait of a labrador retriever.jpg",
+      "creator": "Dktue",
+      "page": "https://commons.wikimedia.org/wiki/File:Portrait_of_a_labrador_retriever.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:A pure and female Boxer dog in Iran 11.jpg",
+      "creator": "Mostafameraji",
+      "page": "https://commons.wikimedia.org/wiki/File:A_pure_and_female_Boxer_dog_in_Iran_11.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Golden Retriever adult.jpg",
+      "creator": "Johan Spaedtke",
+      "page": "https://commons.wikimedia.org/wiki/File:Golden_Retriever_adult.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Boxer (dog) In Iran, Mostafa Meraji 01.jpg",
+      "creator": "Mostafameraji",
+      "page": "https://commons.wikimedia.org/wiki/File:Boxer_(dog)_In_Iran,_Mostafa_Meraji_01.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Golden Retriever Chewing A Stick.jpg",
+      "creator": "Cheetyuh",
+      "page": "https://commons.wikimedia.org/wiki/File:Golden_Retriever_Chewing_A_Stick.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Labrador Retriever Chocolate puppy 05.jpg",
+      "creator": "Jacek Proszyk",
+      "page": "https://commons.wikimedia.org/wiki/File:Labrador_Retriever_Chocolate_puppy_05.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Golden Retriever shaking off water.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Golden_Retriever_shaking_off_water.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "wild-moments": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Squirrel eating nut in grass.png",
+      "creator": "TylerMascola",
+      "page": "https://commons.wikimedia.org/wiki/File:Squirrel_eating_nut_in_grass.png",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Squirrel on a Branch.jpg",
+      "creator": "Tfbybyhf",
+      "page": "https://commons.wikimedia.org/wiki/File:Squirrel_on_a_Branch.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Roe deer in Brastad 1.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Roe_deer_in_Brastad_1.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Leonardo Petolicchio.jpg",
+      "creator": "Leonardo P30",
+      "page": "https://commons.wikimedia.org/wiki/File:Leonardo_Petolicchio.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Elephant Family in Tanzania.jpg",
+      "creator": "Floodmfx",
+      "page": "https://commons.wikimedia.org/wiki/File:Elephant_Family_in_Tanzania.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Flying Indian fox.jpg",
+      "creator": "Trikansh sharma",
+      "page": "https://commons.wikimedia.org/wiki/File:Flying_Indian_fox.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Baby Fox.jpg",
+      "creator": "Andrei.st1",
+      "page": "https://commons.wikimedia.org/wiki/File:Baby_Fox.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Elephant at Murchison falls National Park.jpg",
+      "creator": "Rebeccananonof",
+      "page": "https://commons.wikimedia.org/wiki/File:Elephant_at_Murchison_falls_National_Park.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "small-birds": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Molting Black Phoebe (Sayornis nigricans) perched on a branch.jpg",
+      "creator": "Saiquaticlifeform",
+      "page": "https://commons.wikimedia.org/wiki/File:Molting_Black_Phoebe_(Sayornis_nigricans)_perched_on_a_branch.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Perched Sunning Anhinga.jpg",
+      "creator": "Serebit",
+      "page": "https://commons.wikimedia.org/wiki/File:Perched_Sunning_Anhinga.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Anna's hummingbird, 2023-03-31.jpg",
+      "creator": "Laurel Wreath of Victors",
+      "page": "https://commons.wikimedia.org/wiki/File:Anna%27s_hummingbird,_2023-03-31.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Leucippus fallax.jpg",
+      "creator": "Wilfredor",
+      "page": "https://commons.wikimedia.org/wiki/File:Leucippus_fallax.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Hummingbird in a pine tree.jpg",
+      "creator": "JoyD Smiths PTMr8",
+      "page": "https://commons.wikimedia.org/wiki/File:Hummingbird_in_a_pine_tree.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Common Kingfisher Muyyam 2.jpg",
+      "creator": "Sneha Forestry",
+      "page": "https://commons.wikimedia.org/wiki/File:Common_Kingfisher_Muyyam_2.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Perched Green Heron.jpg",
+      "creator": "Serebit",
+      "page": "https://commons.wikimedia.org/wiki/File:Perched_Green_Heron.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:White-throated kingfisher, Sultanpur.jpg",
+      "creator": "Veganbhumika",
+      "page": "https://commons.wikimedia.org/wiki/File:White-throated_kingfisher,_Sultanpur.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "color-and-form": [
+    {
+      "file": "1",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 144705,
+      "title": "Carnival in the Snow",
+      "creator": "Paul Klee (German, 1879–1940)",
+      "date": "1923",
+      "page": "https://clevelandart.org/art/1969.46",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 143278,
+      "title": "Composition with Red, Yellow, and Blue",
+      "creator": "Piet Mondrian (Dutch, 1872–1944)",
+      "date": "1927",
+      "page": "https://clevelandart.org/art/1967.215",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 156571,
+      "title": "God of War",
+      "creator": "Paul Klee (German, 1879–1940)",
+      "date": "1937",
+      "page": "https://clevelandart.org/art/1992.278",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 156570,
+      "title": "Composition",
+      "creator": "Otto Freundlich (German, 1878–1943)",
+      "date": "1924",
+      "page": "https://clevelandart.org/art/1992.277",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 167456,
+      "title": "Rock at Sea",
+      "creator": "Raymond Jonson (American, 1891–1982)",
+      "date": "1920–22",
+      "page": "https://clevelandart.org/art/2009.269",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 135371,
+      "title": "Chrysanthemum",
+      "creator": "Piet Mondrian (Dutch, 1872–1944)",
+      "date": "1906–42",
+      "page": "https://clevelandart.org/art/1958.38",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 122351,
+      "title": "The Burning of the Houses of Lords and Commons, 16 October 1834",
+      "creator": "Joseph Mallord William Turner (British, 1775–1851)",
+      "date": "1835",
+      "page": "https://clevelandart.org/art/1942.647",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 108544,
+      "title": "Orpheus",
+      "creator": "Odilon Redon (French, 1840–1916)",
+      "date": "c. 1903–10",
+      "page": "https://clevelandart.org/art/1926.25",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 135469,
+      "title": "Vase of Flowers",
+      "creator": "Odilon Redon (French, 1840–1916)",
+      "date": "1916",
+      "page": "https://clevelandart.org/art/1958.46",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "10",
+      "provider": "Cleveland Museum of Art",
+      "objectId": 127227,
+      "title": "Church Bells Ringing, Rainy Winter Night",
+      "creator": "Charles Burchfield (American, 1893–1967)",
+      "date": "December 1917",
+      "page": "https://clevelandart.org/art/1949.544",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "old-things": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Woodstock typewriter, 1940s, daylight.jpg",
+      "creator": "Cbaile19",
+      "page": "https://commons.wikimedia.org/wiki/File:Woodstock_typewriter,_1940s,_daylight.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Typewriter of Franz Hohler.jpg",
+      "creator": "Hadi",
+      "page": "https://commons.wikimedia.org/wiki/File:Typewriter_of_Franz_Hohler.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Antique HMV gramophone- phonograph- record player.jpg",
+      "creator": "Amitbalani",
+      "page": "https://commons.wikimedia.org/wiki/File:Antique_HMV_gramophone-_phonograph-_record_player.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Old Philips radio at the Den Hartog Ford museum pic2.JPG",
+      "creator": "Alf van Beem",
+      "page": "https://commons.wikimedia.org/wiki/File:Old_Philips_radio_at_the_Den_Hartog_Ford_museum_pic2.JPG",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Old radio receiver in France, pic2.JPG",
+      "creator": "Alf van Beem",
+      "page": "https://commons.wikimedia.org/wiki/File:Old_radio_receiver_in_France,_pic2.JPG",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Franklin Institute pocket watch, March 2018.jpg",
+      "creator": "Jason Zhang",
+      "page": "https://commons.wikimedia.org/wiki/File:Franklin_Institute_pocket_watch,_March_2018.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Abraham Lincoln's pocket watch and fob, c. 1850, etched in 1861 by watchmaker Jonathan Dillon in Washington, DC - National Museum of American History - DSC06153.JPG",
+      "creator": "Daderot",
+      "page": "https://commons.wikimedia.org/wiki/File:Abraham_Lincoln%27s_pocket_watch_and_fob,_c._1850,_etched_in_1861_by_watchmaker_Jonathan_Dillon_in_Washington,_DC_-_National_Museum_of_American_History_-_DSC06153.JPG",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Old Books 04.JPG",
+      "creator": "Ch. Maderthoner",
+      "page": "https://commons.wikimedia.org/wiki/File:Old_Books_04.JPG",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Wikimedia Commons",
+      "title": "File:Old Books 03.JPG",
+      "creator": "Ch. Maderthoner",
+      "page": "https://commons.wikimedia.org/wiki/File:Old_Books_03.JPG",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "seoul-night": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Seoul by night 11.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Seoul_by_night_11.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Seoul by night 4.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Seoul_by_night_4.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Seoul by night 10.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Seoul_by_night_10.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Seoul signs by night 13.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Seoul_signs_by_night_13.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Seoul signs by night 12.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Seoul_signs_by_night_12.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Seoul by night 7.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Seoul_by_night_7.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Seoul by night 8.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Seoul_by_night_8.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Seoul by night 6.jpg",
+      "creator": "Syced",
+      "page": "https://commons.wikimedia.org/wiki/File:Seoul_by_night_6.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "classic-cars": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Antique automobile - Napier, NZ - DSC05630.jpg",
+      "creator": "Daderot",
+      "page": "https://commons.wikimedia.org/wiki/File:Antique_automobile_-_Napier,_NZ_-_DSC05630.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Antique automobile - Napier, NZ - DSC05629.jpg",
+      "creator": "Daderot",
+      "page": "https://commons.wikimedia.org/wiki/File:Antique_automobile_-_Napier,_NZ_-_DSC05629.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Antique automobile - Napier, NZ - DSC05631.jpg",
+      "creator": "Daderot",
+      "page": "https://commons.wikimedia.org/wiki/File:Antique_automobile_-_Napier,_NZ_-_DSC05631.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Antique vehicles - Collings Foundation - Massachusetts - DSC07140.jpg",
+      "creator": "Daderot",
+      "page": "https://commons.wikimedia.org/wiki/File:Antique_vehicles_-_Collings_Foundation_-_Massachusetts_-_DSC07140.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Tons Classic Car verhuur Taxi pic5.JPG",
+      "creator": "AlfvanBeem",
+      "page": "https://commons.wikimedia.org/wiki/File:Tons_Classic_Car_verhuur_Taxi_pic5.JPG",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Vintage Sedan.jpg",
+      "creator": "Lkabs",
+      "page": "https://commons.wikimedia.org/wiki/File:Vintage_Sedan.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Oldtimer in Ingolstadt.jpg",
+      "creator": "Christian-wittmann-1964",
+      "page": "https://commons.wikimedia.org/wiki/File:Oldtimer_in_Ingolstadt.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Adler Trumf Junior Zandvoort int.jpg",
+      "creator": "AlfvanBeem",
+      "page": "https://commons.wikimedia.org/wiki/File:Adler_Trumf_Junior_Zandvoort_int.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "gardens-and-ponds": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Portland Japanese Garden - HCP - October 15, 2022 - 041.jpg",
+      "creator": "Vulturesong",
+      "page": "https://commons.wikimedia.org/wiki/File:Portland_Japanese_Garden_-_HCP_-_October_15,_2022_-_041.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Flat Garden - Portland Japanese Garden - Portland, Oregon - DSC08354.jpg",
+      "creator": "Daderot",
+      "page": "https://commons.wikimedia.org/wiki/File:Flat_Garden_-_Portland_Japanese_Garden_-_Portland,_Oregon_-_DSC08354.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Japanese Garden of Expo’70 Commemorative Park.jpg",
+      "creator": "Bindyeyes",
+      "page": "https://commons.wikimedia.org/wiki/File:Japanese_Garden_of_Expo%E2%80%9970_Commemorative_Park.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Spirited Garden 06.jpg",
+      "creator": "Bernard Gagnon",
+      "page": "https://commons.wikimedia.org/wiki/File:Spirited_Garden_06.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:The Japanese Garden in Daisen Park.jpg",
+      "creator": "Sakai Yayoi",
+      "page": "https://commons.wikimedia.org/wiki/File:The_Japanese_Garden_in_Daisen_Park.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Bushy Park, Woodland Gardens, Triss's pond bridge.jpg",
+      "creator": "AndyScott",
+      "page": "https://commons.wikimedia.org/wiki/File:Bushy_Park,_Woodland_Gardens,_Triss%27s_pond_bridge.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Pavilion at the end of a bridge over the pond under a stormy sky, Lan Su Chinese Garden.jpg",
+      "creator": "Z3lvs",
+      "page": "https://commons.wikimedia.org/wiki/File:Pavilion_at_the_end_of_a_bridge_over_the_pond_under_a_stormy_sky,_Lan_Su_Chinese_Garden.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Japanese maple beside the pond and a wooden bridge, Lan Su Chinese Garden.jpg",
+      "creator": "Z3lvs",
+      "page": "https://commons.wikimedia.org/wiki/File:Japanese_maple_beside_the_pond_and_a_wooden_bridge,_Lan_Su_Chinese_Garden.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Wikimedia Commons",
+      "title": "File:Pathway - Chengdu Botanical Garden - Chengdu, China - DSC03237.JPG",
+      "creator": "Daderot",
+      "page": "https://commons.wikimedia.org/wiki/File:Pathway_-_Chengdu_Botanical_Garden_-_Chengdu,_China_-_DSC03237.JPG",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "night-sky": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:IC1805 12Ha 88OIII PSP.jpg",
+      "creator": "Patricebaumelle",
+      "page": "https://commons.wikimedia.org/wiki/File:IC1805_12Ha_88OIII_PSP.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Orion Nebula (M42) – Brod, Dragash – Long-Exposure DSLR Astrophotography.jpg",
+      "creator": "Astroclubkosova",
+      "page": "https://commons.wikimedia.org/wiki/File:Orion_Nebula_(M42)_%E2%80%93_Brod,_Dragash_%E2%80%93_Long-Exposure_DSLR_Astrophotography.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Nebulosa Carina.jpg",
+      "creator": "Simiestroi",
+      "page": "https://commons.wikimedia.org/wiki/File:Nebulosa_Carina.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Heart and soul nebula.jpg",
+      "creator": "Taavi Niittee",
+      "page": "https://commons.wikimedia.org/wiki/File:Heart_and_soul_nebula.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Moon in Tõrva.png",
+      "creator": "Taavi Niittee",
+      "page": "https://commons.wikimedia.org/wiki/File:Moon_in_T%C3%B5rva.png",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Stars and Milky Way over Åbyfjorden 4.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Stars_and_Milky_Way_over_%C3%85byfjorden_4.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Stars and Milky Way over Åbyfjorden 2.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Stars_and_Milky_Way_over_%C3%85byfjorden_2.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Hoodoo Startrail.jpg",
+      "creator": "kissmykumbaya",
+      "page": "https://commons.wikimedia.org/wiki/File:Hoodoo_Startrail.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Wikimedia Commons",
+      "title": "File:Star stack Star trail.jpg",
+      "creator": "Youniverse Multiverse",
+      "page": "https://commons.wikimedia.org/wiki/File:Star_stack_Star_trail.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "10",
+      "provider": "Wikimedia Commons",
+      "title": "File:International Space Station Full Moon Transit.jpg",
+      "creator": "Dylan O'Donnell",
+      "page": "https://commons.wikimedia.org/wiki/File:International_Space_Station_Full_Moon_Transit.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "trees-and-forest": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:Sequoia Trees at Sequoia National Park.jpg",
+      "creator": "Daniel G. Rego",
+      "page": "https://commons.wikimedia.org/wiki/File:Sequoia_Trees_at_Sequoia_National_Park.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Шумата на планина Јабланица во Есен 1.jpg",
+      "creator": "Sentimentalna",
+      "page": "https://commons.wikimedia.org/wiki/File:%D0%A8%D1%83%D0%BC%D0%B0%D1%82%D0%B0_%D0%BD%D0%B0_%D0%BF%D0%BB%D0%B0%D0%BD%D0%B8%D0%BD%D0%B0_%D0%88%D0%B0%D0%B1%D0%BB%D0%B0%D0%BD%D0%B8%D1%86%D0%B0_%D0%B2%D0%BE_%D0%95%D1%81%D0%B5%D0%BD_1.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Autumn Forest Path with Tall Trees.jpg",
+      "creator": "Vovogov90",
+      "page": "https://commons.wikimedia.org/wiki/File:Autumn_Forest_Path_with_Tall_Trees.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Beelitz-Heilstätten 20261018 01.jpg",
+      "creator": "NutzerAusBerlin",
+      "page": "https://commons.wikimedia.org/wiki/File:Beelitz-Heilst%C3%A4tten_20261018_01.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Young beech in spruce forest.jpg",
+      "creator": "W.carter",
+      "page": "https://commons.wikimedia.org/wiki/File:Young_beech_in_spruce_forest.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:Forest path during autumn.jpg",
+      "creator": "Paxxen",
+      "page": "https://commons.wikimedia.org/wiki/File:Forest_path_during_autumn.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Maple leaf on trail in sunlight, Willow Tree Farm 2026-10-03.jpg",
+      "creator": "Peter Cooper Jr.",
+      "page": "https://commons.wikimedia.org/wiki/File:Maple_leaf_on_trail_in_sunlight,_Willow_Tree_Farm_2026-10-03.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:Mossy cloud forest.jpg",
+      "creator": "Javith Dulnita",
+      "page": "https://commons.wikimedia.org/wiki/File:Mossy_cloud_forest.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ],
+  "peaks-and-lakes": [
+    {
+      "file": "1",
+      "provider": "Wikimedia Commons",
+      "title": "File:The Bernina group seen from Val Languard.jpg",
+      "creator": "Esb",
+      "page": "https://commons.wikimedia.org/wiki/File:The_Bernina_group_seen_from_Val_Languard.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "2",
+      "provider": "Wikimedia Commons",
+      "title": "File:Croda dei Toni 2024.07 5.jpg",
+      "creator": "Tomzawa",
+      "page": "https://commons.wikimedia.org/wiki/File:Croda_dei_Toni_2024.07_5.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "3",
+      "provider": "Wikimedia Commons",
+      "title": "File:Croda dei Toni 2024.07 2.jpg",
+      "creator": "Tomzawa",
+      "page": "https://commons.wikimedia.org/wiki/File:Croda_dei_Toni_2024.07_2.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "4",
+      "provider": "Wikimedia Commons",
+      "title": "File:Croda dei Toni 2024.07 1.jpg",
+      "creator": "Tomzawa",
+      "page": "https://commons.wikimedia.org/wiki/File:Croda_dei_Toni_2024.07_1.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "5",
+      "provider": "Wikimedia Commons",
+      "title": "File:Ouzel Lake Montana.jpg",
+      "creator": "Whubsch",
+      "page": "https://commons.wikimedia.org/wiki/File:Ouzel_Lake_Montana.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "6",
+      "provider": "Wikimedia Commons",
+      "title": "File:The Beaten Path in Montana.jpg",
+      "creator": "Whubsch",
+      "page": "https://commons.wikimedia.org/wiki/File:The_Beaten_Path_in_Montana.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "7",
+      "provider": "Wikimedia Commons",
+      "title": "File:Lake Cerknica, view from Otoski gric observation deck 05.jpg",
+      "creator": "Ajznponar",
+      "page": "https://commons.wikimedia.org/wiki/File:Lake_Cerknica,_view_from_Otoski_gric_observation_deck_05.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "8",
+      "provider": "Wikimedia Commons",
+      "title": "File:View to the mountain peak Kobilica with ice cliffs, Shar Mountain, North Macedonia.jpg",
+      "creator": "Делфина",
+      "page": "https://commons.wikimedia.org/wiki/File:View_to_the_mountain_peak_Kobilica_with_ice_cliffs,_Shar_Mountain,_North_Macedonia.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "9",
+      "provider": "Wikimedia Commons",
+      "title": "File:Bullard Mountain, Mendenhall Valley, Alaska.jpg",
+      "creator": "Thomson200",
+      "page": "https://commons.wikimedia.org/wiki/File:Bullard_Mountain,_Mendenhall_Valley,_Alaska.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    },
+    {
+      "file": "10",
+      "provider": "Wikimedia Commons",
+      "title": "File:Chepino Valley Landscape.jpg",
+      "creator": "Nannoyani",
+      "page": "https://commons.wikimedia.org/wiki/File:Chepino_Valley_Landscape.jpg",
+      "license": "CC0 1.0",
+      "checked": "2026-11-20"
+    }
+  ]
+}

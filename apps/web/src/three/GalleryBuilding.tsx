@@ -1,3 +1,4 @@
+import { artworkImageUrl } from '@gallery-town/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -316,7 +317,7 @@ function facadeGeometry(style: Style) {
 
 function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
   // 외벽의 대표 이미지는 작게 보이므로 텍스처도 작게 올린다.
-  const cover = useImageTexture(gallery.coverImageUrl, 512);
+  const cover = useImageTexture(gallery.coverImageUrl ? artworkImageUrl(gallery.coverImageUrl, 'thumb') : null, 512);
   const category = getCategory(gallery.category);
   const geo = facadeGeometry(gallery.exterior);
   const place = facadeProps(gallery.exterior);
@@ -373,7 +374,7 @@ function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
           rotation-x={-STAND_TILT}
           size={[0.8, 1.1]}
           text={{
-            lines: [category?.name ?? '', `작품 ${gallery.artworks.length}점`, gallery.isOperator ? '운영자 전시관' : gallery.ownerName],
+            lines: [category?.name ?? '', `작품 ${gallery.artworks.length}점`, gallery.isOperator ? '큐레이터 전시' : gallery.ownerName],
             color: accent,
             subColor: '#4a4038',
             bg: '#fff8e8',

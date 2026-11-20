@@ -113,7 +113,10 @@ describe('streetLayout', () => {
     for (const c of CATEGORIES) {
       const layout = buildStreetLayout(c.id);
       const placed = layout.lots.filter((l) => l.gallery);
-      expect(placed.length).toBe(2);
+      // 큐레이터 전시 5곳이 앞에서부터 서고, 부지 8곳 가운데 3곳은 회원 전시관의 자리로 남는다
+      expect(placed.length).toBe(5);
+      expect(layout.lots).toHaveLength(8);
+      expect(layout.lots.slice(5).every((l) => l.gallery === null)).toBe(true);
       for (const l of placed) expect(l.gallery!.category).toBe(c.id);
       expectWalkableGraph(layout);
       for (const l of layout.lots) expect(isBlocked(l.spawn.x, l.spawn.z, 0.4, layout.colliders, layout.bounds)).toBe(false);
