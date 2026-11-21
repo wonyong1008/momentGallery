@@ -507,6 +507,12 @@ input[type='file'] {
   font: inherit;
   color: var(--muted);
   max-width: 100%;
+  /* 파일 칸의 고유 폭(약 340px)이 좁은 패널(305px)을 밀어내 양식 전체가 가로로 넘치던 것 (0.17.6 QA 에서 찾음) */
+  width: 100%;
+  min-width: 0;
+}
+.form .field {
+  min-width: 0;
 }
 select option {
   color: #1b212a;
@@ -2688,5 +2694,126 @@ button.chat-name {
   }
   .brand strong {
     white-space: nowrap;
+  }
+}
+
+/* ── 상단 메뉴의 "더보기" (0.17.6, D-176) ─────────────
+   좁은 터치 화면에서는 메뉴 단추를 44px 로 지키려고 주제·캐릭터·설정을 "더보기" 안으로 접는다. 넓은 화면·마우스에서는 보이지 않는다 */
+.hud-top nav .nav-more {
+  display: none;
+}
+.hud-top nav .nav-more svg {
+  stroke-width: 3.6;
+  stroke-linecap: round;
+}
+.nav-more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+}
+.nav-more-menu {
+  position: fixed;
+  top: calc(max(12px, env(safe-area-inset-top)) + 60px);
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 8;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 16px;
+  min-width: 168px;
+}
+.nav-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px;
+  background: transparent;
+  border-color: transparent;
+  font-weight: 600;
+  text-align: left;
+}
+.nav-more-menu svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+}
+@media (pointer: coarse) and (max-width: 520px) {
+  .hud-top nav .nav-secondary {
+    display: none;
+  }
+  .hud-top nav .nav-more {
+    display: flex;
+  }
+}
+@media not ((pointer: coarse) and (max-width: 520px)) {
+  .nav-more-menu,
+  .nav-more-backdrop {
+    display: none;
+  }
+}
+
+/* ── 터치 화면의 누르는 자리는 최소 44×44px (0.17.6, D-176) ─────────────
+   0.17.5 측정에서 메뉴 29×37, 패널 닫기 36, 입력칸 33~41, 탭 31, 색 견본 32~38, 펼침 제목 19px 등이 있었다.
+   입력칸 글자를 16px 로 — iOS Safari 는 16px 보다 작은 입력칸을 누르면 화면을 확대한다(실기기 미확인) */
+@media (pointer: coarse) {
+  button,
+  select,
+  .check,
+  .toggle {
+    min-height: 44px;
+  }
+  button {
+    min-width: 44px;
+  }
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  select,
+  textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .check {
+    align-items: center;
+  }
+  details > summary {
+    padding-block: 12px;
+    min-height: 44px;
+  }
+  input[type='file'] {
+    min-height: 44px;
+  }
+  .art-stats .stat {
+    min-height: 44px;
+  }
+  .hud-top nav button {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .panel header button {
+    width: 44px;
+    height: 44px;
+  }
+  .avatar-parts .swatches,
+  .decor-panel .swatches,
+  .furn-colors {
+    gap: 8px;
+  }
+  .avatar-parts .swatch,
+  .decor-panel .swatch,
+  .furn-colors .swatch {
+    width: 44px;
+    height: 44px;
+  }
+  .friend-actions button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (pointer: coarse) and (max-width: 640px) {
+  .hud-top nav button {
+    padding: 0 4px;
   }
 }

@@ -55,7 +55,7 @@ export function FriendsPanel() {
       </div>
       {tab === 'friends' && (
         <>
-          {!me.handle && <p className="thread-note warn">친구 요청을 보내려면 먼저 "내 전시관 → 내 정보"에서 공개 ID(@아이디)를 정해 주세요. 받은 요청은 지금도 수락할 수 있습니다.</p>}
+          {!me.handle && <p className="thread-note warn">친구 요청을 보내려면 먼저 "내 전시관 → 내 프로필"에서 공개 ID(@아이디)를 정해 주세요. 받은 요청은 지금도 수락할 수 있습니다.</p>}
           {!me.emailVerified && <p className="thread-note warn">이메일 인증을 마쳐야 친구 요청을 보내고 받을 수 있습니다.</p>}
           <AddFriend />
           {error && (

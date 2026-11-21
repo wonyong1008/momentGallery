@@ -14,15 +14,17 @@ import { useGame, type PanelId } from '../store';
 import { DecorateButton, DecoratePanel } from './DecoratePanel';
 
 /** 메뉴 아이콘 (24x24 선 아이콘의 path) */
-const MENU: { id: PanelId; label: string; icon: string }[] = [
+/** secondary: 좁은 터치 화면(520px 이하)에서는 "더보기" 안으로 접는 메뉴 — 누르는 자리를 44px 로 지키려고 (D-176) */
+const MENU: { id: PanelId; label: string; icon: string; secondary?: boolean }[] = [
   { id: 'my', label: '내 전시관', icon: 'M4 11 12 4l8 7v9H4z M10 20v-6h4v6' },
   { id: 'explore', label: '탐색', icon: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4' },
   { id: 'friends', label: '친구', icon: 'M9 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M3 20c.8-3.6 3.2-5 6-5s5.2 1.4 6 5 M16 5.5a3 3 0 0 1 0 5.6 M18 15c1.6.6 2.6 2 3 4' },
-  { id: 'topics', label: '주제', icon: 'M4 5h7v7H4z M13 5h7v7h-7z M4 14h7v6H4z M13 14h7v6h-7z' },
-  { id: 'character', label: '캐릭터', icon: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M5 20c1-4 4-5 7-5s6 1 7 5' },
-  { id: 'settings', label: '설정', icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1' },
+  { secondary: true, id: 'topics', label: '주제', icon: 'M4 5h7v7H4z M13 5h7v7h-7z M4 14h7v6H4z M13 14h7v6h-7z' },
+  { secondary: true, id: 'character', label: '캐릭터', icon: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M5 20c1-4 4-5 7-5s6 1 7 5' },
+  { secondary: true, id: 'settings', label: '설정', icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1' },
 ];
 /** 전시관 안에서만 메뉴에 붙는다: 전시관 전체에 남기는 방명록 (D-114) */
+const MORE_ICON = 'M5 12h.01 M12 12h.01 M19 12h.01';
 const GUESTBOOK_MENU = { id: 'guestbook' as PanelId, label: '방명록', icon: 'M6 4h11a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z M6 18a2 2 0 0 1 2-2h11 M10 8h5 M10 11h5' };
 
 interface Props {
@@ -33,6 +35,7 @@ interface Props {
 
 export function Hud({ locationLabel, gallery, touch }: Props) {
   const setPanel = useGame((s) => s.setPanel);
+  const [moreOpen, setMoreOpen] = useState(false);
   const prompt = useGame((s) => s.prompt);
   const blocked = useGame((s) => Boolean(s.lightbox || s.panel));
   const source = useGame((s) => s.gallerySource);
@@ -67,7 +70,14 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
         </div>
         <nav aria-label="주 메뉴" className="glass">
           {(gallery && source === 'server' ? [GUESTBOOK_MENU, ...MENU] : MENU).map((m) => (
-            <button type="button" key={m.id} onClick={() => setPanel(m.id)} aria-label={m.id === 'friends' && pending ? `${m.label} (새 요청·초대 ${pending})` : m.label} title={m.label}>
+            <button
+              type="button"
+              key={m.id}
+              className={'secondary' in m && m.secondary ? 'nav-secondary' : undefined}
+              onClick={() => setPanel(m.id)}
+              aria-label={m.id === 'friends' && pending ? `${m.label} (새 요청·초대 ${pending})` : m.label}
+              title={m.label}
+            >
               <svg viewBox="0 0 24 24" aria-hidden>
                 <path d={m.icon} />
               </svg>
@@ -75,7 +85,35 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
               {m.id === 'friends' && pending > 0 && <b className="count-badge">{pending}</b>}
             </button>
           ))}
+          <button type="button" className="nav-more" aria-label="더보기 (주제·캐릭터·설정)" aria-expanded={moreOpen} title="더보기" onClick={() => setMoreOpen((v) => !v)}>
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <path d={MORE_ICON} />
+            </svg>
+          </button>
         </nav>
+        {moreOpen && (
+          <>
+            <div className="nav-more-backdrop" onClick={() => setMoreOpen(false)} />
+            <div className="nav-more-menu glass" role="menu">
+              {MENU.filter((m) => m.secondary).map((m) => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  key={m.id}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setPanel(m.id);
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden>
+                    <path d={m.icon} />
+                  </svg>
+                  <span>{m.label}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </header>
 
       <DataNotice />

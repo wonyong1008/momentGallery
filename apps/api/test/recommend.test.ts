@@ -110,8 +110,14 @@ describe('거리 방문 구성 (POST /streets/:주제/visits)', () => {
     expect(overlap / (visits.length - 1)).toBeLessThan(2);
     const freq = new Map<string, number>();
     for (const v of visits) for (const id of v) freq.set(id, (freq.get(id) ?? 0) + 1);
-    // 회원 전시관 하나가 12번 중 절반 넘게 서지 않는다 (친구 몫 2곳은 늘 그중 하나라 뺀다)
-    for (const [id, n] of freq) if (![w.friendPublic, w.friendOnly].includes(id)) expect(n, id).toBeLessThanOrEqual(6);
+    // 같은 전시관만 반복되지 않는다. 후보가 넉넉한 묶음(오래된 회원 전시관 30곳·인기 5곳·큐레이터 5곳)은 한 곳이 12번 중 절반을 넘지 않는다.
+    // 신규 몫은 설계상 6곳에서 매번 2곳이라 한 곳이 평균 4번 서고 7번도 흔하다(0.17.6 측정: 15번 돌려 신규 최대 5~7, 나머지 2~4) —
+    // 예전 기준(절반 이하)이 약 8% 확률로 실패하던 것을 묶음별 기준으로 나눴다. 신규도 거의 매번(12번 중 10번 이상) 서면 실패.
+    // 친구 몫 2곳은 늘 그중 하나라 뺀다
+    for (const [id, n] of freq) {
+      if ([w.friendPublic, w.friendOnly].includes(id)) continue;
+      expect(n, id).toBeLessThanOrEqual(w.fresh.includes(id) ? 9 : 6);
+    }
   });
 
   it('회원 A 와 B 는 같은 거리에서도 서로 다른 구성을 받는다 (Room 키는 같다)', async () => {
