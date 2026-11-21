@@ -14,7 +14,6 @@ import {
   handleQuery,
   parseStreetAssignmentId,
   placeLabel,
-  streetPeriodOpen,
   roomBaseOf,
   targetOfBase,
   type BlockDto,
@@ -212,7 +211,7 @@ export async function listFriends(me: UserRow): Promise<FriendsDto> {
           label: p.label,
           channel: at.instance,
           followable: p.allowed && !at.full,
-          blocked: !p.allowed ? (p.stale ? 'stale' : 'private') : at.full ? 'full' : null,
+          blocked: !p.allowed ? (p.street ? 'street' : 'private') : at.full ? 'full' : null,
           room: p.allowed ? target : null,
         };
       }
@@ -237,19 +236,17 @@ function describePlace(
   galleryById: Map<string, { title: string; visibility: string; ownerId: string }>,
   /** 보는 사람(나)의 수락된 친구들 — 친구 공개 전시관은 내가 그 주인의 친구일 때만 이름을 보이고 따라갈 수 있다 (D-168) */
   viewerFriends: ReadonlySet<string> = new Set(),
-): { label: string; allowed: boolean; stale: boolean; category: CategoryId | null } {
-  if (target.kind === 'plaza') return { label: placeLabel('plaza'), allowed: true, stale: false, category: null };
+): { label: string; allowed: boolean; street: boolean; category: CategoryId | null } {
+  if (target.kind === 'plaza') return { label: placeLabel('plaza'), allowed: true, street: false, category: null };
   if (target.kind === 'street') {
-    const parsed = parseStreetAssignmentId(target.assignmentId);
-    const category = (parsed?.category ?? null) as CategoryId | null;
-    // 친구가 두 기간 넘게 같은 거리에 머물렀으면 그 배정의 Room 은 새로 들어갈 수 없다 (입장 확인과 같은 규칙, D-158)
-    const stale = parsed !== null && !streetPeriodOpen(parsed.periodKey, realtime.now());
-    return { label: placeLabel('street', CATEGORIES.find((c) => c.slug === category)?.name), allowed: category !== null && !stale, stale, category };
+    // 거리는 사람마다 건물이 달라(D-170) 따라가지 않는다 — 어느 거리인지만 알린다
+    const category = (parseStreetAssignmentId(target.assignmentId)?.category ?? null) as CategoryId | null;
+    return { label: placeLabel('street', CATEGORIES.find((c) => c.slug === category)?.name), allowed: false, street: true, category };
   }
   const g = galleryById.get(target.galleryId);
   if (g && (g.visibility === 'public' || g.ownerId === viewerId || (g.visibility === 'friends' && viewerFriends.has(g.ownerId))))
-    return { label: placeLabel('gallery', null, g.title), allowed: true, stale: false, category: null };
-  return { label: placeLabel('gallery'), allowed: false, stale: false, category: null };
+    return { label: placeLabel('gallery', null, g.title), allowed: true, street: false, category: null };
+  return { label: placeLabel('gallery'), allowed: false, street: false, category: null };
 }
 
 /** 공개 프로필에서 본 관계 */
@@ -364,7 +361,7 @@ export async function followFriend(me: UserRow, friendshipId: string): Promise<J
   const target = at && targetOfBase(at.base);
   if (!at || !target) throw joinError('FRIEND_NOWHERE');
   const place = describePlace(target, me.id, await galleryMap(target), target.kind === 'gallery' ? await acceptedFriendIds(me.id) : undefined);
-  if (place.stale) throw joinError('PLACE_EXPIRED');
+  if (place.street) throw joinError('FRIEND_IN_STREET');
   if (!place.allowed || !(await authorize(target, me.id, realtime.now())).ok) throw joinError('PLACE_PRIVATE');
   const issued = hub.issueTicket(me.id, otherId, roomBaseOf(target), at.instance);
   if (!issued.ok) throw joinError(issued.reason === 'full' ? 'CHANNEL_FULL' : 'FRIEND_MOVED');
@@ -387,8 +384,8 @@ export async function inviteFriend(me: UserRow, friendshipId: string): Promise<{
   const at = hub.locate(me.id);
   const target = at && targetOfBase(at.base);
   if (!at || !target) throw joinError('NOT_IN_PLACE');
-  const period = target.kind === 'street' ? parseStreetAssignmentId(target.assignmentId)?.periodKey : undefined;
-  if (period && !streetPeriodOpen(period, realtime.now())) throw joinError('INVITE_PLACE_EXPIRED');
+  // 거리는 사람마다 건물이 달라 부르지 않는다 (D-170). 광장·전시관은 그대로
+  if (target.kind === 'street') throw joinError('INVITE_IN_STREET');
   if (!(await authorize(target, otherId, realtime.now())).ok) throw new ApiError(403, 'PLACE_PRIVATE', '친구가 볼 수 없는 곳입니다. 비공개 전시관, 또는 그 친구가 주인과 친구가 아닌 친구 공개 전시관에는 초대할 수 없습니다.');
   const gm = await galleryMap(target);
   const g = target.kind === 'gallery' ? gm.get(target.galleryId) : undefined;

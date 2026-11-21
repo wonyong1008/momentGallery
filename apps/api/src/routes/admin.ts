@@ -2,6 +2,7 @@
 // 관리자를 만들거나 역할을 바꾸는 API, 조치 이력을 고치거나 지우는 API 는 두지 않는다.
 import { realtimeHooks } from '../realtime/hooks';
 import { realtime } from '../realtime/socket';
+import { recommendStats } from '../recommend';
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -52,6 +53,8 @@ export function adminRoutes() {
       enabled: stats !== null,
       ...(stats ?? { connections: 0, players: 0, members: 0, guests: 0, rooms: [], sentMessages: 0, sentBytes: 0, receivedMessages: 0 }),
       memory: { rssMB: mb(mem.rss), heapUsedMB: mb(mem.heapUsed) },
+      // 거리·광장 추천의 메모리 (방문 구성·최근 본 목록·후보 캐시 수, D-170) — 새로 고침이 늘어도 한도 안에 머무는지
+      recommend: recommendStats(),
       uptimeSeconds: Math.round(process.uptime()),
     });
   });

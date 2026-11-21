@@ -6,7 +6,7 @@ import { plazaGallery } from '../../data/galleries';
 import type { Category, Gallery } from '../../data/types';
 import { isBlocked, type Collider } from '../collision';
 import { INFO_SIGN, signBoardParts } from '../signboard';
-import { benchSeats, BUILDING, facadeColliders, facadeSpots, link, type KeepClear, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
+import { benchSeats, BUILDING, facadeSpots, sharedFacadeColliders, link, type KeepClear, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
 
 // 광장의 치수는 packages/shared 의 공간 정의에 있다 — 서버가 실시간 이동을 검증할 때 같은 값을 쓴다 (D-140)
 export const PLAZA_RADIUS = PLAZA.radius;
@@ -97,7 +97,8 @@ export function buildPlazaLayout(): PlazaLayout {
       hd: BUILDING.depth / 2,
       rot: facingCenter(ba),
     });
-    colliders.push(...facadeColliders({ ...center, rotY: facingCenter(ba) }, gallery.exterior));
+    // 사람마다 다른 대표 전시관(양식)이 서므로 세 양식의 소품 자리를 모두 막는다 (D-170)
+    colliders.push(...sharedFacadeColliders({ ...center, rotY: facingCenter(ba) }));
   });
 
   // 가로등과 벤치: 자리 사이(15° 어긋난 각도)에 번갈아 둔다.

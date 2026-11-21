@@ -235,7 +235,7 @@ function AuthForms() {
     void run(async () => {
       if (mode === 'login') {
         await login({ email, password });
-        await loadGalleriesFromApi();
+        await loadGalleriesFromApi({ reselect: false });
       } else if (mode === 'signup') {
         await signup({ email, password, nickname });
       } else if (mode === 'forgot') {
@@ -367,7 +367,7 @@ function Profile({ user }: { user: UserDto }) {
           e.preventDefault();
           void profile.run(async () => {
             useAuth.getState().setUser(await api.updateMe({ nickname }));
-            await loadGalleriesFromApi();
+            await loadGalleriesFromApi({ reselect: false });
             return '별명을 바꿨습니다.';
           });
         }}
@@ -407,7 +407,7 @@ function Profile({ user }: { user: UserDto }) {
         type="button"
         className="wide"
         onClick={() => {
-          void logout().then(() => loadGalleriesFromApi());
+          void logout().then(() => loadGalleriesFromApi({ reselect: false }));
         }}
       >
         로그아웃

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { CATEGORIES } from '../../data/categories';
 import { listGalleries } from '../../data/galleries';
 import { CHAR } from '../characterDims';
@@ -11,6 +11,10 @@ import { NavGraph } from '../npc/nav';
 import { artGroup, BENCH_SIZE, BENCHES, buildGalleryLayout, FRAME, FRAME_SLOTS, frameSpot, PLANTS, ROOM, viewPoint, WINDOW } from './galleryLayout';
 import { FOUNTAIN_RADIUS, plazaLayout } from './plazaLayout';
 import { buildStreetLayout, findLotOfGallery, STREET } from './streetLayout';
+import { showExampleStreet } from '../../data/streets';
+
+// 서버 없이 시험한다: 모든 거리를 예시 구성(번들된 큐레이터 전시관)으로 둔다 (0.17.3 부터 거리 구성은 들어갈 때 받으므로 명시한다)
+beforeAll(() => CATEGORIES.forEach((c) => showExampleStreet(c.id)));
 
 /** NPC 이동 그래프가 유효한지: 모든 지점이 걸을 수 있는 곳에 있고, 서로 연결되어 있다. */
 function expectWalkableGraph(layout: SceneLayout) {

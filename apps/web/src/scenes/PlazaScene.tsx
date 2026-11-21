@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { getGallery, plazaGallery } from '../data/galleries';
+import { useEffect, useMemo } from 'react';
+import { getGallery, loadGalleriesFromApi, plazaGallery } from '../data/galleries';
 import { enterGallery, goTo, spawnFor } from '../game/nav';
 import { useEnvironment, useGame } from '../store';
 import { buildPlazaLayout, FOUNTAIN_RADIUS, PLAZA_RADIUS } from '../game/layouts/plazaLayout';
@@ -27,9 +27,19 @@ const CURB = '#cdb9a6';
 
 const PLAZA_ROOM = { kind: 'plaza' } as const;
 
+/** 광장을 떠난 시각. 다시 들어오면 대표 전시관을 새로 고른다 (D-170) — 개발 모드의 effect 두 번 실행(곧바로 다시 붙음)은 새 입장으로 보지 않는다 */
+let leftPlazaAt: number | null = null;
+
 export function PlazaScene() {
   // 실시간: 광장의 Room 에 들어가 있는다 — 광장에 있는 실제 사람끼리 서로 보인다 (D-141)
   usePresenceRoom(PLAZA_ROOM);
+  // 다시 들어온 광장이면 대표 전시관을 새로 고른다 (처음 들어올 때는 앱이 이미 받아 두었다). 광장에 있는 동안에는 바뀌지 않는다
+  useEffect(() => {
+    if (leftPlazaAt !== null && Date.now() - leftPlazaAt > 1000) void loadGalleriesFromApi();
+    return () => {
+      leftPlazaAt = Date.now();
+    };
+  }, []);
   // 건물 자리는 고정이고, 그 자리에 서는 대표 전시관은 서버가 정한다 (주제마다 지금 거리 배정의 첫 부지).
   // 대표 전시관이나 건물 양식이 바뀔 때만 배치(충돌체·NPC 자리)를 다시 만들고, 제목·대표 이미지는 받은 최신 것을 쓴다.
   const dataVersion = useGame((s) => s.dataVersion);

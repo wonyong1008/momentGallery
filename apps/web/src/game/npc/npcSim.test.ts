@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { legacyPlacement, wallFeaturesOf, type FramePlacement } from '@gallery-town/shared';
 import { getGallery, listGalleries } from '../../data/galleries';
 import type { Gallery } from '../../data/types';
@@ -9,6 +9,11 @@ import { buildGalleryLayout, frameSpot, viewPoint } from '../layouts/galleryLayo
 import { FOUNTAIN_RADIUS, plazaLayout } from '../layouts/plazaLayout';
 import { buildStreetLayout } from '../layouts/streetLayout';
 import { NpcSim, type Npc, type NpcState } from './npcSim';
+import { CATEGORIES } from '../../data/categories';
+import { showExampleStreet } from '../../data/streets';
+
+// 서버 없이 시험한다: 모든 거리를 예시 구성(번들된 큐레이터 전시관)으로 둔다 (0.17.3 부터 거리 구성은 들어갈 때 받으므로 명시한다)
+beforeAll(() => CATEGORIES.forEach((c) => showExampleStreet(c.id)));
 
 const DT = 1 / 30;
 const ALL_STATES: NpcState[] = ['IDLE', 'WALK', 'LOOK_AROUND', 'LOOK_AT_ART', 'REST', 'SIT', 'ENTER', 'AWAY', 'EXIT'];

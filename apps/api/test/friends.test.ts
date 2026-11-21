@@ -15,9 +15,6 @@ import {
   normalizeChatText,
   parseClientMessage,
   plazaSpace,
-  discoveryPeriod,
-  previousPeriod,
-  streetAssignmentId,
   type AdminChatReportRow,
   type AdminPage,
   type FriendRelationDto,
@@ -27,7 +24,7 @@ import {
   type ServerMessage,
 } from '@gallery-town/shared';
 import { db } from '../src/db/client';
-import { adminActions, chatReports, friendships, streetAssignments, userBlocks, users } from '../src/db/schema';
+import { adminActions, chatReports, friendships, userBlocks, users } from '../src/db/schema';
 import { purgeChatEvidence } from '../src/chatModeration';
 import { RealtimeHub, type Identity } from '../src/realtime/hub';
 import { attachRealtime, type Realtime } from '../src/realtime/socket';
@@ -997,80 +994,35 @@ describe('실시간: 접속 상태·따라가기·초대·채팅', () => {
     void ca;
   });
 
-  it('따라가기 ⑤: 전시 거리 — 친구가 보는 거리 배정의 같은 채널로. 친구가 앞 기간의 배정에 남아 있으면 그 배정의 Room 으로 간다', async () => {
+  it('따라가기 ⑤ (0.17.3, D-170): 전시 거리는 사람마다 건물이 달라 따라가거나 부르지 않는다 — 위치는 보이고, 친구가 전시관에 들어가면 같이 관람한다', async () => {
     const a = await member('가람', 'garam');
     const b = await member('나래', 'narae');
     const fid = await befriend(a, b);
-    const current = (await (await a.client.get('/api/streets/photo')).json()) as { id: string };
+    const visit = (await (await a.client.post('/api/streets/photo/visits')).json()) as { room: string };
     const ca = await connect(a.client);
     const cb = await connect(b.client);
-    await ca.enter({ kind: 'street', assignmentId: current.id }, { x: 0, z: 3, yaw: 0 });
+    await ca.enter({ kind: 'street', assignmentId: visit.room }, { x: 0, z: 3, yaw: 0 });
     await cb.enter(PLAZA);
-    const t1 = await follow(b.client, fid);
-    expect(t1).toMatchObject({ room: { kind: 'street', assignmentId: current.id }, channel: 1, category: 'photo', label: '사진 거리' });
-    const w1 = await cb.enter(t1.room, { ticket: t1.ticket, x: 0, z: 3, yaw: 0 });
-    expect(w1).toMatchObject({ room: `street:${current.id}`, instance: 1 });
-    expect(channelOf(b.id)).toBe(channelOf(a.id));
-    expect(w1.players.map((p) => p.name)).toEqual(['가람']);
-
-    // 6시간 경계를 넘긴 친구: 앞 기간의 배정(저장되어 있음)의 Room 에 남아 있다 (D-139). 따라가면 그 Room 으로 — 지금 기간의 Room 이 아니다
-    const prev = streetAssignmentId('photo', previousPeriod(new Date()).key);
-    const [row] = await db.select().from(streetAssignments).where(eq(streetAssignments.id, current.id));
-    await db.insert(streetAssignments).values({ ...row!, id: prev, periodStart: previousPeriod(new Date()).start, periodEnd: previousPeriod(new Date()).end });
-    await ca.enter({ kind: 'street', assignmentId: prev }, { x: 0, z: 3, yaw: 0 });
-    await cb.enter(PLAZA);
-    const t2 = await follow(b.client, fid);
-    expect(t2).toMatchObject({ room: { kind: 'street', assignmentId: prev }, channel: 1, category: 'photo' });
-    // 그 배정을 받을 수 있어야 같은 건물이 선다
-    expect((await b.client.get(`/api/streets/assignments/${encodeURIComponent(prev)}`)).status).toBe(200);
-    const w2 = await cb.enter(t2.room, { ticket: t2.ticket, x: 0, z: 3, yaw: 0 });
-    expect(w2.room).toBe(`street:${prev}`);
-    expect(channelOf(b.id)).toBe(`street:${prev}#1`);
-    expect(channelOf(b.id)).toBe(channelOf(a.id));
-    // 입장권을 지금 기간의 거리 Room 에 쓰려 하면 거절 (다른 Room 이다)
-    const t3 = await follow(b.client, fid);
-    expect(await cb.answer({ kind: 'street', assignmentId: current.id }, { ticket: t3.ticket, x: 0, z: 3, yaw: 0 })).toMatchObject({ t: 'denied', reason: 'expired', follow: true });
-  });
-
-  it('따라가기 ⑤′: 친구가 두 기간 넘게 같은 거리에 머물면 목록에서 따라갈 수 없다고 보이고(따라가기·초대 모두 거절), 거리에 다시 들어오면 풀린다 (D-158)', async () => {
-    const a = await member('가람', 'garam');
-    const b = await member('나래', 'narae');
-    const fid = await befriend(a, b);
-    // 앞 기간의 배정(저장됨)에 친구가 들어가 있다 — 지금은 따라갈 수 있다
-    const current = (await (await a.client.get('/api/streets/photo')).json()) as { id: string };
-    const prev = streetAssignmentId('photo', previousPeriod(new Date()).key);
-    const [row] = await db.select().from(streetAssignments).where(eq(streetAssignments.id, current.id));
-    await db.insert(streetAssignments).values({ ...row!, id: prev, periodStart: previousPeriod(new Date()).start, periodEnd: previousPeriod(new Date()).end });
-    const ca = await connect(a.client);
-    const cb = await connect(b.client);
-    await ca.enter({ kind: 'street', assignmentId: prev }, { x: 0, z: 3, yaw: 0 });
-    await cb.enter(PLAZA);
-    expect((await friendsOf(b.client)).friends[0]!.place).toMatchObject({ kind: 'street', label: '사진 거리', followable: true, blocked: null });
-
-    // 한 기간(6시간)이 더 지났다: 친구는 그 Room 에 그대로 있지만(D-146) 그 배정으로는 새로 들어갈 수 없다
-    shiftMs = 6 * 3600_000;
-    const place = (await friendsOf(b.client)).friends[0]!.place;
-    expect(place).toMatchObject({ kind: 'street', label: '사진 거리', channel: 1, followable: false, blocked: 'stale', room: null });
+    // 목록: 어느 거리·채널인지는 보이지만 따라갈 수 없다
+    expect((await friendsOf(b.client)).friends[0]!.place).toMatchObject({ kind: 'street', label: '사진 거리', channel: 1, followable: false, blocked: 'street', room: null });
     const res = await b.client.post(`/api/friends/${fid}/follow`);
     expect(res.status).toBe(409);
-    expect(await errorCode(res)).toBe('PLACE_EXPIRED');
-    // 그 친구가 나를 그 Room 으로 부를 수도 없다 (비공개 전시관이라는 엉뚱한 안내가 아니다)
+    expect(await errorCode(res)).toBe('FRIEND_IN_STREET');
+    // 거리에 있는 가람이 나래를 부를 수도 없다
     const inv = await a.client.post(`/api/friends/${fid}/invite`);
     expect(inv.status).toBe(409);
-    expect(await errorCode(inv)).toBe('INVITE_PLACE_EXPIRED');
-    // 나는 있던 곳에 그대로
+    expect(await errorCode(inv)).toBe('INVITE_IN_STREET');
     expect(channelOf(b.id)).toBe('plaza#1');
 
-    // 친구가 지금 기간의 거리에 다시 들어오면 정상으로 따라간다
-    // (API 의 배정은 실제 시각으로 정해지므로 시험 시각의 지금 기간 배정을 저장해 둔다)
-    const period = discoveryPeriod(new Date(Date.now() + shiftMs));
-    const fresh = streetAssignmentId('photo', period.key);
-    await db.insert(streetAssignments).values({ ...row!, id: fresh, periodStart: period.start, periodEnd: period.end }).onConflictDoNothing();
-    await ca.enter({ kind: 'street', assignmentId: fresh }, { x: 0, z: 3, yaw: 0 });
-    expect((await friendsOf(b.client)).friends[0]!.place).toMatchObject({ followable: true, blocked: null, room: { kind: 'street', assignmentId: fresh } });
+    // 가람이 전시관에 들어가면 같이 관람하기(그 전시관·그 채널)
+    const owner = await member('주인', 'owner5');
+    const g = await createGallery(owner.client, { title: '거리에서 들어간 전시관' });
+    await owner.client.upload(g.id, await makeImage('png'), { title: '하나' });
+    await ca.enter({ kind: 'gallery', galleryId: g.id }, { x: 0, z: 8, yaw: Math.PI });
+    expect((await friendsOf(b.client)).friends[0]!.place).toMatchObject({ kind: 'gallery', label: '거리에서 들어간 전시관', followable: true, blocked: null });
     const t = await follow(b.client, fid);
-    const w = await cb.enter(t.room, { ticket: t.ticket, x: 0, z: 3, yaw: 0 });
-    expect(w.room).toBe(`street:${fresh}`);
+    const w = await cb.enter(t.room, { ticket: t.ticket, x: 0, z: 8, yaw: Math.PI });
+    expect(w.room).toBe(`gallery:${g.id}`);
     expect(channelOf(b.id)).toBe(channelOf(a.id));
   });
 

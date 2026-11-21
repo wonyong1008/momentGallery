@@ -2294,6 +2294,10 @@ strong > .curator-badge {
 .friend-name em.together {
   color: var(--brand);
 }
+.friend-name em.hint {
+  color: var(--muted);
+  font-size: 12px;
+}
 .friend-name em.warn {
   color: var(--warm);
 }

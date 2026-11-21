@@ -271,7 +271,7 @@ function FriendRow({ f }: { f: FriendDto }) {
         </em>
         {together && <em className="together">지금 같은 채널에 함께 있습니다</em>}
         {place && place.blocked === 'full' && <em className="warn">그 채널이 가득 찼습니다</em>}
-        {place && place.blocked === 'stale' && <em className="warn">지난 배정의 거리라 따라갈 수 없습니다. 친구가 거리에 다시 들어오면 따라갈 수 있습니다</em>}
+        {place && place.blocked === 'street' && <em className="hint">전시 거리는 사람마다 보이는 건물이 달라 따라가지 않아요. 친구가 전시관에 들어가면 같이 관람할 수 있습니다</em>}
         {err && (
           <em className="form-error" role="alert">
             {err}
@@ -281,8 +281,8 @@ function FriendRow({ f }: { f: FriendDto }) {
       </span>
       <span className="friend-actions">
         {f.online && place?.followable && !together && (
-          <button type="button" className="primary" disabled={joining} onClick={() => void follow()}>
-            따라가기
+          <button type="button" className="primary" disabled={joining} onClick={() => void follow()} title={place.kind === 'gallery' ? '친구가 관람 중인 전시관의 같은 채널로 들어갑니다' : '친구가 있는 광장 채널로 갑니다'}>
+            {place.kind === 'gallery' ? '같이 관람하기' : '따라가기'}
           </button>
         )}
         {f.online && place && !place.followable && place.blocked === 'full' && (
@@ -297,7 +297,7 @@ function FriendRow({ f }: { f: FriendDto }) {
             )}
           </>
         )}
-        {f.online && inRoom && !together && (
+        {f.online && inRoom && !together && !myRoom?.startsWith('street:') && (
           <button type="button" onClick={() => void invite()} title="지금 내가 있는 채널로 초대합니다">
             초대
           </button>

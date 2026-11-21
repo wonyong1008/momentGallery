@@ -3,7 +3,7 @@
 import { STREET_DIMS, STREET_LOT_COUNT, streetBenches, type DiscoveryReason } from '@gallery-town/shared';
 import { streetLots, streetPlan } from '../../data/streets';
 import type { CategoryId, Gallery } from '../../data/types';
-import { benchSeats, BUILDING, facadeColliders, facadeSpots, link, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
+import { benchSeats, BUILDING, facadeSpots, sharedFacadeColliders, link, type NpcSpot, type SceneLayout, type Spawn, type Waypoint } from './common';
 
 // 거리의 치수는 packages/shared 의 공간 정의에 있다 — 서버가 실시간 이동을 검증할 때 같은 값을 쓴다 (D-140)
 export const STREET = { halfWidth: STREET_DIMS.halfWidth, minZ: STREET_DIMS.minZ, maxZ: STREET_DIMS.maxZ, lotCount: STREET_LOT_COUNT, lotSpacing: STREET_DIMS.lotSpacing, firstLotZ: STREET_DIMS.firstLotZ };
@@ -25,8 +25,10 @@ export interface StreetLot {
 }
 
 export interface StreetLayout extends SceneLayout {
-  /** 이 구성을 정한 배정 ID (같은 ID 를 받은 사람은 같은 건물을 본다) */
-  assignmentId: string;
+  /** 실시간 Room 키 (`<주제>:<기간>`, 구성과 무관). 받는 중·예시 구성이면 null */
+  room: string | null;
+  /** 서버가 준 방문 구성의 ID (받는 중·예시면 null) */
+  visitId: string | null;
   lots: StreetLot[];
   /** 광장으로 돌아가는 게이트 위치 */
   exitGate: { x: number; z: number };
@@ -107,13 +109,15 @@ export function buildStreetLayout(category: CategoryId): StreetLayout {
         .filter((l) => l.gallery)
         .map((l) => ({ type: 'box' as const, x: l.x, z: l.z, hw: BUILDING.width / 2, hd: BUILDING.depth / 2, rot: l.rotY })),
       // 건물 앞의 기둥·화분·입간판: 길 안쪽까지 나와 있으므로 지나가지 못하게 한다.
-      ...lots.filter((l) => l.gallery).flatMap((l) => facadeColliders(l, l.gallery!.exterior)),
+      // 사람마다 다른 전시관(양식)이 서므로 세 양식의 소품 자리를 모두 막는다 (D-170)
+      ...lots.filter((l) => l.gallery).flatMap((l) => sharedFacadeColliders(l)),
       ...benches.map((b) => ({ type: 'box' as const, x: b.x, z: b.z, hw: 1.1, hd: 0.45, rot: b.rotY, low: true })),
     ],
     waypoints,
     defaultSpawn: { x: 0, z: 3, yaw: 0 },
     lots,
-    assignmentId: streetPlan(category).id,
+    room: streetPlan(category)?.room ?? null,
+    visitId: streetPlan(category)?.visitId ?? null,
     exitGate: { x: 0, z: -2 },
     benches,
   };

@@ -1,10 +1,13 @@
-// 전시 거리의 부지 배정. 서버가 (주제, 기간)마다 정해 둔 것을 받아 기간이 끝날 때까지 그대로 쓴다 (D-100).
-// 같은 배정 ID 를 받은 사람은 같은 건물을 보고, 거리에 들어와 있는 동안 건물이 바뀌지 않는다.
-// 서버에 닿지 않으면 번들된 예시(큐레이터 전시관)로 같은 규칙(packages/shared 의 assignStreet)을 돌린다.
-import { assignStreet, discoveryPeriod, STREET_LOT_COUNT, streetAssignmentId, type DiscoveryReason, type StreetAssignmentDto } from '@gallery-town/shared';
+// 전시 거리의 건물 구성 (D-170, 0.17.3). 거리에 **들어올 때마다**(새로 고침 포함) 서버가 그 사람에게 새로 뽑아 준 8채를 그린다 —
+// 같은 거리·같은 채널의 다른 사람과 달라도 된다(건물 자리·문·충돌은 부지 번호로 정해져 같다).
+// - 거리에 있는 동안에는 바꾸지 않는다. 실시간 연결이 끊겼다 이어져도(재연결) 그대로다 — 구성은 이 탭의 메모리에 있다.
+// - 이 거리에서 전시관에 들어갔다가 30분 안에 돌아오면 같은 구성을 이어 쓴다(방금 본 거리가 사라지지 않게).
+// - 실시간 Room 은 구성과 무관한 `street:<주제>:<기간>` (서버가 응답의 room 으로 준다). 같은 거리의 사람끼리 만난다.
+// - 서버에 닿지 않으면 번들된 예시(큐레이터 전시관)로 같은 규칙(drawStreetVisit)을 돌린다 — Room 은 없다.
+import { discoveryPeriod, drawStreetVisit, parseStreetAssignmentId, STREET_LOT_COUNT, streetAssignmentId, type DiscoveryReason, type StreetVisitDto } from '@gallery-town/shared';
 import { api } from '../api/client';
 import { useGame } from '../store';
-import { exampleGalleries, upsertGalleries } from './galleries';
+import { exampleGalleries, removeGallery, upsertGalleries } from './galleries';
 import type { CategoryId, Gallery } from './types';
 
 export interface StreetLotGallery {
@@ -14,140 +17,171 @@ export interface StreetLotGallery {
 }
 
 export interface StreetPlan {
-  /** 배정 ID. 예시 데이터로 만든 것은 `example:` 로 시작한다 */
-  id: string;
-  /** 이 배정이 끝나는 시각 (ms) */
-  until: number;
+  /** 서버가 준 방문 구성의 ID (노출을 알릴 때). 예시로 만든 것은 null */
+  visitId: string | null;
+  /** 실시간 Room 키 (`<주제>:<기간>`). 예시면 null (Room 에 들어가지 않는다) */
+  room: string | null;
   lots: StreetLotGallery[];
-  /**
-   * 친구를 따라가려고 받아 둔 배정이면, 이 시각까지는 기간이 지났어도 새로 받지 않는다 (0.16.1).
-   * 친구가 6시간 경계를 넘겨 앞 기간의 배정에 남아 있을 때, 거리 장면이 뜨며 지금 기간의 배정으로 바뀌면 다른 Room 에 들어가게 된다
-   */
-  pinnedUntil?: number;
 }
 
-/** 친구의 배정을 붙들어 두는 시간: 장면을 옮겨 그 거리에 들어갈 때까지. 들어간 뒤에는 거리에 있는 동안 배정을 바꾸지 않는다 (D-139) */
-const PIN_MS = 60_000;
-const pinned = (plan: StreetPlan | undefined): plan is StreetPlan => Boolean(plan?.pinnedUntil && plan.pinnedUntil > Date.now());
+/** 전시관에 들어갔다 돌아왔을 때 같은 구성을 이어 쓰는 시간 */
+export const STREET_RETURN_MS = 30 * 60_000;
 
 const cache = new Map<CategoryId, StreetPlan>();
 const loading = new Map<CategoryId, Promise<StreetPlan | null>>();
+/** 이 거리에서 전시관에 들어갔다: 이 시각까지 돌아오면 같은 구성 */
+const returning = new Map<CategoryId, number>();
+/** 마지막으로 거리에 들어온 시각 (같은 입장의 중복 호출을 알아본다) */
+const lastEnter = new Map<CategoryId, number>();
+const SAME_ENTRY_MS = 1500;
 
-/** 예시(번들된 큐레이터 전시관)로 만든 배정 */
-function examplePlan(category: CategoryId, now = new Date()): StreetPlan {
-  const period = discoveryPeriod(now);
+const bump = () => useGame.getState().bumpData();
+
+/** 예시(번들된 큐레이터 전시관)로 만든 구성 — 들어올 때마다 다르다 */
+function examplePlan(category: CategoryId): StreetPlan {
   const galleries = exampleGalleries().filter((g) => g.category === category);
-  const plan = assignStreet(
-    galleries.map((g) => ({ id: g.id, isOperator: g.isOperator, publishedAt: g.publishedAt, artworkCount: g.artworks.length, visits: 0, impressions: 0 })),
-    { seed: streetAssignmentId(category, period.key), now: period.start },
-  );
+  const lots = drawStreetVisit({
+    candidates: galleries.map((g) => ({ id: g.id, isOperator: g.isOperator, publishedAt: g.publishedAt, artworkCount: g.artworks.length, visits: 0, impressions: 0 })),
+    seed: `example:${category}:${Math.random()}`,
+    now: new Date(),
+  });
   const byId = new Map(galleries.map((g) => [g.id, g]));
-  return { id: `example:${category}:${period.key}`, until: period.end.getTime(), lots: plan.lots.map((l) => ({ index: l.index, reason: l.reason, gallery: byId.get(l.galleryId)! })) };
+  return { visitId: null, room: null, lots: lots.map((l) => ({ index: l.index, reason: l.reason, gallery: byId.get(l.galleryId)! })) };
 }
 
-const fromDto = (dto: StreetAssignmentDto): StreetPlan => ({ id: dto.id, until: Date.parse(dto.periodEnd), lots: dto.lots.map((l) => ({ index: l.index, reason: l.reason, gallery: l.gallery })) });
-
-/**
- * 그 거리의 지금 배정. 받아 둔 것이 있으면 그것(기간이 지나도 거리에 있는 동안에는 그대로 — 새로 들어올 때 다시 받는다),
- * 없으면 예시로 만든 배정. 서버의 배정은 loadStreet 로 받는다.
- */
-export function streetPlan(category: CategoryId): StreetPlan {
-  return cache.get(category) ?? examplePlan(category);
+/** 그 거리를 예시 구성으로 둔다 (서버에 닿지 않을 때, 그리고 서버 없이 거리 배치를 시험할 때) */
+export function showExampleStreet(category: CategoryId): StreetPlan {
+  const plan = examplePlan(category);
+  cache.set(category, plan);
+  bump();
+  return plan;
 }
 
-/** 그 거리의 부지별 전시관 (부지 번호 → 전시관). 빈 부지는 null */
+const fromDto = (dto: StreetVisitDto): StreetPlan => ({ visitId: dto.visitId, room: dto.room, lots: dto.lots.map((l) => ({ index: l.index, reason: l.reason, gallery: l.gallery })) });
+
+/** 그 거리의 지금 구성. 받는 중이면 null (부지는 비어 보인다) */
+export function streetPlan(category: CategoryId): StreetPlan | null {
+  return cache.get(category) ?? null;
+}
+
+/** 그 거리의 부지별 전시관 (부지 번호 → 전시관). 빈 부지·받는 중은 null */
 export function streetLots(category: CategoryId): (StreetLotGallery | null)[] {
   const plan = streetPlan(category);
-  return Array.from({ length: STREET_LOT_COUNT }, (_, i) => plan.lots.find((l) => l.index === i) ?? null);
+  return Array.from({ length: STREET_LOT_COUNT }, (_, i) => plan?.lots.find((l) => l.index === i) ?? null);
 }
 
-/**
- * 서버에서 지금 기간의 배정을 받는다. 받아 둔 것이 아직 유효하면 다시 받지 않는다 (force 면 다시 받는다).
- * 실패하면 null (예시 배정을 그대로 쓴다).
- */
-export function loadStreet(category: CategoryId, opts: { force?: boolean } = {}): Promise<StreetPlan | null> {
-  const cached = cache.get(category);
-  if (!opts.force && cached && !cached.id.startsWith('example:') && (cached.until > Date.now() || pinned(cached))) return Promise.resolve(cached);
+function fetchVisit(category: CategoryId): Promise<StreetPlan | null> {
   const pending = loading.get(category);
   if (pending) return pending;
   const p = api
-    .street(category)
+    .streetVisit(category)
     .then((dto) => {
-      // 받는 사이에 친구의 배정을 붙들어 두었으면 그것을 덮어쓰지 않는다
-      const held = cache.get(category);
-      if (!opts.force && pinned(held)) return held;
       const plan = fromDto(dto);
       cache.set(category, plan);
       upsertGalleries(dto.lots.map((l) => l.gallery));
-      useGame.getState().bumpData();
+      bump();
       return plan;
     })
-    .catch(() => null)
+    .catch(() => {
+      // 서버에 닿지 않으면 예시 구성 (거리에 있는 동안 그대로)
+      if (!cache.has(category)) showExampleStreet(category);
+      return null;
+    })
     .finally(() => loading.delete(category));
   loading.set(category, p);
   return p;
 }
 
-/** 거리에 들어가 건물을 본 것을 서버에 알린다 (실제 노출). 예시 배정이면 아무것도 하지 않는다 */
-export function reportStreetView(plan: StreetPlan): void {
-  if (plan.id.startsWith('example:')) return;
-  void api.streetViewed(plan.id).catch(() => {});
+/**
+ * 거리에 들어올 때 부른다: 이 거리에서 전시관에 들어갔다 30분 안에 돌아온 것이면 같은 구성을 이어 쓰고, 아니면 새 구성을 받는다.
+ * 받는 동안 부지는 비어 있다 (이전 구성이 잠깐 보였다 바뀌지 않게).
+ */
+export function enterStreet(category: CategoryId): Promise<StreetPlan | null> {
+  // 같은 입장에서 곧바로 다시 불리면(React 개발 모드의 effect 두 번 실행) 방금 정한 구성을 그대로 — 두 번째 호출이
+  // "돌아옴" 표시를 이미 쓴 뒤라 새 구성을 받아 버리는 일이 있었다
+  const last = lastEnter.get(category);
+  lastEnter.set(category, Date.now());
+  if (last !== undefined && Date.now() - last < SAME_ENTRY_MS) {
+    const now = cache.get(category);
+    if (now) return Promise.resolve(now);
+    if (loading.has(category)) return loading.get(category)!;
+  }
+  const back = returning.get(category);
+  returning.delete(category);
+  const cached = cache.get(category);
+  if (cached && back !== undefined && back > Date.now()) return Promise.resolve(cached);
+  // 같은 입장에서 두 번 불려도(React 개발 모드의 effect 두 번 실행) 한 번만 받는다
+  if (loading.has(category)) return loading.get(category)!;
+  if (cached) {
+    cache.delete(category);
+    bump();
+  }
+  return fetchVisit(category);
 }
 
-/** 기간이 지난 배정을 버린다 (거리에 새로 들어올 때 새 배정을 받게) */
-export function dropExpiredStreets(now = Date.now()): void {
-  for (const [category, plan] of cache) if (plan.until <= now) cache.delete(category);
+/** 이 거리에서 전시관에 들어간다 — 30분 안에 돌아오면 같은 구성 */
+export function leaveStreetForGallery(category: CategoryId): void {
+  returning.set(category, Date.now() + STREET_RETURN_MS);
+}
+
+/** 거리에 들어가 건물을 본 것을 서버에 알린다 (실제 노출, 한 방문에 한 번). 예시 구성이면 아무것도 하지 않는다 */
+export function reportStreetView(plan: StreetPlan | null): void {
+  if (!plan?.visitId) return;
+  void api.streetVisitViewed(plan.visitId).catch(() => {});
 }
 
 /**
- * 받아 둔 배정을 버리고 (예: 내 전시관의 공개 범위·주제를 바꾼 뒤) 다시 받는다.
- * 서버의 배정은 그대로이고, 비공개가 된 전시관의 자리는 서버가 예비 후보로 채워 준다.
+ * 내 전시관의 공개 범위·주제를 바꾼 뒤: 돌아올 때 이어 쓰지 않고 새 구성을 받게 한다 (지금 거리에 있는 동안의 화면은 그대로).
  */
 export function refreshStreets(categories: readonly CategoryId[]): void {
-  for (const c of categories) {
-    cache.delete(c);
-    void loadStreet(c, { force: true });
-  }
-}
-
-const refused = new Set<string>();
-
-/**
- * 서버가 그 배정의 Room 을 받지 않았다 (D-146): 거리에 두 기간(12시간) 넘게 머문 뒤 연결이 끊겨 다시 이으려 한 경우다.
- * 그 배정으로는 다른 사람과 만날 수 없으므로 지금 기간의 배정을 다시 받는다 — 건물이 새 배정으로 바뀌고 그 Room 에 들어간다.
- * (거리에 있는 동안 건물을 바꾸지 않는다는 규칙의 하나뿐인 예외다. 연결이 이어져 있는 동안에는 일어나지 않는다.)
- * 같은 배정으로 되풀이하지 않는다.
- */
-export function streetRefused(assignmentId: string): void {
-  if (refused.has(assignmentId)) return;
-  refused.add(assignmentId);
-  for (const [category, plan] of cache) if (plan.id === assignmentId) void loadStreet(category, { force: true });
+  for (const c of categories) returning.delete(c);
 }
 
 /**
- * 친구를 따라 그 거리에 들어갈 때: 친구가 보고 있는 배정(앞 기간의 것일 수 있다)을 받아 그 거리의 배정으로 쓴다 (D-155).
- * 같은 배정이어야 같은 Room 이고 같은 건물이 선다. 받은 배정은 잠깐 붙들어 둔다(`pinnedUntil`) — 거리 장면이 뜨며 부르는
- * `loadStreet` 가 "기간이 지났다"고 지금 기간의 배정으로 바꾸면 친구와 다른 Room 에 들어가게 된다 (0.16.1).
+ * 서버가 그 거리 Room 을 받지 않았다 (D-146): 거리에 두 기간(12시간) 넘게 머문 뒤 연결이 끊겨 다시 이으려 한 경우다.
+ * 건물 구성은 Room 과 무관하므로 그대로 두고 Room 키만 지금 기간의 것으로 바꿔 다시 들어간다 (0.17.3 — 전에는 건물도 바뀌었다).
  */
-export async function pinStreet(category: CategoryId, assignmentId: string): Promise<boolean> {
-  const cached = cache.get(category);
-  if (cached?.id === assignmentId) {
-    // 이미 같은 배정을 보고 있다: 기간이 지난 것이어도 들어갈 때까지 붙들어 둔다
-    cached.pinnedUntil = Date.now() + PIN_MS;
-    return true;
-  }
-  try {
-    const dto = await api.streetAssignment(assignmentId);
-    cache.set(category, { ...fromDto(dto), pinnedUntil: Date.now() + PIN_MS });
-    upsertGalleries(dto.lots.map((l) => l.gallery));
-    useGame.getState().bumpData();
-    return true;
-  } catch {
-    return false;
+export function streetRefused(roomKey: string): void {
+  const category = parseStreetAssignmentId(roomKey)?.category as CategoryId | undefined;
+  if (!category) return;
+  const plan = cache.get(category);
+  if (!plan || plan.room !== roomKey) return;
+  const fresh = streetAssignmentId(category, discoveryPeriod(new Date()).key);
+  if (fresh === roomKey) return;
+  cache.set(category, { ...plan, room: fresh });
+  bump();
+}
+
+/**
+ * 친구 관계가 바뀌었거나(끊기·차단) 로그아웃했을 때: 지금 구성에 서 있는 **친구 공개** 전시관 가운데 더는 볼 수 없는 것을 내린다.
+ * 서버에 그 방문 구성을 다시 물어(서버가 지금 권한으로 거른다) 빠진 것만 지운다 — 나머지 건물은 그대로(거리에 있는 동안 바꾸지 않는다).
+ * 서버가 그 구성을 모르면(재시작·로그아웃으로 다른 사람이 됨) 친구 공개 전시관을 모두 내린다. 지운 전시관은 이 탭의 목록에서도 뺀다.
+ */
+export async function recheckStreets(): Promise<void> {
+  for (const [category, plan] of [...cache]) {
+    if (!plan.lots.some((l) => l.gallery.visibility === 'friends')) continue;
+    let keep: Set<string>;
+    try {
+      if (!plan.visitId) throw new Error('example');
+      const dto = await api.streetVisitAgain(plan.visitId);
+      keep = new Set(dto.lots.map((l) => l.gallery.id));
+    } catch {
+      keep = new Set(plan.lots.filter((l) => l.gallery.visibility !== 'friends').map((l) => l.gallery.id));
+    }
+    const gone = plan.lots.filter((l) => !keep.has(l.gallery.id));
+    if (!gone.length) continue;
+    cache.set(category, { ...plan, lots: plan.lots.filter((l) => keep.has(l.gallery.id)) });
+    for (const l of gone) removeGallery(l.gallery.id);
+    bump();
   }
 }
 
-/** 시작할 때 모든 거리의 배정을 미리 받아 둔다 (거리에 들어갈 때 건물이 바로 서도록) */
-export function prefetchStreets(categories: readonly CategoryId[]): void {
-  for (const c of categories) void loadStreet(c);
+// 개발 모드 콘솔: `__streets.plan('photo')` 로 지금 그 거리의 구성(visitId·room·부지별 전시관)을 본다
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as { __streets: unknown }).__streets = {
+    plan: (category: CategoryId) => {
+      const p = cache.get(category);
+      return p && { visitId: p.visitId, room: p.room, lots: p.lots.map((l) => ({ index: l.index, reason: l.reason, id: l.gallery.id, title: l.gallery.title, visibility: l.gallery.visibility })) };
+    },
+  };
 }

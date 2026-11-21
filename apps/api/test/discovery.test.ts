@@ -198,14 +198,7 @@ describe('거리 부지 배정', () => {
     expect(filled.reason).toBe('curator');
     expect(b.lots.map((l) => l.gallery.id)).toEqual(a.lots.map((l) => l.gallery.id));
   });
-
-  it('광장의 대표 전시관은 주제마다 지금 거리 배정의 첫 부지다', async () => {
-    await curatorGalleries('photo', 2);
-    await curatorGalleries('travel', 2);
-    const plaza = await json<{ galleries: GalleryDto[] }>(await anon().get('/api/plaza'));
-    expect(plaza.galleries.map((g) => g.category)).toEqual(['photo', 'travel']);
-    expect(plaza.galleries[0]!.id).toBe((await street(anon(), 'photo')).lots[0]!.gallery.id);
-  });
+  // 광장의 대표 전시관은 0.17.3 부터 사람마다·요청마다 새로 고른다 — test/recommend.test.ts
 });
 
 describe('탐색 목록·검색', () => {

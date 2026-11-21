@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { noteInterest } from '../data/interests';
-import { loadStreet, reportStreetView, streetPlan } from '../data/streets';
+import { enterStreet, leaveStreetForGallery, reportStreetView, streetPlan } from '../data/streets';
 import type { Category } from '../data/types';
 import { enterGallery, goTo, spawnFor } from '../game/nav';
 import { plazaLayout } from '../game/layouts/plazaLayout';
@@ -25,20 +25,19 @@ export function StreetScene({ category }: { category: Category }) {
   const dataVersion = useGame((s) => s.dataVersion);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const layout = useMemo(() => buildStreetLayout(category.id), [category.id, dataVersion]);
-  // 실시간: 지금 보고 있는 **거리 배정**의 Room 에 들어가 있는다 (D-139). 같은 Room 의 사람은 같은 건물을 본다 —
-  // 6시간 기간이 바뀌어도 거리에 있는 동안에는 보던 배정(과 그 Room)에 남고, 새로 들어오는 사람은 새 배정의 Room 으로 간다.
-  // 예시 배정(서버에 닿지 않음)에는 Room 이 없다.
-  const assignmentId = layout.assignmentId;
-  usePresenceRoom(useMemo(() => (assignmentId.startsWith('example:') ? null : { kind: 'street' as const, assignmentId }), [assignmentId]));
-  // 들어올 때 서버의 지금 배정을 받는다 (받아 둔 것이 유효하면 그대로). 거리에 있는 동안에는 건물이 바뀌지 않는다.
+  // 실시간: 이 거리의 Room(구성과 무관한 `<주제>:<기간>`, D-170)에 들어가 있는다. 건물은 사람마다 달라도 같은 거리의 사람끼리 만난다.
+  // 거리에 있는 동안에는 보던 Room 에 남는다 (기간이 바뀌어도, D-139). 예시 구성(서버에 닿지 않음)에는 Room 이 없다.
+  const room = layout.room;
+  usePresenceRoom(useMemo(() => (room ? { kind: 'street' as const, assignmentId: room } : null), [room]));
+  // 들어올 때 이 사람의 새 구성을 받는다 (전시관에서 바로 돌아온 것이면 이어 쓴다). 거리에 있는 동안에는 바뀌지 않는다.
   useEffect(() => {
     noteInterest(category.id);
-    void loadStreet(category.id);
+    void enterStreet(category.id);
   }, [category.id]);
-  // 서버가 정한 배정의 건물을 실제로 보게 되면 한 번 알린다 (노출 수). 같은 배정을 다시 봐도 서버가 한 번만 센다.
+  // 받은 구성의 건물을 실제로 보게 되면 한 번 알린다 (노출 수 — 서버가 준 구성의 전시관만, 한 방문에 한 번)
   useEffect(() => {
     reportStreetView(streetPlan(category.id));
-  }, [category.id, layout.assignmentId]);
+  }, [category.id, layout.visitId]);
   // 시작 위치는 장면에 들어올 때 한 번만 정한다 (목록이 갱신되어도 캐릭터가 제자리로 돌아가지 않게).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const spawn = useMemo(() => spawnFor(path, layout.defaultSpawn), [path]);
@@ -64,7 +63,11 @@ export function StreetScene({ category }: { category: Category }) {
           x: l.door.x,
           z: l.door.z,
           radius: 3,
-          action: () => enterGallery(l.gallery!.id, { path, spawn: l.spawn }),
+          action: () => {
+            // 30분 안에 돌아오면 같은 구성 (방금 본 거리가 사라지지 않게)
+            leaveStreetForGallery(category.id);
+            enterGallery(l.gallery!.id, { path, spawn: l.spawn });
+          },
         })),
     ];
   }, [layout, category.id, path]);

@@ -33,13 +33,13 @@ const DAY_MS = 86_400_000;
 const dayOf = (d: Date): string => statsDay(d);
 
 /** 발견 대상: 전체 공개이고 (정상 공개) 작품이 한 점 이상 걸린 전시관 (D-099). 숨긴 작품만 있는 전시관은 빠진다 */
-const hasArtworks = sql<boolean>`exists (select 1 from ${artworks} where ${artworks.galleryId} = ${galleries.id} and ${visibleArtworkSql})`;
+export const hasArtworks = sql<boolean>`exists (select 1 from ${artworks} where ${artworks.galleryId} = ${galleries.id} and ${visibleArtworkSql})`;
 export const discoverable: SQL = and(eq(galleries.visibility, 'public'), hasArtworks)!;
 
 type Candidate = DiscoveryCandidate & { category: CategoryId };
 
 /** 조건에 맞는 발견 후보와 최근 노출·방문 수 */
-async function loadCandidates(where: SQL | undefined, now: Date): Promise<Candidate[]> {
+export async function loadCandidates(where: SQL | undefined, now: Date): Promise<Candidate[]> {
   const impressionsSince = dayOf(new Date(now.getTime() - DISCOVERY_SETTINGS.impressionWindowDays * DAY_MS));
   const visitsSince = dayOf(new Date(now.getTime() - DISCOVERY_SETTINGS.visitWindowDays * DAY_MS));
   const rows = await db
@@ -77,7 +77,7 @@ export const toSummary = (g: GalleryDto): GallerySummaryDto => ({
 });
 
 /** ID 순서대로 전시관을 불러온다 (없는 것은 빠진다) */
-async function galleriesByIds(ids: readonly string[]): Promise<GalleryDto[]> {
+export async function galleriesByIds(ids: readonly string[]): Promise<GalleryDto[]> {
   if (ids.length === 0) return [];
   const list = await loadGalleries(inArray(galleries.id, [...ids]));
   const byId = new Map(list.map((g) => [g.id, g]));
@@ -140,16 +140,6 @@ function discoveryPeriodOfKey(key: string): { start: Date; end: Date } {
 
 /** 지금 기간의 거리 배정 */
 export const currentStreetAssignment = (category: CategoryId, now = new Date()) => streetAssignment(streetAssignmentId(category, discoveryPeriod(now).key), now);
-
-/** 광장의 대표 전시관: 주제마다 지금 거리 배정의 첫 부지 (거리와 같은 공유 결과) */
-export async function plazaGalleries(now = new Date()): Promise<GalleryDto[]> {
-  const out: GalleryDto[] = [];
-  for (const category of CATEGORY_SLUGS) {
-    const first = (await currentStreetAssignment(category, now)).lots[0];
-    if (first) out.push(first.gallery);
-  }
-  return out;
-}
 
 // ── 탐색 목록 ────────────────────────────────────────────
 export async function discoverySections(topics: readonly CategoryId[], now = new Date()): Promise<DiscoveryDto> {

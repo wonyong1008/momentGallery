@@ -325,6 +325,22 @@ export interface StreetAssignmentDto {
   lots: { index: number; reason: DiscoveryReason; gallery: GalleryDto }[];
 }
 
+/**
+ * 거리 한 번의 방문 구성 (D-170). 거리에 들어올 때마다(새로 고침 포함) 서버가 그 사람에게 새로 뽑아 준다 —
+ * 같은 거리·같은 채널의 다른 사람과 달라도 된다. 브라우저는 그 거리에 있는 동안 그대로 그린다.
+ */
+export interface StreetVisitDto {
+  /** 이 방문의 ID — 실제로 거리에 들어가 건물을 본 것을 알릴 때 쓴다 (추측할 수 없는 값, 서버 메모리에 2시간) */
+  visitId: string;
+  category: CategoryId;
+  /**
+   * 이 거리의 실시간 Room 키 (`RoomTarget` 의 assignmentId 자리, `<주제>:<기간>`). **건물 구성과 무관**하고 같은 기간·같은 주제면
+   * 누구나 같다 — 건물이 사람마다 달라도 같은 거리의 사람끼리 만난다
+   */
+  room: string;
+  lots: { index: number; reason: DiscoveryReason; gallery: GalleryDto }[];
+}
+
 /** 탐색 패널의 추천 목록들 */
 export interface DiscoveryDto {
   periodKey: string;

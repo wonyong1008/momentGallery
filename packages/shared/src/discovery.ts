@@ -12,7 +12,7 @@
 /** 거리의 부지 수 (apps/web 의 STREET.lotCount 와 같아야 한다 — 테스트가 확인한다) */
 export const STREET_LOT_COUNT = 8;
 
-export const DISCOVERY_REASONS = ['featured', 'new', 'discover', 'curator'] as const;
+export const DISCOVERY_REASONS = ['featured', 'new', 'discover', 'curator', 'friends'] as const;
 export type DiscoveryReason = (typeof DISCOVERY_REASONS)[number];
 
 /** 사용자에게 보여 주는 유형 이름 (거리 입간판·탐색 목록의 표시) */
@@ -21,10 +21,11 @@ export const DISCOVERY_REASON_NAMES: Record<DiscoveryReason, string> = {
   new: '새로 공개',
   discover: '새롭게 발견',
   curator: '큐레이터 전시',
+  friends: '친구 전시',
 };
 
 /** 거리 하나의 유형별 몫 (합이 부지 수). 바꾸기 쉽도록 한 곳에 둔다 */
-export const STREET_MIX: Readonly<Record<DiscoveryReason, number>> = { featured: 2, new: 2, discover: 2, curator: 2 };
+export const STREET_MIX: Readonly<Record<DiscoveryReason, number>> = { featured: 2, new: 2, discover: 2, curator: 2, friends: 0 };
 
 /** 부지를 채우는 순서: 거리 입구 쪽 두 부지에 추천과 새 전시가 서도록 유형을 번갈아 놓는다 */
 const LOT_ORDER: readonly DiscoveryReason[] = ['featured', 'new', 'curator', 'discover'];
@@ -131,7 +132,7 @@ function byFewestImpressions(seed: string, recent: ReadonlySet<string>) {
  * 유형별 후보 줄. 회원 전시관만 추천·새 전시·발견에 들어가고, 큐레이터 전시관은 큐레이터 줄에만 들어간다.
  * 작품이 없는 전시관은 어느 줄에도 넣지 않는다.
  */
-export function discoveryPools(candidates: readonly DiscoveryCandidate[], opts: { seed: string; now: Date; recent?: ReadonlySet<string> }): Record<DiscoveryReason, string[]> {
+export function discoveryPools(candidates: readonly DiscoveryCandidate[], opts: { seed: string; now: Date; recent?: ReadonlySet<string> }): Record<Exclude<DiscoveryReason, 'friends'>, string[]> {
   const recent = opts.recent ?? new Set<string>();
   const shown = candidates.filter((c) => c.artworkCount > 0);
   const members = shown.filter((c) => !c.isOperator);
@@ -156,7 +157,7 @@ export function assignStreet(
   const mix = opts.mix ?? STREET_MIX;
   const pools = discoveryPools(candidates, opts);
   const used = new Set<string>();
-  const picked: Record<DiscoveryReason, string[]> = { featured: [], new: [], discover: [], curator: [] };
+  const picked: Record<DiscoveryReason, string[]> = { featured: [], new: [], discover: [], curator: [], friends: [] };
   const take = (reason: DiscoveryReason, from: readonly string[], count: number) => {
     for (const id of from) {
       if (picked.featured.length + picked.new.length + picked.discover.length + picked.curator.length >= lots || count <= 0) return;
@@ -259,4 +260,132 @@ export function topInterests(counts: Readonly<Record<string, number>>, max = 2, 
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
     .slice(0, max)
     .map(([k]) => k);
+}
+
+// ── v2: 방문마다 달라지는 혼합 추천 (D-170, 0.17.3) ─────────────
+// 거리에 들어올 때마다(새로 고침 포함) 그 사람의 8채를 새로 뽑는다. 같은 거리·같은 채널의 다른 사람과 달라도 된다 —
+// 건물 자리·문·충돌은 부지 번호로 정해져 같고, 전시관과 입장 대상만 사람마다 다르다. 같은 시드·같은 후보면 같은 결과(테스트용).
+
+/** 거리 하나의 유형별 몫 (합이 부지 수). 확정값이 아니라 후보 수를 보며 고치는 설정이다 */
+export const STREET_MIX_V2: Readonly<Record<DiscoveryReason, number>> = { featured: 2, new: 2, discover: 2, curator: 1, friends: 1 };
+
+export const VISIT_SETTINGS = {
+  /** 인기 후보: 추천 점수 상위 몇 곳 안에서 무작위로 고르는가 (상위 한두 곳만 반복되지 않게) */
+  popularPoolSize: 12,
+  /** 최근에 본 전시관의 뽑힐 무게 (0 이면 아예 빼지만, 후보가 적을 때 빈 부지가 생기므로 아주 작게 남긴다) */
+  recentWeight: 0.05,
+  /** 사람마다 기억하는 최근 본 전시관 수 (서버 메모리) */
+  recentLimit: 24,
+} as const;
+
+/** 자리가 모자랄 때 다른 유형에서 채우는 순서 (앞에서부터) */
+const FALLBACK_ORDER: readonly DiscoveryReason[] = ['discover', 'featured', 'new', 'curator', 'friends'];
+/** 몫을 채우는 순서: 친구·새 전시·노출이 적은 전시를 먼저 (인기 전시가 그 자리를 먼저 가져가지 않게), 그다음 인기, 큐레이터 */
+const MIX_ORDER: readonly DiscoveryReason[] = ['friends', 'new', 'discover', 'featured', 'curator'];
+
+/** 시드로 정해지는 0~1 난수열 (mulberry32) */
+export function seededRng(seed: string): () => number {
+  let a = hash32(seed) || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 무게를 따라 중복 없이 하나 뽑는다. 다 0 이면 null */
+function weightedPick(items: readonly { id: string; w: number }[], used: ReadonlySet<string>, rng: () => number): string | null {
+  const open = items.filter((x) => x.w > 0 && !used.has(x.id));
+  const total = open.reduce((a, x) => a + x.w, 0);
+  if (total <= 0) return null;
+  let r = rng() * total;
+  for (const x of open) {
+    r -= x.w;
+    if (r <= 0) return x.id;
+  }
+  return open[open.length - 1]!.id;
+}
+
+/**
+ * 유형별 후보와 무게. 무게가 클수록 자주 뽑힌다 — 최근에 본 것은 아주 작게.
+ * - 인기: 추천 점수(노출 대비 방문 + 작품 수, D-099) 상위 popularPoolSize 안에서 고르게
+ * - 새 전시: 처음 공개 14일 안, 노출이 적을수록 무겁게
+ * - 발견: 그 밖의 회원 전시관, 노출이 평균보다 적을수록 무겁게 (노출이 적은 전시의 기회)
+ * - 큐레이터: 고르게
+ * - 친구: 보는 사람의 친구의 전시관 (서버가 권한까지 확인해 넘긴다), 고르게
+ */
+export function visitPools(
+  candidates: readonly DiscoveryCandidate[],
+  friends: readonly { id: string }[],
+  opts: { seed: string; now: Date; recent?: ReadonlySet<string> },
+): Record<DiscoveryReason, { id: string; w: number }[]> {
+  const recent = opts.recent ?? new Set<string>();
+  const damp = (id: string, w: number) => (recent.has(id) ? w * VISIT_SETTINGS.recentWeight : w);
+  const shown = candidates.filter((c) => c.artworkCount > 0);
+  const members = shown.filter((c) => !c.isOperator);
+  const avgImpressions = members.length ? members.reduce((a, c) => a + c.impressions, 0) / members.length : 0;
+  const popular = [...members]
+    .sort((a, b) => featuredScore(b, opts.seed, new Set()) - featuredScore(a, opts.seed, new Set()) || (a.id < b.id ? -1 : 1))
+    .slice(0, VISIT_SETTINGS.popularPoolSize);
+  return {
+    featured: popular.map((c) => ({ id: c.id, w: damp(c.id, 1) })),
+    new: members.filter((c) => isNew(c, opts.now)).map((c) => ({ id: c.id, w: damp(c.id, 1 / (1 + c.impressions)) })),
+    discover: members.filter((c) => !isNew(c, opts.now)).map((c) => ({ id: c.id, w: damp(c.id, 1 / (1 + c.impressions / (avgImpressions + 1))) })),
+    curator: shown.filter((c) => c.isOperator).map((c) => ({ id: c.id, w: damp(c.id, 1) })),
+    friends: friends.map((f) => ({ id: f.id, w: damp(f.id, 1) })),
+  };
+}
+
+/**
+ * 한 번의 거리 방문에 세울 전시관 (최대 lots 채, 같은 전시관은 한 번만, 부지 자리는 무작위).
+ * candidates 는 그 주제의 **전체 공개** 후보(서버가 고른다), friends 는 보는 사람의 친구의 전체 공개·친구 공개 전시관(그 주제),
+ * recent 는 그 사람이 최근에 본 전시관이다. 몫을 못 채운 유형의 자리는 FALLBACK_ORDER 로 채우고, 그래도 없으면 빈 부지.
+ */
+export function drawStreetVisit(input: {
+  candidates: readonly DiscoveryCandidate[];
+  friends?: readonly { id: string }[];
+  recent?: ReadonlySet<string>;
+  seed: string;
+  now: Date;
+  mix?: Readonly<Record<DiscoveryReason, number>>;
+  lots?: number;
+}): StreetLotAssignment[] {
+  const lots = input.lots ?? STREET_LOT_COUNT;
+  const mix = input.mix ?? STREET_MIX_V2;
+  const rng = seededRng(input.seed);
+  const pools = visitPools(input.candidates, input.friends ?? [], { seed: input.seed, now: input.now, recent: input.recent });
+  const used = new Set<string>();
+  const picked: { galleryId: string; reason: DiscoveryReason }[] = [];
+  const take = (reason: DiscoveryReason, count: number) => {
+    for (let i = 0; i < count && picked.length < lots; i++) {
+      const id = weightedPick(pools[reason], used, rng);
+      if (id === null) return;
+      used.add(id);
+      picked.push({ galleryId: id, reason });
+    }
+  };
+  for (const reason of MIX_ORDER) take(reason, mix[reason]);
+  for (const reason of FALLBACK_ORDER) take(reason, lots - picked.length);
+  // 자리를 섞는다 (Fisher–Yates) — 입구 쪽에 늘 같은 유형이 서지 않게
+  for (let i = picked.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [picked[i], picked[j]] = [picked[j]!, picked[i]!];
+  }
+  return picked.map((p, index) => ({ index, ...p }));
+}
+
+/**
+ * 광장의 그 주제 대표 전시관 하나 (사람마다·들어올 때마다 다르다). 회원 전시관(인기·새 전시·발견)과 큐레이터 전시관을 섞어
+ * 고르고, 최근 본 것은 피한다. 후보가 없으면 null
+ */
+export function drawPlazaPick(candidates: readonly DiscoveryCandidate[], opts: { seed: string; now: Date; recent?: ReadonlySet<string> }): string | null {
+  const rng = seededRng(`${opts.seed}:plaza`);
+  const pools = visitPools(candidates, [], opts);
+  // 유형을 먼저 고르고(후보가 있는 것만, 고르게) 그 안에서 무게대로
+  const kinds = (['featured', 'new', 'discover', 'curator'] as const).filter((k) => pools[k].some((x) => x.w > 0));
+  if (!kinds.length) return null;
+  const kind = kinds[Math.floor(rng() * kinds.length)]!;
+  return weightedPick(pools[kind], new Set(), rng);
 }

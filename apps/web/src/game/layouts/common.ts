@@ -117,6 +117,23 @@ export function facadeColliders(building: { x: number; z: number; rotY: number }
   return [...props.columns, ...props.pots, props.standSign].map((p) => ({ type: 'circle' as const, ...facadeToWorld(building, p), r: p.r, low: true }));
 }
 
+/**
+ * 광장·거리의 건물 앞 충돌체: **세 양식의 소품을 모두 합친 것** (D-170). 같은 부지에 사람마다 다른 전시관(다른 양식)이 서므로,
+ * 양식마다 다르게 막으면 다른 사람이 내 화면의 기둥·화분 속에 서 있는 것처럼 보인다. 모두가 같은 곳을 막으면 그런 일이 없다
+ * (문 앞 통로 ±1.2m 는 어느 양식도 막지 않는다).
+ */
+export function sharedFacadeColliders(building: { x: number; z: number; rotY: number }): Collider[] {
+  const seen = new Set<string>();
+  return (['classic', 'modern', 'cottage'] as const)
+    .flatMap((style) => facadeColliders(building, style))
+    .filter((c) => {
+      const key = c.type === 'circle' ? `${c.x.toFixed(3)},${c.z.toFixed(3)},${c.r}` : JSON.stringify(c);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
 /** 건물 정면 기준의 방향(rotY)에서 오른쪽(+X 로컬)과 앞(+Z 로컬)의 월드 방향 */
 export function axesOf(rotY: number): { right: { x: number; z: number }; forward: { x: number; z: number } } {
   return { right: { x: Math.cos(rotY), z: -Math.sin(rotY) }, forward: { x: Math.sin(rotY), z: Math.cos(rotY) } };

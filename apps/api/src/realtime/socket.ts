@@ -31,7 +31,7 @@ import {
 } from '@gallery-town/shared';
 import { db } from '../db/client';
 import { resolveClientIp, trustedProxies } from '../lib/clientIp';
-import { galleries, galleryLayouts, streetAssignments, userBlocks, userRestrictions } from '../db/schema';
+import { galleries, galleryLayouts, userBlocks, userRestrictions } from '../db/schema';
 import { env } from '../env';
 import { acceptedFriendIds, canViewGallery, canViewKnowing } from '../galleryData';
 import { SESSION_COOKIE, liveSessions, userOfSessionToken } from '../session';
@@ -91,8 +91,8 @@ type Access = { ok: true; base: string; space: SceneSpace } | { ok: false; reaso
 
 /**
  * 들어가도 되는 곳인지 (Room 을 바꿀 때마다 부른다).
- * 거리: 저장된 배정이어야 하고(서버가 `GET /streets/:주제` 로 정해 저장한 것), 지금 기간이거나 바로 전 기간의 것이어야 한다 —
- * 기간이 바뀐 뒤에도 거리에 남아 있던 사람은 보던 배정의 Room 에 다시 이을 수 있고, 더 오래된 배정으로는 Room 을 만들 수 없다.
+ * 거리: Room 키가 `<주제>:<기간>` 이고 지금 기간이거나 바로 전 기간의 것이어야 한다 — 기간이 바뀐 뒤에도 거리에 남아 있던 사람은
+ * 보던 Room 에 다시 이을 수 있고, 더 오래된 키로는 Room 을 만들 수 없다. 건물 구성은 사람마다 다르고 Room 과 무관하다 (D-170).
  */
 export async function authorize(target: RoomTarget, userId: string | null, now = new Date()): Promise<Access> {
   if (target.kind === 'plaza') return { ok: true, base: roomBaseOf(target), space: PLAZA_SPACE };
@@ -100,8 +100,8 @@ export async function authorize(target: RoomTarget, userId: string | null, now =
     const parsed = parseStreetAssignmentId(target.assignmentId);
     if (!parsed || !(CATEGORY_SLUGS as readonly string[]).includes(parsed.category)) return { ok: false, reason: 'gone' };
     if (!streetPeriodOpen(parsed.periodKey, now)) return { ok: false, reason: 'gone' };
-    const [stored] = await db.select({ id: streetAssignments.id }).from(streetAssignments).where(eq(streetAssignments.id, target.assignmentId)).limit(1);
-    return stored ? { ok: true, base: roomBaseOf(target), space: STREET_SPACE } : { ok: false, reason: 'gone' };
+    // 0.17.3 (D-170): 건물 구성은 사람마다 다르고 Room 키(`<주제>:<기간>`)와 무관하다 — 저장된 배정이 없어도 지금·앞 기간의 키면 들어간다
+    return { ok: true, base: roomBaseOf(target), space: STREET_SPACE };
   }
   const gallery = await findGallery(target.galleryId);
   // 없는 전시관과 볼 수 없는 전시관은 같은 답

@@ -4,7 +4,8 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { CATEGORY_SLUGS, type CategoryId } from '@gallery-town/shared';
 import { recordSearch, type Viewer } from '../analytics';
-import { browseGalleries, currentStreetAssignment, discoverySections, plazaGalleries, recordStreetView, streetAssignment } from '../discovery';
+import { browseGalleries, currentStreetAssignment, discoverySections, recordStreetView, streetAssignment } from '../discovery';
+import { getStreetVisit, newStreetVisit, plazaPicks, recordVisitViews } from '../recommend';
 import { clientIp } from '../lib/clientIp';
 import { rateLimit } from '../lib/rateLimit';
 import type { AppEnv } from '../session';
@@ -39,6 +40,24 @@ const exploreQuery = z.object({
 export function discoveryRoutes() {
   const app = new Hono<AppEnv>();
 
+  /**
+   * 거리에 들어올 때의 새 구성 (D-170): 인기·신규·발견·큐레이터·친구 전시를 섞어 사람마다·방문마다 새로 뽑는다.
+   * 같은 거리의 다른 사람과 달라도 된다. 응답의 room 이 실시간 Room 키(구성과 무관)
+   */
+  app.post('/streets/:category/visits', zValidator('param', categoryParam, onInvalid), async (c) => c.json(await newStreetVisit(c.req.valid('param').category, viewerOf(c)), 201));
+
+  /** 받은 구성을 다시 받기 (그 구성을 받은 사람만, 지금 권한으로 걸러서) */
+  app.get('/streets/visits/:visitId', async (c) => c.json(await getStreetVisit(c.req.param('visitId'), viewerOf(c))));
+
+  /** 거리에 들어가 그 구성의 건물들을 본 것을 센다 (실제 노출). 서버가 준 구성의 전시관만, 한 방문에 한 번 */
+  app.post('/streets/visits/:visitId/views', async (c) => {
+    const viewer = viewerOf(c);
+    rateLimit.hit(`events:${viewer.key}`, 300);
+    await recordVisitViews(c.req.param('visitId'), viewer);
+    return c.body(null, 204);
+  });
+
+  // ── 0.17.2 까지의 6시간 배정 (v1). 0.17.3 의 웹은 쓰지 않는다 — 업데이트 전에 열려 있던 탭을 위해 한동안 남긴다 (DISCOVERY_V2_DESIGN 7절) ──
   /** 지금 기간의 거리 배정. 같은 기간이면 누가 받아도 같은 구성이다 */
   app.get('/streets/:category', zValidator('param', categoryParam, onInvalid), async (c) => c.json(await currentStreetAssignment(c.req.valid('param').category)));
 
@@ -53,8 +72,8 @@ export function discoveryRoutes() {
     return c.body(null, 204);
   });
 
-  /** 광장의 대표 전시관: 주제마다 지금 거리 배정의 첫 부지 */
-  app.get('/plaza', async (c) => c.json({ galleries: await plazaGalleries() }));
+  /** 광장의 대표 전시관: 주제마다 하나, 사람마다·요청마다 새로 고른다 (D-170) */
+  app.get('/plaza', async (c) => c.json({ galleries: await plazaPicks(viewerOf(c)) }));
 
   /** 탐색 패널의 추천 목록들. topics 가 있으면 관심 주제 목록도 채운다 */
   app.get('/discovery', zValidator('query', topicsQuery, onInvalid), async (c) => c.json(await discoverySections(c.req.valid('query').topics)));

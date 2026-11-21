@@ -96,11 +96,14 @@ export function upsertGalleries(list: readonly Gallery[]): void {
 /**
  * 서버에서 광장의 대표 전시관을 받는다 (서버 연결 확인도 겸한다). 실패하면 지금 보여 주던 것(처음에는 번들된 예시)을 그대로 둔다.
  * 예시를 보여 주는 동안에는 store 의 gallerySource 가 'example' 이라 화면에 안내가 뜬다.
+ * 대표 전시관은 사람마다·요청마다 서버가 새로 고른다 (D-170) — 광장에 서 있는 동안 바뀌지 않게, 로그인·저장 뒤처럼 연결 확인만 할 때는
+ * `reselect: false` 로 지금 고른 것을 그대로 둔다 (지금 것이 없는 주제만 채운다).
  */
-export async function loadGalleriesFromApi(): Promise<boolean> {
+export async function loadGalleriesFromApi(opts: { reselect?: boolean } = {}): Promise<boolean> {
   try {
     const list = await api.plaza();
-    PLAZA = Object.fromEntries(list.map((g) => [g.category, g.id]));
+    const picked = Object.fromEntries(list.map((g) => [g.category, g.id]));
+    PLAZA = opts.reselect === false ? { ...picked, ...PLAZA } : picked;
     // 공개 범위가 바뀌었을 수 있는 것(내 전시관 등)은 서버 값으로 바뀐다
     upsertGalleries(list);
     useGame.getState().setGallerySource('server');

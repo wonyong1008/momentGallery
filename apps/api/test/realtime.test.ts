@@ -720,39 +720,37 @@ describe('WebSocket 연결', () => {
     expect(await db.$count(analyticsEvents, eq(analyticsEvents.type, 'gallery_enter'))).toBe(0);
   });
 
-  it('거리 Room 은 서버가 저장한 배정으로만 만들고, 기간이 바뀌어도 보던 배정에는 다시 들어갈 수 있다', async () => {
-    const guest = new Client(app);
+  it('거리 Room 은 건물 구성과 무관한 `<주제>:<기간>` 키 — 저장된 배정이 없어도 지금·바로 전 기간이면 들어가고, 그보다 오래됐거나 없는 주제면 gone (D-170)', async () => {
     const now = new Date();
-    const current = await street(guest, 'photo');
-    const c = await opened();
-    expect((await c.enter({ kind: 'street', assignmentId: current.id })).t).toBe('welcome');
-
-    // 저장되지 않은 배정(다른 주제의 지금 기간 — 아직 아무도 받지 않음), 없는 주제, 먼 과거·미래의 기간
     const key = discoveryPeriod(now).key;
-    for (const id of [streetAssignmentId('pets', key), `nosuch:${key}`, 'photo:20200101T00', 'photo:20991231T18']) {
+    const current = streetAssignmentId('photo', key);
+    // 방문 구성 API 가 주는 room 이 이 키다 (건물은 사람마다 달라도 Room 은 같다)
+    const visit = (await (await new Client(app).post('/api/streets/photo/visits')).json()) as { room: string };
+    expect(visit.room).toBe(current);
+    const c = await opened();
+    expect((await c.enter({ kind: 'street', assignmentId: current })).t).toBe('welcome');
+    // 아직 아무도 받지 않은 다른 주제도 지금 기간이면 들어간다 (저장된 배정이 필요 없다)
+    expect((await c.enter({ kind: 'street', assignmentId: streetAssignmentId('pets', key) })).t).toBe('welcome');
+    // 없는 주제, 먼 과거·미래의 기간
+    for (const id of [`nosuch:${key}`, 'photo:20200101T00', 'photo:20991231T18']) {
       expect(await c.enter({ kind: 'street', assignmentId: id }), id).toMatchObject({ t: 'denied', reason: 'gone' });
     }
     // 거절돼도 연결은 그대로다
     expect(c.ws.readyState).toBe(WebSocket.OPEN);
-    expect(rt.hub.stats().rooms).toEqual([]);
 
-    // 바로 전 기간의 배정: 그때 거리에 있던 사람이 받은 것(저장되어 있음)이면 들어갈 수 있다 — 구경 중인 건물이 바뀌지 않는다
+    // 바로 전 기간의 키: 그때 거리에 있던 사람은 다시 이을 수 있다 (D-139). 새로 오는 사람은 지금 기간의 Room — 두 Room 은 다르다
     const prev = previousPeriod(now);
     const previousId = streetAssignmentId('photo', prev.key);
-    expect(await c.enter({ kind: 'street', assignmentId: previousId })).toMatchObject({ t: 'denied', reason: 'gone' });
-    await db.insert(streetAssignments).values({ id: previousId, category: 'photo', periodStart: prev.start, periodEnd: prev.end, plan: { lots: [], reserve: [] } });
     const old = await opened();
     expect(await old.enter({ kind: 'street', assignmentId: previousId })).toMatchObject({ t: 'welcome', room: `street:${previousId}` });
-    // 새로 들어오는 사람은 지금 배정의 Room 으로 — 두 배정의 사람은 서로 다른 Room 에 있다
     const fresh = await opened();
-    expect(await fresh.welcome({ kind: 'street', assignmentId: current.id })).toMatchObject({ room: `street:${current.id}`, players: [] });
-    expect(rt.hub.stats().rooms.map((r) => r.room).sort()).toEqual([`street:${current.id}`, `street:${previousId}`].sort());
-    // 그보다 오래된 배정은 저장되어 있어도 Room 을 만들 수 없다
-    const older = previousPeriod(prev.start);
-    const olderId = streetAssignmentId('photo', older.key);
-    await db.insert(streetAssignments).values({ id: olderId, category: 'photo', periodStart: older.start, periodEnd: older.end, plan: { lots: [], reserve: [] } });
+    expect(await fresh.welcome({ kind: 'street', assignmentId: current })).toMatchObject({ room: `street:${current}`, players: [] });
+    expect(rt.hub.stats().rooms.map((r) => r.room).sort()).toEqual([`street:${current}`, `street:${previousId}`].sort());
+    // 그보다 오래된 키는 Room 을 만들 수 없다
+    const olderId = streetAssignmentId('photo', previousPeriod(prev.start).key);
     expect(await c.enter({ kind: 'street', assignmentId: olderId })).toMatchObject({ t: 'denied', reason: 'gone' });
-    // 떠나면 빈 Room 은 없어진다
+    // DB 에 거리 배정 행을 만들지 않는다 (새로 고침마다 행이 생기지 않는다)
+    expect(await db.$count(streetAssignments)).toBe(0);
     old.ws.close();
     fresh.ws.close();
     c.ws.close();
@@ -1146,6 +1144,8 @@ describe('WebSocket 연결', () => {
     /** a 가 움직이면 b 에게 전해진다 — 둘이 아직 같은 Room 에 있다 */
     const stillTogether = async (z: number) => {
       b.messages.length = 0;
+      // 0.4m 를 걸을 시간을 둔다 — 너무 빨리 보내면 서버의 속도 제한(limitMove)이 덜 간 자리로 줄인다
+      await new Promise((r) => setTimeout(r, 200));
       a.ws.send(move(-2, z));
       const state = await b.next('state');
       expect(state.p[0]![2]).toBeCloseTo(z, 1);

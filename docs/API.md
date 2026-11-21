@@ -117,10 +117,13 @@
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `GET /streets/:category` | — | `StreetAssignmentDto` 지금 기간(UTC 6시간)의 거리 배정. 처음 요청될 때 정해 저장하고, 기간 동안 누가 받아도 같습니다 |
+| `POST /streets/:category/visits` | — | 201 `StreetVisitDto { visitId, category, room, lots: [{index, reason, gallery}] }` — **거리에 들어올 때마다 그 사람에게 새로 뽑은 구성** (0.17.3, D-170). 인기 2·신규 2·발견 2·큐레이터 1·친구 1(`reason`: featured·new·discover·curator·friends), 자리 무작위, 같은 전시관 한 번. 친구 몫은 수락된 친구의 전체·친구 공개 전시관. `room` 은 실시간 Room 키(`<주제>:<기간>`, 구성과 무관). 분당 30번을 넘으면 그 거리의 직전 구성을 다시 줌. 서버 메모리에 2시간(사람마다 5개), DB 에 쓰지 않음 |
+| `GET /streets/visits/:visitId` | — | 그 구성을 **지금 권한으로 다시 걸러** 줌 (친구를 끊었거나 비공개가 된 것은 빠짐). 그 구성을 받은 사람만, 아니면 404 |
+| `POST /streets/visits/:visitId/views` | — | 204. 거리에 들어가 그 구성의 건물을 본 것(실제 노출 `gallery_impression`). 서버가 준 구성의 전시관만, 한 방문에 한 번, 같은 방문자·전시관 6시간에 한 번, 자기 전시관·운영 계정 제외. 남의 visitId 404 |
+| `GET /streets/:category` | — | (0.17.2 까지의 v1, 오래 열린 탭용 — 0.17.3 웹은 쓰지 않음) `StreetAssignmentDto` 지금 기간(UTC 6시간)의 공용 거리 배정 |
 | `GET /streets/assignments/:id` | `id` = `<주제>:<기간>` (예 `photo:20261120T06`, `:` 는 인코딩) | 같은 배정. 저장되지 않은 지난 기간·잘못된 ID 는 404 |
-| `POST /streets/assignments/:id/views` | — | 204. 거리에 들어가 그 배정의 건물을 본 것 (실제 노출, `gallery_impression`). 같은 방문자에게 같은 전시관은 6시간에 한 번, 자기 전시관·운영 계정은 세지 않음 |
-| `GET /plaza` | — | `{galleries: GalleryDto[]}` 주제마다 지금 거리 배정의 첫 부지 (광장의 대표 전시관) |
+| `POST /streets/assignments/:id/views` | — | (v1) 204. 그 배정의 건물을 본 것 |
+| `GET /plaza` | — | `{galleries: GalleryDto[]}` 광장의 대표 전시관: 주제마다 하나, **사람마다·요청마다 새로 고름** (0.17.3, 전체 공개만, 최근 본 것은 피함). 분당 120번 |
 | `GET /discovery?topics=photo,pets` | `topics`(선택, 최대 3개): 이 브라우저가 기억한 관심 주제 | `DiscoveryDto` `{periodKey, sections: {topic, recommended, fresh, discover, curator}, counts}`. 목록마다 최대 6곳, 한 전시관은 한 목록에만 |
 | `GET /explore?category=&q=&cursor=&limit=12` | `q` 제목 검색(최대 40자, 대소문자 무시, `%`·`_` 는 글자 그대로), `limit` 1~30 | `GalleryPageDto` `{items: GallerySummaryDto[], nextCursor}` 최신 공개순. 다음 쪽은 `nextCursor` 를 그대로 넘깁니다 (없으면 끝). 잘못된 커서 400. `q` 가 있는 첫 쪽은 검색 1번(`gallery_search`)으로 셉니다 |
 
@@ -325,15 +328,15 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 
 | 메서드 · 경로 | 권한 | 요청 → 응답 |
 | --- | --- | --- |
-| `GET /friends` | 🔒 | → `{ friends: FriendDto[], incoming: FriendRequestDto[], outgoing: FriendRequestDto[] }`. `FriendDto` = `{ id, user, since, online, place }`, `place` = `{ kind, label, channel, followable, blocked: null|'private'|'full'|'stale', room }` 또는 null (오프라인·위치 숨김·아직 어느 장소에도 없음). 링크 공개·비공개 전시관이면 `label: '전시관'`, `room: null`, `followable: false`. 두 기간 넘게 지난 거리 배정의 Room 이면 `blocked: 'stale'`, `room: null`, `followable: false` (D-158) |
+| `GET /friends` | 🔒 | → `{ friends: FriendDto[], incoming: FriendRequestDto[], outgoing: FriendRequestDto[] }`. `FriendDto` = `{ id, user, since, online, place }`, `place` = `{ kind, label, channel, followable, blocked: null|'private'|'full'|'street', room }` 또는 null (오프라인·위치 숨김·아직 어느 장소에도 없음). 링크 공개·비공개 전시관이면 `label: '전시관'`, `room: null`, `followable: false`. 친구가 전시 거리에 있으면 `blocked: 'street'`, `room: null`, `followable: false` — 거리 구성은 사람마다 달라 함께 가지 않음 (0.17.3, D-170). 버튼은 전시관이면 "같이 관람하기", 광장이면 "따라가기" |
 | `POST /friends/requests` | ✉️ + 내 공개 ID | `{ handle }`(@ 있어도 됨) → 201 `{ relation: 'outgoing'|'friends', id }`. 상대가 먼저 보낸 요청이 있으면 바로 `friends`. 400 나에게·`HANDLE_REQUIRED`, 404 없는 ID·운영팀, 409 `ALREADY_FRIENDS`·`ALREADY_REQUESTED`·`BLOCKED`(내가 차단함)·`TOO_MANY_FRIENDS`·`TOO_MANY_REQUESTS`, 403 `CANNOT_REQUEST`(상대가 차단함 — 이유는 알리지 않음), 429(한 시간 20·하루 50·같은 사람 하루 3) |
 | `POST /friends/requests/:id/accept` | ✉️ | → `{ relation: 'friends', id }`. 받은 요청만 (보낸 사람은 404) |
 | `POST /friends/requests/:id/decline` | 🔒 | → `{ relation: 'none', id: null }` (행을 지움, 보낸 사람에게 알리지 않음) |
 | `DELETE /friends/requests/:id` | 🔒 | 보낸 요청 취소 → 204 |
 | `DELETE /friends/:id` | 🔒 | 친구 끊기(어느 쪽이든) → 204. 둘 사이의 초대도 거둠 |
 | `GET /friends/relation/:handle` | 🔒 | → `{ relation: 'self'|'none'|'friends'|'outgoing'|'incoming'|'blocked', id }` (공개 프로필의 버튼) |
-| `POST /friends/:id/follow` | 🔒 | 친구가 있는 채널로 따라가기 → `JoinTicketDto` `{ room, channel, ticket, label, category, expiresAt }` (입장권 30초, 1회용, 그 채널의 자리를 잡아 둠). 409 `FRIEND_OFFLINE`·`LOCATION_HIDDEN`·`FRIEND_NOWHERE`·`FRIEND_MOVED`·`PLACE_PRIVATE`·`PLACE_EXPIRED`(지난 배정의 거리, D-158)·`CHANNEL_FULL` — 다른 채널의 입장권을 주지 않음. 1분 20번 |
-| `POST /friends/:id/invite` | ✉️ | 내가 지금 있는 채널로 초대 → 201 `{ id, expiresAt }`. 친구의 모든 탭에 실시간 `invite`. 409 `FRIEND_OFFLINE`(접속 상태를 숨긴 친구 포함)·`NOT_IN_PLACE`·`INVITE_PLACE_EXPIRED`(내가 지난 배정의 거리에 있음, D-158), 403 `PLACE_PRIVATE`(친구가 볼 수 없는 곳 — 비공개 전시관), 429(1분 6·한 시간 60) |
+| `POST /friends/:id/follow` | 🔒 | 친구가 있는 채널로 따라가기 → `JoinTicketDto` `{ room, channel, ticket, label, category, expiresAt }` (입장권 30초, 1회용, 그 채널의 자리를 잡아 둠). 409 `FRIEND_OFFLINE`·`LOCATION_HIDDEN`·`FRIEND_NOWHERE`·`FRIEND_MOVED`·`PLACE_PRIVATE`·`FRIEND_IN_STREET`(친구가 전시 거리에 있음 — 거리는 따라가지 않음, D-170)·`CHANNEL_FULL` — 다른 채널의 입장권을 주지 않음. 1분 20번 |
+| `POST /friends/:id/invite` | ✉️ | 내가 지금 있는 채널로 초대 → 201 `{ id, expiresAt }`. 친구의 모든 탭에 실시간 `invite`. 409 `FRIEND_OFFLINE`(접속 상태를 숨긴 친구 포함)·`NOT_IN_PLACE`·`INVITE_IN_STREET`(내가 전시 거리에 있음 — 거리로는 초대하지 않음, D-170), 403 `PLACE_PRIVATE`(친구가 볼 수 없는 곳 — 비공개 전시관), 429(1분 6·한 시간 60) |
 | `POST /invites/:id/accept` | 🔒 | 받은 초대 수락 → `JoinTicketDto`. 받은 사람만, 1회용. 409 `INVITE_EXPIRED`·`INVITER_MOVED`·`CHANNEL_FULL`, 403 `PLACE_PRIVATE`(그사이 볼 수 없게 됨) |
 | `POST /invites/:id/decline` | 🔒 | → 204. 보낸 사람에게 `inviteAnswer {accepted: false}` |
 | `GET /blocks` | 🔒 | → `{ blocks: [{ id, user, createdAt }] }` (내가 차단한 사람) |
@@ -374,7 +377,7 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 | `room` | 뜻 | 들어갈 때 서버가 확인하는 것 |
 | --- | --- | --- |
 | `{ kind: 'plaza' }` | 메인 광장 | 없음 (누구나) |
-| `{ kind: 'street', assignmentId }` | 전시 거리. `assignmentId` 는 `GET /streets/:category` 가 준 거리 배정 ID (`photo:20261120T12`) | 그 배정이 저장되어 있고 **지금 기간이거나 바로 앞 기간**일 것 (D-139). 예시 배정(`example:…`)·더 지난 배정은 `gone` |
+| `{ kind: 'street', assignmentId }` | 전시 거리. `assignmentId` 는 거리 Room 키 `<주제>:<기간>` — `POST /streets/:category/visits` 의 `room` (0.17.3, 건물 구성과 무관) | 키 모양·주제가 맞고 **지금 기간이거나 바로 앞 기간**일 것 (D-139). 저장된 배정은 필요 없음(0.17.3). 더 지난 키·없는 주제는 `gone` |
 | `{ kind: 'gallery', galleryId }` | 전시관 | 전시관이 있고 그 사람이 볼 수 있을 것 (`canView`: 비공개는 주인만, 링크 공개는 누구나) |
 
 회원이면 들어갈 때마다 세션이 살아 있는지도 다시 봅니다(끝났으면 연결을 4008 로 닫음). 한 Room 은 30명에서 다음 방(인스턴스, 최대 12)으로 나뉩니다.
@@ -408,8 +411,8 @@ DB 가 내려가 있는 동안 다른 API 는 500 `INTERNAL` 을 돌려주고, D
 - **볼 수 없게 된 전시관** (0.15.1, D-144): `denied gone` 을 받은 웹은 그 전시관의 3D 장면·확대 보기·영상 플레이어·방명록을 닫고 "지금은 볼 수 없는 전시관" 화면으로 바꿉니다. 그 뒤의 요청은 서버가 막습니다 — `GET /galleries/:id`·`/related`·`/guestbook`, `GET /artworks/:id/social`·`/comments`, `POST /events` 는 404, 이미지(`GET /files/…`)도 404(브라우저가 가진 사본을 확인하러 와도), 같은 Room 으로의 `enter` 는 `denied gone`. 공개 범위가 바뀌는 순간에 들어오던 사람은 서버가 입장 확인을 다시 합니다. 거리 Room 은 다시 확인하지 않습니다 — 있던 사람은 기간이 바뀌어도 보던 배정의 Room 에 남습니다(D-146).
 - **연결 살피기** (0.15.1, D-145): 서버는 20초마다 프로토콜의 ping 프레임으로 묻고 지난 물음에 답이 없는 연결을 4005(`idle`)로 끊습니다(브라우저는 ping 프레임에 알아서 답합니다). **브라우저는 ping 프레임을 보낼 수도 볼 수도 없으므로** 메시지 `ping` 으로 묻습니다: 4초 조용하면 묻고, 8초 조용하면 "느림"으로 표시(연결 유지), 16초 조용하면 스스로 끊고 다시 잇습니다. 연결이 8초 안에 열리지 않거나 `enter` 의 답이 10초 안에 없어도 같습니다.
 - 닫기 코드: 4003 `invalid` · 4004 `rate` · 4005 `idle` · 4007 `busy` · 4008 `session`, 서버가 내려갈 때 1001. 웹은 4003·4004 에서는 다시 잇지 않고, 4008 은 바로, 그 밖에는 1·2·4·8·15·15초(±15%) 간격으로 다시 이어 있던 Room 으로 돌아갑니다. 여섯 번 안 되면 연결 실패를 알리고("다시 연결" 버튼) 그 뒤로는 60초에 한 번, 그리고 네트워크·탭·서버가 돌아온 것을 알았을 때 바로 한 번 해 봅니다 (0.15.1, D-145).
-- **실시간 접속은 방문 통계를 만들지 않습니다** (광장·거리·전시관 모두). 방문은 `POST /api/events` 의 `gallery_enter`, 거리의 노출은 `POST /streets/assignments/:id/views` 입니다. NPC 는 서버로 오지 않으며 접속자 수에 없습니다.
+- **실시간 접속은 방문 통계를 만들지 않습니다** (광장·거리·전시관 모두). 방문은 `POST /api/events` 의 `gallery_enter`, 거리의 노출은 `POST /streets/visits/:visitId/views` 입니다. NPC 는 서버로 오지 않으며 접속자 수에 없습니다.
 
 | 메서드 · 경로 | 응답 |
 | --- | --- |
-| `GET /admin/realtime` 🔒 관리자 | `{ enabled, connections, players, members, guests, rooms: [{room, instance, kind, players, members, guests}], sentMessages, sentBytes, receivedMessages, chat: {accepted, rejected, kept}, tickets, invites, memory: {rssMB, heapUsedMB}, uptimeSeconds }` — 지금 이 순간의 값(서버 메모리). `connections` 는 맺어진 연결, `players` 는 Room 에 들어와 있는 사람. 누적 방문 수가 아닙니다 |
+| `GET /admin/realtime` 🔒 관리자 | `{ enabled, connections, players, members, guests, rooms: [{room, instance, kind, players, members, guests}], sentMessages, sentBytes, receivedMessages, chat: {accepted, rejected, kept}, tickets, invites, recommend: {visits, viewers, recent, cachedCategories}, memory: {rssMB, heapUsedMB}, uptimeSeconds }` (`recommend` 는 0.17.3 추천 구성의 메모리 크기) — 지금 이 순간의 값(서버 메모리). `connections` 는 맺어진 연결, `players` 는 Room 에 들어와 있는 사람. 누적 방문 수가 아닙니다 |

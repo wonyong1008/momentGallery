@@ -4,13 +4,12 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Canvas, useThree } from '@react-three/fiber';
 import { NeutralToneMapping } from 'three';
 import { PerformanceMonitor } from '@react-three/drei';
-import { CATEGORIES, getCategory } from './data/categories';
+import { getCategory } from './data/categories';
 import { loadSession, resyncAfterReconnect, saveAvatarToAccount, useAuth } from './api/auth';
 import { fetchGallery, getGallery, loadGalleriesFromApi } from './data/galleries';
 import { wireRoomEvents } from './data/roomEvents';
 import { wireChat } from './data/chat';
 import { wireFriends } from './data/friends';
-import { prefetchStreets } from './data/streets';
 import type { Category, Gallery } from './data/types';
 import { useKeyboard, useLookControls } from './game/controls';
 import { setNavigator } from './game/nav';
@@ -105,8 +104,8 @@ export function App() {
   // 시작할 때 로그인 상태와 전시관 목록을 서버에서 받는다. 서버가 없으면 번들된 운영자 전시관만 보인다.
   useEffect(() => {
     void loadSession();
-    // 광장의 대표 전시관을 받고, 거리 배정을 미리 받아 둔다 (모든 전시관을 한꺼번에 받지 않는다)
-    void loadGalleriesFromApi().then((ok) => ok && prefetchStreets(CATEGORIES.map((c) => c.id)));
+    // 광장의 대표 전시관을 받는다 (사람마다·들어올 때마다 새로 고른다, D-170). 거리의 구성은 거리에 들어갈 때 받는다
+    void loadGalleriesFromApi();
     // 실시간 서버가 알려 온 것(볼 수 없게 된 전시관, 내용이 바뀐 전시관, 받지 않는 거리 배정)을 화면의 자료에 반영한다 (D-144)
     const unwire = wireRoomEvents();
     // Room 채팅(채널이 바뀌면 비움)과 친구·초대 알림 (D-150, D-156)

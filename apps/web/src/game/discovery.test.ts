@@ -1,5 +1,5 @@
 // packages/shared 의 발견 알고리즘(discovery.ts) 테스트: 거리 부지 배정, 예비 후보, 탐색 목록, 관심 주제, 기간.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   assignStreet,
   discoveryPeriod,
@@ -14,11 +14,14 @@ import {
   topInterests,
   type DiscoveryCandidate,
 } from '@gallery-town/shared';
-import { streetLots } from '../data/streets';
+import { showExampleStreet, streetLots } from '../data/streets';
 import { CATEGORIES } from '../data/categories';
 import { listGalleriesByCategory } from '../data/galleries';
 import { galleryIdFrom } from '../ui/ExplorePanel';
 import { STREET } from './layouts/streetLayout';
+
+// 서버 없이 시험한다: 모든 거리를 예시 구성(번들된 큐레이터 전시관)으로 둔다 (0.17.3 부터 거리 구성은 들어갈 때 받으므로 명시한다)
+beforeAll(() => CATEGORIES.forEach((c) => showExampleStreet(c.id)));
 
 const NOW = new Date('2026-11-20T07:30:00Z');
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
@@ -82,7 +85,7 @@ describe('거리 부지 배정 (assignStreet)', () => {
     const recent = new Set(['star']);
     expect(featuredScore(star, 's', recent)).toBeLessThan(featuredScore(star, 's', new Set()));
     const rivals = Array.from({ length: 6 }, (_, i) => member(`r${i}`, { visits: 8, impressions: 40 }));
-    const plan = assignStreet([star, ...rivals], { seed: 's', now: NOW, recent, mix: { featured: 1, new: 0, discover: 0, curator: 0 }, lots: 1 });
+    const plan = assignStreet([star, ...rivals], { seed: 's', now: NOW, recent, mix: { featured: 1, new: 0, discover: 0, curator: 0, friends: 0 }, lots: 1 });
     expect(ids(plan)).not.toEqual(['star']);
   });
 
