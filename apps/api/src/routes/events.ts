@@ -13,13 +13,15 @@ import { badRequest, notFound } from '../lib/errors';
 import { rateLimit } from '../lib/rateLimit';
 import type { AppEnv } from '../session';
 import { isIdLike, onInvalid } from '../validation';
+import { streetEntryAllowed } from '../recommend';
 import { viewerOf } from './discovery';
 
 const id = z.string().refine(isIdLike, { error: 'ID 형식이 올바르지 않습니다.' });
 const eventSchema = z.discriminatedUnion(
   'type',
   [
-    z.object({ type: z.literal('gallery_enter'), galleryId: id }),
+    // visitId: 거리의 문으로 들어왔을 때 그 방문 구성의 ID (선택). 유형은 받지 않는다 — 서버가 자기 기록에서 정한다 (D-172)
+    z.object({ type: z.literal('gallery_enter'), galleryId: id, visitId: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/).optional() }),
     z.object({ type: z.literal('gallery_exit'), galleryId: id }),
     z.object({ type: z.literal('artwork_view'), galleryId: id, artworkId: id }),
     z.object({ type: z.literal('artwork_expand'), galleryId: id, artworkId: id }),
@@ -42,7 +44,7 @@ export function eventRoutes() {
     const gallery = await requireViewableGallery(ev.galleryId, c.get('user'));
     switch (ev.type) {
       case 'gallery_enter':
-        return c.json(await recordEnter(gallery, viewer));
+        return c.json(await recordEnter(gallery, viewer, new Date(), { fromStreet: ev.visitId !== undefined && streetEntryAllowed(ev.visitId, gallery.id, viewer) }));
       case 'gallery_exit':
         return c.json(await recordExit(gallery, viewer));
       case 'artwork_view':

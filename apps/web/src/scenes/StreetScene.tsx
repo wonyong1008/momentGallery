@@ -1,3 +1,4 @@
+import { DISCOVERY_REASON_NAMES } from '@gallery-town/shared';
 import { useEffect, useMemo } from 'react';
 import { noteInterest } from '../data/interests';
 import { enterStreet, leaveStreetForGallery, reportStreetView, streetPlan } from '../data/streets';
@@ -60,12 +61,14 @@ export function StreetScene({ category }: { category: Category }) {
         .map((l) => ({
           id: `door:${l.gallery!.id}`,
           label: `「${l.gallery!.title}」 입장`,
+          // 서버가 이 방문에서 고른 이유 (예시 구성이면 큐레이터) — 화면 크기와 관계없이 읽히도록 안내 버튼에도 둔다
+          tag: l.reason ? DISCOVERY_REASON_NAMES[l.reason] : undefined,
           x: l.door.x,
           z: l.door.z,
           radius: 3,
           action: () => {
             // 30분 안에 돌아오면 같은 구성 (방금 본 거리가 사라지지 않게)
-            leaveStreetForGallery(category.id);
+            leaveStreetForGallery(category.id, l.gallery!.id);
             enterGallery(l.gallery!.id, { path, spawn: l.spawn });
           },
         })),
@@ -144,7 +147,7 @@ export function StreetScene({ category }: { category: Category }) {
 
       {layout.lots.map((lot) =>
         lot.gallery ? (
-          <GalleryBuilding key={lot.index} gallery={lot.gallery} x={lot.x} z={lot.z} rotY={lot.rotY} />
+          <GalleryBuilding key={lot.index} gallery={lot.gallery} x={lot.x} z={lot.z} rotY={lot.rotY} reason={lot.reason} />
         ) : (
           <VacantLot key={lot.index} x={lot.x} z={lot.z} rotY={lot.rotY} />
         ),

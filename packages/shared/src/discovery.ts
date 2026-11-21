@@ -15,13 +15,16 @@ export const STREET_LOT_COUNT = 8;
 export const DISCOVERY_REASONS = ['featured', 'new', 'discover', 'curator', 'friends'] as const;
 export type DiscoveryReason = (typeof DISCOVERY_REASONS)[number];
 
-/** 사용자에게 보여 주는 유형 이름 (거리 입간판·탐색 목록의 표시) */
+/**
+ * 사용자에게 보여 주는 추천 이유 (거리 건물의 입간판 첫 줄과 입장 안내, D-171). 서버가 그 방문 구성에서 실제로 고른 유형만 보인다 —
+ * 웹이 방문·작품 수로 짐작하지 않는다. 입간판(폭 0.8m)에 한 줄로 들어가도록 짧게 둔다 (테스트가 길이를 본다).
+ */
 export const DISCOVERY_REASON_NAMES: Record<DiscoveryReason, string> = {
-  featured: '추천 전시',
+  featured: '인기 전시',
   new: '새로 공개',
   discover: '새롭게 발견',
   curator: '큐레이터 전시',
-  friends: '친구 전시',
+  friends: '친구의 전시',
 };
 
 /** 거리 하나의 유형별 몫 (합이 부지 수). 바꾸기 쉽도록 한 곳에 둔다 */
@@ -388,4 +391,22 @@ export function drawPlazaPick(candidates: readonly DiscoveryCandidate[], opts: {
   if (!kinds.length) return null;
   const kind = kinds[Math.floor(rng() * kinds.length)]!;
   return weightedPick(pools[kind], new Set(), rng);
+}
+
+/**
+ * 두 방문 구성의 차이 (추천 다양성 측정, 0.17.4): 같은 부지에 같은 전시관(kept), 다른 부지로 자리만 옮긴 전시관(moved),
+ * 앞 구성에 없던 전시관(replaced). 후보가 적은 주제에서는 새로 고쳐도 replaced 가 작고 moved 가 크다 — 자리만 섞인 것이다.
+ */
+export function compareVisits(prev: readonly { index: number; galleryId: string }[], next: readonly { index: number; galleryId: string }[]): { kept: number; moved: number; replaced: number } {
+  const before = new Map(prev.map((l) => [l.galleryId, l.index]));
+  let kept = 0;
+  let moved = 0;
+  let replaced = 0;
+  for (const l of next) {
+    const at = before.get(l.galleryId);
+    if (at === undefined) replaced++;
+    else if (at === l.index) kept++;
+    else moved++;
+  }
+  return { kept, moved, replaced };
 }

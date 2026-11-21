@@ -8,9 +8,9 @@
 // - 주인 자신, 운영 계정(관리자·운영팀), 시드, NPC 는 세지 않는다. NPC 는 브라우저 안의 시뮬레이션이라 요청을 보내지 않는다.
 import { createHash, randomBytes } from 'node:crypto';
 import { and, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
-import { ANALYTICS_RULES, artworkStatusOf, statsDay, type EventType } from '@gallery-town/shared';
+import { ANALYTICS_RULES, artworkStatusOf, DISCOVERY_REASONS, statsDay, type DiscoveryReason, type EventType } from '@gallery-town/shared';
 import { db, type Tx } from './db/client';
-import { analyticsEvents, analyticsSalts, artworkDailyStats, galleryDailyStats, siteDailyStats } from './db/schema';
+import { analyticsEvents, analyticsSalts, artworkDailyStats, galleryDailyStats, recommendDailyStats, siteDailyStats } from './db/schema';
 
 /** 요청한 사람. key 는 메모리에만 쓰는 원래 식별값(회원 ID 또는 접속 주소)이고 저장하지 않는다 */
 export interface Viewer {
@@ -130,6 +130,32 @@ async function bumpGallery(tx: Tx, galleryId: string, day: string, add: { impres
     .onConflictDoUpdate({ target: [galleryDailyStats.galleryId, galleryDailyStats.day], set });
 }
 
+/** 추천 유형별 노출·입장 (D-172) */
+async function bumpRecommend(tx: Tx, reason: DiscoveryReason, day: string, field: 'impressions' | 'enters') {
+  await tx
+    .insert(recommendDailyStats)
+    .values({ day, reason, [field]: 1 })
+    .onConflictDoUpdate({ target: [recommendDailyStats.day, recommendDailyStats.reason], set: { [field]: sql`${recommendDailyStats[field]} + 1` } });
+}
+
+const isReason = (v: unknown): v is DiscoveryReason => typeof v === 'string' && (DISCOVERY_REASONS as readonly string[]).includes(v);
+
+/**
+ * 거리의 문으로 들어온 입장을 이을 노출 (D-172): 같은 방문자·같은 전시관의 집계된 노출(6시간 안) 가운데 가장 최근 것이고,
+ * 추천 유형이 적혀 있으며(v2 방문 구성), 아직 다른 입장에 이어지지 않은 것. 없으면 null — 입장은 그대로 세고 유형에는 넣지 않는다.
+ * 그래서 유형별 입장은 노출 한 번에 많아야 한 번이다 (노출 대비 입장 비율이 100% 를 넘지 않는다).
+ */
+async function impressionForEntry(tx: Tx, visitors: string[], galleryId: string, at: Date): Promise<{ id: number; reason: DiscoveryReason } | null> {
+  const shown = await latest(tx, { visitors, type: 'gallery_impression', galleryId, since: since(at, ANALYTICS_RULES.impressionDedupeMinutes) });
+  if (!shown || !isReason(shown.props.reason)) return null;
+  const [used] = await tx
+    .select({ one: sql`1` })
+    .from(analyticsEvents)
+    .where(and(inArray(analyticsEvents.visitor, visitors), eq(analyticsEvents.type, 'gallery_enter'), eq(analyticsEvents.galleryId, galleryId), sql`${analyticsEvents.props}->>'impression' = ${String(shown.id)}`))
+    .limit(1);
+  return used ? null : { id: shown.id, reason: shown.props.reason };
+}
+
 async function bumpArtwork(tx: Tx, artworkId: string, galleryId: string, day: string, field: 'views' | 'expands' | 'plays') {
   await tx
     .insert(artworkDailyStats)
@@ -149,14 +175,22 @@ async function withVisitor<T>(viewer: Viewer, at: Date, windowMinutes: number, f
 const since = (at: Date, minutes: number) => new Date(at.getTime() - minutes * MINUTE);
 
 // ── 이벤트별 기록 ───────────────────────────────────────
-/** 전시관 방문 (gallery_enter). 같은 방문자·같은 전시관은 30분에 한 번 */
-export async function recordEnter(gallery: { id: string; ownerId: string }, viewer: Viewer, at = new Date()): Promise<RecordResult> {
+/**
+ * 전시관 방문 (gallery_enter). 같은 방문자·같은 전시관은 30분에 한 번.
+ * fromStreet: 서버가 확인한 거리 방문 구성의 문으로 들어왔다 (routes/events 가 recommend.streetEntryAllowed 로 정한다) —
+ * 그러면 그 노출의 추천 유형에 입장 1 을 더한다 (D-172). 유형은 브라우저가 아니라 노출 기록에서 읽는다.
+ */
+export async function recordEnter(gallery: { id: string; ownerId: string }, viewer: Viewer, at = new Date(), opts: { fromStreet?: boolean } = {}): Promise<RecordResult> {
   if (viewer.staff) return skip('staff');
   if (gallery.ownerId === viewer.userId) return skip('owner');
-  return withVisitor(viewer, at, ANALYTICS_RULES.enterDedupeMinutes, async (tx, v) => {
+  // 노출을 찾으려면 6시간 창의 방문자 해시가 필요하다 (자정을 넘긴 노출)
+  const windowMinutes = opts.fromStreet ? Math.max(ANALYTICS_RULES.enterDedupeMinutes, ANALYTICS_RULES.impressionDedupeMinutes) : ANALYTICS_RULES.enterDedupeMinutes;
+  return withVisitor(viewer, at, windowMinutes, async (tx, v) => {
     if (await latest(tx, { visitors: v.visitors, type: 'gallery_enter', galleryId: gallery.id, since: since(at, ANALYTICS_RULES.enterDedupeMinutes) })) return skip('duplicate');
-    await insertEvent(tx, v, { type: 'gallery_enter', galleryId: gallery.id });
+    const from = opts.fromStreet ? await impressionForEntry(tx, v.visitors, gallery.id, at) : null;
+    await insertEvent(tx, v, { type: 'gallery_enter', galleryId: gallery.id, props: from ? { via: 'street', reason: from.reason, impression: String(from.id) } : {} });
     await bumpGallery(tx, gallery.id, v.day, { visits: 1 });
+    if (from) await bumpRecommend(tx, from.reason, v.day, 'enters');
     return COUNTED;
   });
 }
@@ -245,8 +279,11 @@ export async function recordVideoPlay(artwork: ArtworkTarget, ownerId: string, v
   return withVisitor(viewer, at, ANALYTICS_RULES.sessionMinutes, async (tx, v) => (await artworkGate(tx, v, artwork)) ?? artworkEvent(tx, v, artwork, 'video_play', {}));
 }
 
-/** 거리 노출 (gallery_impression): 거리에 들어가 본 배정의 건물들. 같은 방문자에게 같은 전시관은 6시간에 한 번. 자기 전시관은 빼고 센다 */
-export async function recordImpressions(list: readonly { id: string; ownerId: string }[], viewer: Viewer, assignmentId: string, at = new Date()): Promise<number> {
+/**
+ * 거리 노출 (gallery_impression): 거리에 들어가 본 배정의 건물들. 같은 방문자에게 같은 전시관은 6시간에 한 번. 자기 전시관은 빼고 센다.
+ * reason 이 있으면(v2 방문 구성) 원본에 함께 적고 추천 유형별 노출도 1 올린다 (D-172) — 걸러진 중복 노출은 유형에도 세지 않는다.
+ */
+export async function recordImpressions(list: readonly { id: string; ownerId: string; reason?: DiscoveryReason }[], viewer: Viewer, assignmentId: string, at = new Date()): Promise<number> {
   if (viewer.staff) return 0;
   const targets = list.filter((g) => g.ownerId !== viewer.userId);
   if (targets.length === 0) return 0;
@@ -254,8 +291,9 @@ export async function recordImpressions(list: readonly { id: string; ownerId: st
     let n = 0;
     for (const g of targets) {
       if (await latest(tx, { visitors: v.visitors, type: 'gallery_impression', galleryId: g.id, since: since(at, ANALYTICS_RULES.impressionDedupeMinutes) })) continue;
-      await insertEvent(tx, v, { type: 'gallery_impression', galleryId: g.id, props: { assignmentId } });
+      await insertEvent(tx, v, { type: 'gallery_impression', galleryId: g.id, props: g.reason ? { assignmentId, reason: g.reason } : { assignmentId } });
       await bumpGallery(tx, g.id, v.day, { impressions: 1 });
+      if (g.reason) await bumpRecommend(tx, g.reason, v.day, 'impressions');
       n++;
     }
     return n;

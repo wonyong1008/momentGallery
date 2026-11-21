@@ -17,8 +17,8 @@
 
 | 이벤트 | 누가 만드나 | 언제 | 중복 기준 (같은 방문자) | 집계 |
 | --- | --- | --- | --- | --- |
-| `gallery_impression` (전시관 노출) | 서버 — `POST /streets/assignments/:id/views` 를 받으면 저장된 배정의 건물마다 | 전시 거리에 들어가 그 배정의 건물을 본 것 | 같은 전시관 6시간에 1번 | `gallery_daily_stats.impressions` |
-| `gallery_enter` (전시관 방문) | 브라우저 — 전시관 장면에 들어갈 때 `POST /events` (이전 경로 `POST /galleries/:id/visits` 도 같다) | 실제로 그 전시관에 들어온 것 | 같은 전시관 30분에 1번 | `gallery_daily_stats.visits` |
+| `gallery_impression` (전시관 노출) | 서버 — `POST /streets/visits/:visitId/views`(0.17.3, 이전 탭은 `…/assignments/:id/views`)를 받으면 그 구성의 건물마다 | 전시 거리에 들어가 그 구성의 건물을 본 것. v2 구성이면 `props.reason`(서버가 고른 추천 유형, 0.17.4) | 같은 전시관 6시간에 1번 | `gallery_daily_stats.impressions`, 유형이 있으면 `recommend_daily_stats.impressions` |
+| `gallery_enter` (전시관 방문) | 브라우저 — 전시관 장면에 들어갈 때 `POST /events` (이전 경로 `POST /galleries/:id/visits` 도 같다). 거리의 문으로 들어왔으면 `visitId` 를 붙인다(0.17.4) | 실제로 그 전시관에 들어온 것 | 같은 전시관 30분에 1번 | `gallery_daily_stats.visits`, 거리 노출에 이어진 첫 입장이면 `recommend_daily_stats.enters` (아래 2-1) |
 | `gallery_exit` (전시관 이탈) | 브라우저 — 장면을 떠날 때, 탭을 닫거나 새로 고칠 때(`sendBeacon`) | 4시간 안에 집계된 입장이 있을 때만 | 그 입장 뒤의 첫 이탈만 | `gallery_daily_stats.exits`, `dwell_seconds`(체류 초 = 서버가 입장 시각에서 잰 값, 최대 4시간) |
 | `artwork_view` (작품 유효 조회) | 브라우저 — 작품 앞에서 3초 감상했을 때 / 서버 — 확대를 열었을 때 함께 | 아래 3절 | 같은 작품 30분에 1번 | `artwork_daily_stats.views` |
 | `artwork_expand` (작품 상세 확대) | 브라우저 — 확대 보기를 열 때(다음·이전 작품으로 넘긴 것 포함) | 확대 보기에 그 작품이 뜬 것 | 같은 작품 30분에 1번 | `artwork_daily_stats.expands` |
@@ -31,6 +31,22 @@
 - 응답 `{ counted, reason? }` 의 `reason`: `duplicate`·`owner`·`staff`·`no_session`·`not_visible`.
 - `video_play` 는 영상 작품(`kind = 'youtube'`)에만 받습니다 (사진 작품이면 400).
 - **방문자 수**(`site_daily_stats.member_visitors`·`guest_visitors`)는 그날 이벤트를 하나 이상 남긴 방문자 해시의 수다.
+
+## 2-1. 추천 유형별 노출과 입장 (0.17.4, D-172)
+
+운영자가 거리 추천(`STREET_MIX_V2`)의 몫을 조정할 수 있도록, 유형(인기·새로 공개·새롭게 발견·큐레이터·친구)마다 **노출**과 **그 노출에서 이어진 입장**을 셉니다. 관리 화면 대시보드의 "추천 유형별 효과"(최근 7일·30일, 비율).
+
+- **노출** = 위의 `gallery_impression` 가운데 v2 방문 구성에서 온 것. 유형은 서버가 그 방문에서 실제로 고른 것을 서버 메모리의 구성에서 읽어 원본 `props.reason` 에 적는다. 추천을 **받기만** 한 것(`POST /streets/:주제/visits`)은 노출이 아니다 — 거리에 들어가 `…/views` 를 보낸 구성만.
+- 새로 고침을 되풀이해도 같은 방문자·같은 전시관은 6시간에 한 번이라 늘지 않는다. **그래서 같은 전시관이 6시간 안에 다른 유형으로 다시 서면 처음 센 노출의 유형만 남는다** (그 뒤의 유형은 노출로도 입장으로도 세지 않음).
+- **입장** = 집계된 `gallery_enter` 가운데 ① 브라우저가 거리의 문으로 들어왔다며 `visitId` 를 붙였고 ② 서버가 그 구성이 이 사람의 것·아직 기억 중(2시간, 재시작 전)·노출을 센 것·그 전시관을 담은 것임을 확인했고 ③ 같은 방문자·같은 전시관의 6시간 안 노출 중 가장 최근 것에 유형이 있고 아직 다른 입장에 이어지지 않은 것. 그 노출의 유형에 1. 원본 입장 행에 `props: { via: 'street', reason, impression: <노출 행 ID> }`.
+- 노출 한 번에 입장은 많아야 한 번이라 비율은 100% 를 넘지 않는다. 30분 뒤 같은 노출로 다시 들어온 것은 방문으로는 세지만 유형 입장은 늘지 않는다.
+- 탐색 목록·검색·주소·친구 따라가기·"같이 관람하기"로 들어온 방문, 광장의 대표 전시관, v1 배정(0.17.2 이하 탭)은 유형별로 세지 않는다.
+- 브라우저는 유형을 보내지 않는다(보내도 스키마가 버린다). 남의 visitId·구성에 없는 전시관·노출 전의 구성은 이어지지 않는다(방문 자체는 정상으로 센다). 서버가 다시 켜져 구성을 잊었어도 오류 없이 방문만 센다.
+- 주인·운영 계정·NPC 는 노출·입장 모두 세지 않는다(기존과 같음). 새로 모으는 개인정보는 없다 — 기존 방문자 해시와 노출 행 ID 뿐.
+- 입장은 **입장한 날**에 센다(노출이 전날 밤이어도). 일별 표는 원본에서 다시 만들 수 있다: `select props->>'reason', count(*) from analytics_events where type = 'gallery_impression' and props ? 'reason' group by 1` (입장은 `type = 'gallery_enter'`).
+- 0.17.4 이전의 노출에는 유형이 없다. 대시보드는 기록이 처음 있는 날(`since`)을 함께 보인다.
+
+**읽는 법·한계**: 비율은 "그 유형으로 거리에 섰을 때 문으로 들어온 정도"이지 전시의 질이 아니다. 유형마다 자리 수(몫)가 다르고(큐레이터·친구 1, 나머지 2), 부지 위치(입구 쪽인지)는 섞여 있지만 따로 보지 않는다. 노출이 적은 유형(특히 친구)의 비율은 몇 번의 입장으로 크게 흔들린다. 같은 전시관이 여러 유형에 걸칠 수 있다(신규이면서 인기 상위 등 — 실제로 뽑힌 몫 기준).
 
 ## 3. 작품 "유효 조회" 기준
 

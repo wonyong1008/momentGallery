@@ -1,4 +1,4 @@
-import { artworkImageUrl } from '@gallery-town/shared';
+import { artworkImageUrl, DISCOVERY_REASON_NAMES, type DiscoveryReason } from '@gallery-town/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -20,6 +20,8 @@ interface Props {
   x: number;
   z: number;
   rotY: number;
+  /** 거리에서 이 건물이 선 이유 (서버가 그 방문 구성에서 고른 것, D-171). 광장은 없음 — 입간판 첫 줄이 주제 이름이 된다 */
+  reason?: DiscoveryReason | null;
 }
 
 const W = BUILDING.width;
@@ -40,7 +42,7 @@ function shade(hex: string, factor: number): string {
 }
 
 /** 전시관 건물 외관. 원점은 건물 바닥 중심, 정면(문)은 +Z 쪽. */
-export function GalleryBuilding({ gallery, x, z, rotY }: Props) {
+export function GalleryBuilding({ gallery, x, z, rotY, reason = null }: Props) {
   // 이 거리 안에 들어와야 문·창·간판·대표 이미지 같은 세부를 그린다 (멀리 있는 건물은 몸체와 지붕만).
   const DETAIL_DISTANCE = useQuality().buildingDetailDistance;
   const [detailed, setDetailed] = useState(() => Math.hypot(x - playerPosition.x, z - playerPosition.z) < DETAIL_DISTANCE);
@@ -74,7 +76,7 @@ export function GalleryBuilding({ gallery, x, z, rotY }: Props) {
       </Instanced>
       {/* 지붕은 주제 색: 멀리서도 어떤 주제의 전시관인지 알 수 있다 */}
       <Roof style={gallery.exterior} wall={wall} roof={accent} />
-      {detailed && <Facade gallery={gallery} accent={accent} />}
+      {detailed && <Facade gallery={gallery} accent={accent} reason={reason} />}
     </group>
   );
 }
@@ -315,7 +317,7 @@ function facadeGeometry(style: Style) {
   return g;
 }
 
-function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
+function Facade({ gallery, accent, reason }: { gallery: Gallery; accent: string; reason: DiscoveryReason | null }) {
   // 외벽의 대표 이미지는 작게 보이므로 텍스처도 작게 올린다.
   const cover = useImageTexture(gallery.coverImageUrl ? artworkImageUrl(gallery.coverImageUrl, 'thumb') : null, 512);
   const category = getCategory(gallery.category);
@@ -367,14 +369,16 @@ function Facade({ gallery, accent }: { gallery: Gallery; accent: string }) {
         </mesh>
       ))}
 
-      {/* 입간판: 주제와 작품 수 */}
+      {/* 입간판: 거리에서는 추천 이유(한 거리는 모두 같은 주제라 주제 이름 대신), 광장에서는 주제. 그 아래 작품 수와 주인 */}
       <group position={[place.standSign.x, 0, place.standSign.z]} rotation-y={place.standSign.rotY}>
         <TextPlane
           position={[0, STAND_Y + Math.sin(STAND_TILT) * (STAND.thickness / 2 + 0.008), STAND.spread / 2 + Math.cos(STAND_TILT) * (STAND.thickness / 2 + 0.008)]}
           rotation-x={-STAND_TILT}
           size={[0.8, 1.1]}
           text={{
-            lines: [category?.name ?? '', `작품 ${gallery.artworks.length}점`, gallery.isOperator ? '큐레이터 전시' : gallery.ownerName],
+            lines: reason
+              ? [DISCOVERY_REASON_NAMES[reason], `작품 ${gallery.artworks.length}점`, gallery.isOperator ? (category?.name ?? '') : gallery.ownerName]
+              : [category?.name ?? '', `작품 ${gallery.artworks.length}점`, gallery.isOperator ? '큐레이터 전시' : gallery.ownerName],
             color: accent,
             subColor: '#4a4038',
             bg: '#fff8e8',

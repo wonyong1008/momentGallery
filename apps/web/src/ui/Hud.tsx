@@ -91,7 +91,8 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
       {prompt && !blocked && (
         <button type="button" className="prompt" onClick={prompt.action}>
           {!touch && <kbd>E</kbd>}
-          {prompt.label}
+          <span className="prompt-label">{prompt.label}</span>
+          {prompt.tag && <span className="prompt-tag">{prompt.tag}</span>}
         </button>
       )}
 

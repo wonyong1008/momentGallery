@@ -259,6 +259,22 @@ export const artworkDailyStats = pgTable(
   (t) => [primaryKey({ columns: [t.artworkId, t.day] }), index('artwork_daily_stats_day_idx').on(t.day), index('artwork_daily_stats_gallery_idx').on(t.galleryId, t.day)],
 );
 
+/**
+ * 날짜별·추천 유형별 거리 노출과 그 노출에서 이어진 입장 (D-172). 노출 = 거리에 들어가 본 v2 방문 구성의 건물(gallery_impression 의
+ * props.reason, 같은 방문자·전시관 6시간에 한 번 — 기존 노출과 같은 행), 입장 = 거리의 문으로 들어와 집계된 gallery_enter 가운데
+ * 그 노출(6시간 안)에 이어진 첫 입장 (props.reason·impression). 원본 이벤트에서 다시 만들 수 있다. 유형 5개 × 하루라 행이 거의 늘지 않는다.
+ */
+export const recommendDailyStats = pgTable(
+  'recommend_daily_stats',
+  {
+    day: date('day').notNull(),
+    reason: text('reason').notNull(),
+    impressions: integer('impressions').notNull().default(0),
+    enters: integer('enters').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.reason] }), check('recommend_daily_stats_reason_check', sql`${t.reason} in ('featured', 'new', 'discover', 'curator', 'friends')`)],
+);
+
 /** 날짜별 사이트 전체 활동: 방문자 수(회원·비회원)와 검색 수 */
 export const siteDailyStats = pgTable('site_daily_stats', {
   day: date('day').primaryKey(),

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  DISCOVERY_REASON_NAMES,
+  type RecommendReasonStat,
   ANALYTICS_RULES,
   ARTWORK_STATUS_NAMES,
   ARTWORK_KIND_NAMES,
@@ -399,6 +401,8 @@ function Dashboard() {
             <TrendChart data={series} label={`${m.name} (최근 ${range}일)`} unit={m.unit} />
           </section>
 
+          <RecommendCard data={data.recommend} />
+
           <div className="two-col">
             <section className="admin-card">
               <h2>많이 방문한 전시관 (최근 30일)</h2>
@@ -440,6 +444,11 @@ function Dashboard() {
               <li>상세 확대 = 확대 보기를 연 횟수(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). 조회와 따로 셉니다. 영상 작품에서는 감상 패널(플레이어)을 연 횟수입니다.</li>
               <li>영상 재생 시작 = 영상 작품의 감상 패널에서 방문자가 플레이어의 재생을 실제로 시작한 것(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). Gallery Town 안에서 센 수이며 YouTube 의 조회수와는 관계가 없습니다.</li>
               <li>거리 노출 = 전시 거리에 들어가 그 건물을 본 것(같은 방문자에게 6시간에 한 번). 검색 = 탐색 패널의 제목 검색 첫 쪽.</li>
+              <li>
+                추천 유형별 노출 = 거리 노출 가운데 서버가 그 방문에서 고른 유형(인기·새로 공개·새롭게 발견·큐레이터·친구)으로 센 것. 같은 전시관이 6시간 안에 다른 유형으로 다시 서면 처음 센
+                노출의 유형만 남습니다. 유형별 입장 = 거리의 문으로 들어와 집계된 방문 가운데 그 노출(6시간 안)에 이어진 첫 입장 — 노출 한 번에 입장은 많아야 한 번이라 비율은 100% 를 넘지
+                않습니다. 탐색 목록·주소·친구 따라가기로 들어온 방문은 유형에 넣지 않습니다. 광장의 대표 전시관은 유형별로 세지 않습니다.
+              </li>
               <li>방문자 = 그날 이벤트를 하나 이상 남긴 사람. IP·이메일을 저장하지 않고 날마다 바뀌는 익명 값으로만 셉니다.</li>
               <li>좋아요·댓글·방명록은 조회·방문과 별개로 셉니다. 댓글·방명록 수는 지금 보이는 글(지우거나 숨기지 않은 것)입니다. 글을 남겨도 방문 수는 늘지 않습니다.</li>
               <li>날짜는 한국 시간 기준. 데이터가 없는 날은 0 입니다. 원본 이벤트는 {ANALYTICS_RULES.rawRetentionDays}일 뒤 지우고 일별 수는 남깁니다.</li>
@@ -448,6 +457,50 @@ function Dashboard() {
         </>
       )}
     </>
+  );
+}
+
+/** 추천 유형별 효과 (D-172): 거리에서 본 건물(노출)과 그 노출에서 이어진 입장, 입장 비율 */
+function RecommendCard({ data }: { data: { since: string | null; last7: RecommendReasonStat[]; last30: RecommendReasonStat[] } }) {
+  const [range, setRange] = useState<7 | 30>(7);
+  const list = range === 7 ? data.last7 : data.last30;
+  const total = list.reduce((a, r) => ({ impressions: a.impressions + r.impressions, enters: a.enters + r.enters }), { impressions: 0, enters: 0 });
+  const rate = (r: { impressions: number; enters: number }) => (r.impressions ? `${((r.enters / r.impressions) * 100).toFixed(1)}%` : '–');
+  // 7일과 30일을 함께 보이면 최근 한 주가 평소보다 나은지 바로 보인다
+  const other = range === 7 ? data.last30 : data.last7;
+  return (
+    <section className="admin-card">
+      <div className="card-head">
+        <h2>추천 유형별 효과</h2>
+        <div className="seg" role="group" aria-label="기간">
+          {([7, 30] as const).map((r) => (
+            <button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)}>
+              최근 {r}일
+            </button>
+          ))}
+        </div>
+      </div>
+      <DataTable
+        rows={[...list.map((r) => ({ ...r, key: r.reason })), { reason: null, ...total, key: 'total' }]}
+        rowKey={(r) => r.key}
+        error={null}
+        empty=""
+        columns={[
+          { label: '유형', render: (r) => (r.reason ? DISCOVERY_REASON_NAMES[r.reason] : <b>합계</b>) },
+          { label: '노출', render: (r) => n(r.impressions), className: 'num' },
+          { label: '입장', render: (r) => n(r.enters), className: 'num' },
+          { label: '입장 비율', render: (r) => rate(r), className: 'num' },
+          {
+            label: `최근 ${range === 7 ? 30 : 7}일 비율`,
+            render: (r) => rate(r.reason ? other.find((o) => o.reason === r.reason)! : other.reduce((a, o) => ({ impressions: a.impressions + o.impressions, enters: a.enters + o.enters }), { impressions: 0, enters: 0 })),
+            className: 'num muted',
+          },
+        ]}
+      />
+      <p className="muted small">
+        {data.since ? `${data.since} 부터 센 수입니다 (그 전의 노출에는 유형이 없습니다).` : '아직 기록이 없습니다 — 0.17.4 부터 거리 방문에서 셉니다.'} 노출이 적은 유형의 비율은 몇 번의 입장으로 크게 흔들립니다.
+      </p>
+    </section>
   );
 }
 

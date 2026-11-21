@@ -218,7 +218,24 @@ export async function recordVisitViews(visitId: string, viewer: Viewer): Promise
   const ids = visit.lots.map((l) => l.galleryId);
   if (!ids.length) return 0;
   const owners = await db.select({ id: galleries.id, ownerId: galleries.ownerId }).from(galleries).where(inArray(galleries.id, ids));
-  return recordImpressions(owners, viewer, `visit:${visit.category}`);
+  // 노출마다 그 방문 구성에서 실제로 고른 유형을 함께 남긴다 (추천 유형별 노출, D-172) — 서버 메모리의 구성에서 읽는다
+  const reasonOf = new Map(visit.lots.map((l) => [l.galleryId, l.reason]));
+  return recordImpressions(
+    owners.map((o) => ({ ...o, reason: reasonOf.get(o.id) })),
+    viewer,
+    `visit:${visit.category}`,
+  );
+}
+
+/**
+ * 거리의 문으로 들어왔다는 브라우저의 말을 믿어도 되는지 (D-172): 그 방문 구성이 이 사람의 것이고, 아직 기억하고 있고(2시간·재시작 전),
+ * 노출을 센 구성이며(거리에 실제로 들어갔다), 그 구성에 이 전시관이 있었다. 하나라도 아니면 false — 입장은 그대로 세고 유형에만 넣지 않는다
+ * (오류를 내지 않는다: 서버를 다시 켠 뒤의 입장도 정상으로 들어온다).
+ */
+export function streetEntryAllowed(visitId: string, galleryId: string, viewer: Viewer): boolean {
+  const visit = state.visits.get(visitId);
+  if (!visit || visit.viewerKey !== viewer.key || now() - visit.at > RECOMMEND_RULES.visitTtlMs) return false;
+  return visit.viewed && visit.lots.some((l) => l.galleryId === galleryId);
 }
 
 /**

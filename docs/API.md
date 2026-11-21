@@ -271,7 +271,7 @@
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `POST /events` | `{type: 'gallery_enter' \| 'gallery_exit', galleryId}` 또는 `{type: 'artwork_view' \| 'artwork_expand' \| 'video_play', galleryId, artworkId}` | 200 `{counted, reason?}` (`reason`: `duplicate`·`owner`·`staff`·`no_session`·`not_visible`). `artwork_expand` 는 `view` 결과도 함께. 다른 종류 400, 볼 수 없는 전시관 404, 그 전시관의 작품이 아니면 400. 방문자마다 분당 300번 |
+| `POST /events` | `{type: 'gallery_enter' \| 'gallery_exit', galleryId}` (`gallery_enter` 는 거리의 문으로 들어왔을 때 `visitId` 를 붙일 수 있다 — 0.17.4, 영문·숫자·`-_` 64자까지, 서버가 그 구성을 확인해 추천 유형별 입장에 잇는다. 유형은 받지 않는다) 또는 `{type: 'artwork_view' \| 'artwork_expand' \| 'video_play', galleryId, artworkId}` | 200 `{counted, reason?}` (`reason`: `duplicate`·`owner`·`staff`·`no_session`·`not_visible`). `artwork_expand` 는 `view` 결과도 함께. 다른 종류 400, 볼 수 없는 전시관 404, 그 전시관의 작품이 아니면 400. 방문자마다 분당 300번 |
 
 - 시각·체류 시간·방문자는 서버가 정합니다. 브라우저가 보낸 값은 종류와 ID 뿐입니다.
 - 거리 노출(`gallery_impression`)과 검색(`gallery_search`)은 서버가 다른 요청에서 직접 남깁니다.
@@ -284,7 +284,7 @@
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
-| `GET /admin/overview` | — | `AdminOverviewDto`: 회원(실제 회원 / 인증 / 오늘 가입, 관리자·시스템 계정은 따로), 전시관(회원·큐레이터, 공개 범위별), 작품(업로드·큐레이터, 상태별), 오늘 방문, 처리 전 작품 신고, `social`(좋아요·댓글·방명록·숨긴 글 수)·`openCommentReports`(0.12.0), `trend7`·`trend30`(날짜별 방문·노출·조회·확대·검색·방문자, 없는 날 0), 최근 30일 많이 방문한 전시관·많이 조회된 작품 상위 10 |
+| `GET /admin/overview` | — | `AdminOverviewDto`: 회원(실제 회원 / 인증 / 오늘 가입, 관리자·시스템 계정은 따로), 전시관(회원·큐레이터, 공개 범위별), 작품(업로드·큐레이터, 상태별), 오늘 방문, 처리 전 작품 신고, `social`(좋아요·댓글·방명록·숨긴 글 수)·`openCommentReports`(0.12.0), `trend7`·`trend30`(날짜별 방문·노출·조회·확대·검색·방문자, 없는 날 0), 최근 30일 많이 방문한 전시관·많이 조회된 작품 상위 10, `recommend {since, last7, last30}`(추천 유형별 노출·입장, 0.17.4 — 유형 5개 모두, 없으면 0) |
 | `GET /admin/users?q=&role=&page=&pageSize=` | `q`: 별명·@아이디·이메일, `role`: user·admin·operator | `AdminPage<AdminUserRow>` — 이메일은 `ab***@도메인` 으로 가림 |
 | `GET /admin/galleries?q=&kind=&visibility=&category=&sort=&page=` | `kind`: curator·member, `sort`: recent·visits7·visits | `AdminPage<AdminGalleryRow>` — 소유자, 주제, 공개 범위, 작품 수(숨김 수), 누적·7일 방문, 거리 노출 누적, 마지막 방문일, 수정 시각 |
 | `GET /admin/artworks?q=&status=&kind=&galleryId=&reported=1&sort=&page=` | `status`: active·owner_hidden·admin_hidden·removed, `sort`: recent·views·reports | `AdminPage<AdminArtworkRow>` — 썸네일(숨긴 것도 관리자는 받음), 전시관, 소유자, 상태·사유, 유효 조회, 확대, 처리 전 신고 수, 등록일 |

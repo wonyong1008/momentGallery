@@ -43,6 +43,8 @@ import { detectDefaultQuality, QUALITY_LEVELS, type QualityLevel, type QualitySe
 export interface Prompt {
   id: string;
   label: string;
+  /** 안내 옆의 작은 표시 (거리 건물의 추천 이유 — 서버가 정한 것, D-171) */
+  tag?: string;
   action: () => void;
 }
 

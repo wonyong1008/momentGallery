@@ -204,7 +204,7 @@ export function Player({ spawn, colliders, bounds, interactables, indoorCeiling,
       // 안내를 지웠을 때 다시 띄우지 못한다.)
       const game = useGame.getState();
       if ((best?.id ?? '') !== (game.prompt?.id ?? '')) {
-        game.setPrompt(best ? { id: best.id, label: best.label, action: best.action } : null);
+        game.setPrompt(best ? { id: best.id, label: best.label, tag: best.tag, action: best.action } : null);
       }
     }
 

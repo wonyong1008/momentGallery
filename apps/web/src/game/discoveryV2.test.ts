@@ -1,6 +1,6 @@
 // 전시 거리 v2: 방문마다 달라지는 혼합 추천의 순수 함수 (packages/shared 의 drawStreetVisit, D-170)
 import { describe, expect, it } from 'vitest';
-import { drawPlazaPick, drawStreetVisit, seededRng, STREET_LOT_COUNT, STREET_MIX_V2, VISIT_SETTINGS, type DiscoveryCandidate, type DiscoveryReason } from '@gallery-town/shared';
+import { compareVisits, DISCOVERY_REASON_NAMES, DISCOVERY_REASONS, drawPlazaPick, drawStreetVisit, seededRng, STREET_LOT_COUNT, STREET_MIX_V2, VISIT_SETTINGS, type DiscoveryCandidate, type DiscoveryReason } from '@gallery-town/shared';
 
 const NOW = new Date('2026-11-21T03:00:00Z');
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
@@ -135,5 +135,75 @@ describe('drawPlazaPick · seededRng', () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThan(1);
     }
+  });
+});
+
+// ── 0.17.4: 추천 품질 보강 ──────────────────────────────────
+describe('추천 품질 (0.17.4)', () => {
+  it('추천 이유 이름은 다섯 유형 모두 있고 입간판 한 줄(7자 이하)에 들어간다', () => {
+    for (const r of DISCOVERY_REASONS) {
+      expect(DISCOVERY_REASON_NAMES[r]).toBeTruthy();
+      expect(DISCOVERY_REASON_NAMES[r].length).toBeLessThanOrEqual(7);
+    }
+    expect(DISCOVERY_REASON_NAMES.featured).toBe('인기 전시');
+    expect(DISCOVERY_REASON_NAMES.friends).toBe('친구의 전시');
+  });
+
+  it('대체 순서: 새 전시·친구가 없고 큐레이터만 많으면 발견 → 인기 → 큐레이터 순으로 채운다', () => {
+    const pool = [...range(3, (i) => member(`m${i}`)), ...range(10, (i) => curator(`c${i}`))];
+    for (let s = 0; s < 20; s++) {
+      const lots = draw(`fb${s}`, { candidates: pool, friends: [] });
+      expect(lots).toHaveLength(8);
+      expect(count(lots)).toEqual({ discover: 2, featured: 1, curator: 5 });
+    }
+    // 큐레이터가 없으면 그 한 자리는 회원 전시관으로
+    const noCur = draw('nocur', { candidates: plenty.filter((c) => !c.isOperator) });
+    expect(count(noCur)).toEqual({ featured: 2, new: 2, discover: 3, friends: 1 });
+  });
+
+  it('친구가 있으면 친구 몫은 친구 전시관이고, 친구가 한 곳뿐이면 한 자리만 (나머지 몫은 그대로)', () => {
+    const lots = draw('one-friend', { friends: [{ id: 'fr1' }] });
+    expect(count(lots)).toEqual({ featured: 2, new: 2, discover: 2, curator: 1, friends: 1 });
+    expect(lots.find((l) => l.reason === 'friends')!.galleryId).toBe('fr1');
+  });
+
+  it('신규 전시관은 인기 전시가 아무리 많아도 노출 기회를 잃지 않는다: 방문 30번에 새 전시 6곳이 고루 선다', () => {
+    const crowd = [...range(40, (i) => member(`hot${i}`, { visits: 500, impressions: 20 })), ...range(6, (i) => member(`new${i}`, { publishedAt: daysAgo(1), impressions: 0 })), curator('c0')];
+    const seen = new Map<string, number>();
+    let recent = new Set<string>();
+    for (let i = 0; i < 30; i++) {
+      const lots = draw(`crowd${i}`, { candidates: crowd, friends: [], recent });
+      expect(count(lots).new).toBe(2);
+      for (const l of lots) if (l.reason === 'new') seen.set(l.galleryId, (seen.get(l.galleryId) ?? 0) + 1);
+      recent = new Set(lots.map((l) => l.galleryId));
+    }
+    expect(seen.size).toBe(6);
+    for (const n of seen.values()) expect(n).toBeGreaterThanOrEqual(5); // 60자리를 6곳이 나눈다 — 평균 10
+  });
+
+  it('다양성: 후보가 넉넉하면 연속 방문의 건물 대부분이 실제로 바뀌고, 후보가 8곳뿐이면 자리만 바뀐다 (교체 0)', () => {
+    let prev = draw('div0', { friends: [] });
+    const sum = { kept: 0, moved: 0, replaced: 0 };
+    for (let i = 1; i <= 40; i++) {
+      const next = draw(`div${i}`, { friends: [], recent: new Set(prev.map((l) => l.galleryId)) });
+      const d = compareVisits(prev, next);
+      sum.kept += d.kept;
+      sum.moved += d.moved;
+      sum.replaced += d.replaced;
+      prev = next;
+    }
+    expect(sum.replaced / 40).toBeGreaterThan(7); // 8채 중 평균 7채 넘게 새 전시관
+    const eight = [...range(5, (i) => member(`e${i}`)), ...range(3, (i) => curator(`k${i}`))];
+    let p = draw('eight0', { candidates: eight, friends: [] });
+    let moved = 0;
+    for (let i = 1; i <= 20; i++) {
+      const n = draw(`eight${i}`, { candidates: eight, friends: [], recent: new Set(p.map((l) => l.galleryId)) });
+      const d = compareVisits(p, n);
+      expect(d.replaced).toBe(0);
+      expect(d.kept + d.moved).toBe(8);
+      moved += d.moved;
+      p = n;
+    }
+    expect(moved / 20).toBeGreaterThan(5); // 자리는 대부분 바뀐다
   });
 });

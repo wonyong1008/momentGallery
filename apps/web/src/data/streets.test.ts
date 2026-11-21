@@ -2,7 +2,7 @@
 // 거리에 있는 동안·재연결 중에는 그대로, Room 키는 구성과 무관 (거절되면 키만 바꾼다), 서버가 없으면 예시 구성.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { discoveryPeriod, streetAssignmentId, type StreetVisitDto } from '@gallery-town/shared';
-import { enterStreet, leaveStreetForGallery, reportStreetView, STREET_RETURN_MS, streetPlan, streetRefused } from './streets';
+import { enterStreet, leaveStreetForGallery, reportStreetView, STREET_ENTRY_MS, STREET_RETURN_MS, streetPlan, streetRefused, takeStreetEntry } from './streets';
 
 let n = 0;
 /** 서버 흉내: POST /streets/<주제>/visits 마다 다른 visitId. 부른 주소를 적어 둔다 */
@@ -109,5 +109,24 @@ describe('전시 거리의 방문 구성', () => {
     expect(example?.room).toBeNull();
     reportStreetView(example);
     expect(failed.filter((c) => c.url.includes('/views'))).toHaveLength(0);
+  });
+});
+
+describe('거리의 문으로 들어간 입장 (D-172)', () => {
+  it('문으로 들어간 그 전시관의 입장에만 방문 구성의 ID 를 한 번 붙인다 — 다른 전시관·두 번째·2분 뒤·예시 구성은 붙이지 않는다', async () => {
+    serve();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const plan = await enterStreet('family');
+    leaveStreetForGallery('family', 'g-1');
+    expect(takeStreetEntry('g-other')).toBeNull();
+    expect(takeStreetEntry('g-1')).toBe(plan!.visitId);
+    expect(takeStreetEntry('g-1')).toBeNull();
+    leaveStreetForGallery('family', 'g-2');
+    vi.setSystemTime(Date.now() + STREET_ENTRY_MS + 1);
+    expect(takeStreetEntry('g-2')).toBeNull();
+    // 갈래 없이(예전 호출) 나가면 아무것도 남기지 않는다
+    leaveStreetForGallery('family');
+    expect(takeStreetEntry('g-1')).toBeNull();
   });
 });

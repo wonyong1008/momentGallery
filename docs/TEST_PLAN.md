@@ -498,6 +498,20 @@ API 서버와 DB 가 켜진 상태에서 확인합니다. 테스트 계정은 �
 8. 거리에서 60번 새로 고친 뒤 관리자 `GET /api/admin/realtime` 의 `recommend` → 사람당 방문 구성 5개를 넘지 않음, `street_assignments` 행이 늘지 않음.
 9. 거리에서 `await __audit()`·`await __perf()`(혼자, 봇 10·30명).
 
+### X. 추천 이유·유형별 효과·모바일 회귀 (0.17.4)
+
+자동 테스트: `discoveryV2.test.ts` "추천 품질 (0.17.4)"(이름·대체 순서·친구 한 곳·신규 노출 기회·다양성 `compareVisits`), `data/streets.test.ts` "거리의 문으로 들어간 입장", `recommend.test.ts` "추천 품질 (0.17.4)"·"추천 유형별 노출·입장 (D-172)". 브라우저는 독립 확인용 서버에서 손님 → 회원 A(`localhost:5183`)·B(`127.0.0.1:5183`, A 와 친구, A 의 친구 공개 전시관 하나):
+
+1. 손님으로 거리 → 문 앞에 서면 입장 버튼 옆에 이유, 입간판 첫 줄이 같은 이유. `__streets.plan('photo')` 의 `reason` 과 같은지. `await __audit({ inside: { minX: -7, maxX: 7, minZ: -3, maxZ: 68 } })` 에서 이유가 적힌 입간판 면의 `fit.scale`·`truncated`·`frontBlockedPct`.
+2. 문으로 들어감 → DB `analytics_events` 의 입장 행 `props = {via:'street', reason, impression}`, `recommend_daily_stats` 의 그 유형 `enters` 1. 노출 행의 `props.reason` 이 구성의 이유와 같음.
+3. 전시관에서 거리로 돌아옴 → 같은 visitId(`…/views` 가 다시 가도 수는 그대로). 새로 고침 → 새 visitId, 겹친 전시관은 `__streets.diff('photo')` 로 자리 이동/교체 구분.
+4. A·B 가 같은 거리 → `__rt.status()` 의 room·instance 같음, 구성은 다름, B 에게만 A 의 친구 공개 전시관이 "친구의 전시". 손님 API(`POST /streets/photo/visits` 15번)에는 그 ID·제목이 없음, `GET /api/galleries/<ID>` 404.
+5. B 가 자기 화면의 그 건물로 들어감 → A 가 친구 목록의 "같이 관람하기" → 같은 Room·채널, 서로 보임, 채팅 오감(입력 중 `__gt.input.keys` 비어 있음).
+6. 거리에 있는 채로 API 서버를 끄고 다시 켬 → "다시 잇는 중" 안내 뒤 같은 Room, 구성 그대로(`JSON.stringify(plan)` 비교), `GET /streets/visits/<visitId>` 404, 그 visitId 로 입장하면 200·유형 없음.
+7. 모바일 375×812(페이지를 그 크기로 새로 열어 터치로) → 입장 버튼이 조이스틱·채팅 버튼과 겹치지 않음. 390×844·430×932·768×1024 에서 긴 제목 + "큐레이터 전시"로 버튼의 자리(`getBoundingClientRect`)를 잼. 친구 목록 버튼 높이 40px, 방명록 입력창이 `--kb: 336px` 위, 로그인 화면 가로 넘침 없음.
+8. 관리 화면 대시보드 "추천 유형별 효과" — 7일·30일 전환, 비율 = 입장 ÷ 노출, 기록 시작일, 모바일 크기.
+9. 6시간 경계는 실제 시각으로 기다리지 않는다 — `streets.test.ts`(Room 거절 시 키만 바꿈)·`realtime.test.ts`(앞 기간 Room 입장) 자동 테스트로.
+
 ### I. 3D 글자와 배치 (안내판·간판·이름표·명패)
 
 3D 환경을 새로 만들거나 고친 뒤 PC 와 휴대폰 크기(375×812)에서 확인합니다. 기준은 DECISIONS D-071.

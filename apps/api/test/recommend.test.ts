@@ -1,12 +1,14 @@
 // 전시 거리·광장의 개인화 혼합 추천 (D-170, 0.17.3): 방문마다 새 구성, 비율과 대체, 친구 공개는 친구에게만,
 // 노출은 서버가 준 visitId 로만, 메모리·DB 가 늘지 않음.
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { discoveryPeriod, statsDay, streetAssignmentId, type FriendRelationDto, type GalleryDto, type StreetVisitDto } from '@gallery-town/shared';
+import { discoveryPeriod, statsDay, streetAssignmentId, type AdminOverviewDto, type FriendRelationDto, type GalleryDto, type StreetVisitDto } from '@gallery-town/shared';
 import { db } from '../src/db/client';
-import { analyticsEvents, artworks, categories, galleries, galleryDailyStats, streetAssignments, users } from '../src/db/schema';
+import { recordEnter } from '../src/analytics';
+import { analyticsEvents, artworks, categories, galleries, galleryDailyStats, recommendDailyStats, streetAssignments, users } from '../src/db/schema';
 import { rateLimit } from '../src/lib/rateLimit';
 import { RECOMMEND_RULES, recommendStats, resetRecommendState } from '../src/recommend';
+import { viewerOf } from '../src/routes/discovery';
 import { Client, makeTestApp, resetDb, signUp } from './helpers';
 
 const { app } = makeTestApp();
@@ -237,5 +239,222 @@ describe('광장의 대표 전시관 (GET /plaza)', () => {
     expect(picks.size).toBeGreaterThan(4);
     // 비회원도 받는다
     expect(((await (await new Client(app).get('/api/plaza')).json()) as { galleries: GalleryDto[] }).galleries).toHaveLength(2);
+  });
+});
+
+// ── 0.17.4: 추가 품질 검증 ──────────────────────────────────
+describe('추천 품질 (0.17.4)', () => {
+  it('새 전시가 모두 인기 상위이고 오래된 인기 전시가 많아도, 새 전시는 늘 두 자리를 "새로 공개"로 얻는다', async () => {
+    const maker = await member('작가', 'maker');
+    const viewer = await member('보는이', 'viewer');
+    await operator();
+    const fresh = [];
+    for (let i = 0; i < 4; i++) fresh.push(await put(maker.id, { publishedDaysAgo: 1, visits: 200 }));
+    for (let i = 0; i < 25; i++) await put(maker.id, { visits: 300 });
+    for (let i = 0; i < 3; i++) await put(OPERATOR);
+    const seen = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      const v = await visit(viewer.client);
+      const news = v.lots.filter((l) => l.reason === 'new');
+      expect(news).toHaveLength(2);
+      for (const l of news) {
+        expect(fresh).toContain(l.gallery.id);
+        seen.add(l.gallery.id);
+      }
+      // 새 전시가 "인기"로 소모되어 새 몫을 비우는 일이 없다 — 인기 몫에 새 전시가 서더라도 새 몫 두 자리는 따로 채워진다
+    }
+    // 노출 기회: 10번 방문에 새 전시 4곳 모두 한 번 이상
+    expect(seen.size).toBe(4);
+  });
+
+  it('후보가 적으면 정해진 순서로 채운다: 새 전시·친구 없음, 회원 3곳 + 큐레이터 10곳 → 발견 2·인기 1·큐레이터 5', async () => {
+    const maker = await member('작가', 'maker');
+    const viewer = await member('보는이', 'viewer');
+    await operator();
+    for (let i = 0; i < 3; i++) await put(maker.id);
+    for (let i = 0; i < 10; i++) await put(OPERATOR);
+    for (let i = 0; i < 5; i++) {
+      const v = await visit(viewer.client);
+      expect(v.lots).toHaveLength(8);
+      expect(new Set(ids(v)).size).toBe(8);
+      const count = v.lots.reduce<Record<string, number>>((a, l) => ({ ...a, [l.reason]: (a[l.reason] ?? 0) + 1 }), {});
+      expect(count).toEqual({ discover: 2, featured: 1, curator: 5 });
+    }
+  });
+
+  it('차단하면(친구 관계가 끝남) 다음 방문·받아 둔 구성 모두에서 친구 공개 전시관이 빠진다 — 캐시로 새지 않는다', async () => {
+    const w = await world();
+    let v: StreetVisitDto | null = null;
+    for (let i = 0; i < 15; i++) {
+      v = await visit(w.viewer.client);
+      if (ids(v).includes(w.friendOnly)) break;
+    }
+    expect(ids(v!)).toContain(w.friendOnly);
+    expect((await w.viewer.client.post('/api/blocks', { handle: w.friend.handle })).status).toBe(201);
+    const again = await w.viewer.client.get(`/api/streets/visits/${v!.visitId}`);
+    const text = await again.text();
+    expect(text).not.toContain(w.friendOnly);
+    expect(text).not.toContain('친구만 보는 비밀 전시');
+    for (let i = 0; i < 10; i++) {
+      const res = await w.viewer.client.post('/api/streets/photo/visits');
+      const body = await res.text();
+      expect(body).not.toContain(w.friendOnly);
+      expect((JSON.parse(body) as StreetVisitDto).lots.some((l) => l.reason === 'friends')).toBe(false);
+    }
+    // 차단당한 쪽(친구였던 사람)에게도 보는 사람의 친구 공개 전시관은 나오지 않는다 (친구 관계가 없다)
+    const res = await w.friend.client.post('/api/streets/photo/visits');
+    expect((JSON.parse(await res.text()) as StreetVisitDto).lots.some((l) => l.reason === 'friends')).toBe(false);
+  });
+
+  it('서버를 다시 켜면(메모리가 빔) 받아 둔 구성은 404 로 알리고, 새 구성은 바로 받는다 — 오류 없이 이어진다', async () => {
+    const w = await world();
+    const before = await visit(w.viewer.client);
+    resetRecommendState();
+    expect((await w.viewer.client.get(`/api/streets/visits/${before.visitId}`)).status).toBe(404);
+    expect((await w.viewer.client.post(`/api/streets/visits/${before.visitId}/views`)).status).toBe(404);
+    const after = await visit(w.viewer.client);
+    expect(after.lots).toHaveLength(8);
+    // 다시 켠 뒤 옛 구성의 문으로 들어간 입장도 정상으로 센다 (유형에만 넣지 않는다)
+    const res = await w.viewer.client.post('/api/events', { type: 'gallery_enter', galleryId: before.lots[0]!.gallery.id, visitId: before.visitId });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { counted: boolean }).counted).toBe(true);
+    expect(await db.$count(recommendDailyStats)).toBe(0);
+  });
+});
+
+describe('추천 유형별 노출·입장 (D-172)', () => {
+  const reasonRows = async () => {
+    const list = await db.select().from(recommendDailyStats);
+    return Object.fromEntries(list.map((r) => [r.reason, { impressions: r.impressions, enters: r.enters }]));
+  };
+  const enter = (c: Client, galleryId: string, extra: Record<string, unknown> = {}) => c.post('/api/events', { type: 'gallery_enter', galleryId, ...extra });
+
+  it('노출은 서버가 그 방문에서 고른 유형으로 센다 — 원본(props.reason)과 일별 표가 같고, 새로 고침을 되풀이해도 늘지 않는다', async () => {
+    const w = await world();
+    const v = await visit(w.stranger.client);
+    await w.stranger.client.post(`/api/streets/visits/${v.visitId}/views`);
+    const events = await db.select().from(analyticsEvents).where(eq(analyticsEvents.type, 'gallery_impression'));
+    expect(events).toHaveLength(8);
+    for (const e of events) expect(e.props.reason).toBe(v.lots.find((l) => l.gallery.id === e.galleryId)!.reason);
+    const expected = v.lots.reduce<Record<string, number>>((a, l) => ({ ...a, [l.reason]: (a[l.reason] ?? 0) + 1 }), {});
+    const rows = await reasonRows();
+    for (const [reason, n] of Object.entries(expected)) expect(rows[reason]!.impressions).toBe(n);
+    // 같은 방문을 다시 알리거나, 새로 고쳐 같은 전시관이 다시 서도 6시간 안에는 다시 세지 않는다
+    await w.stranger.client.post(`/api/streets/visits/${v.visitId}/views`);
+    const shownOnce = new Set(ids(v));
+    for (let i = 0; i < 6; i++) {
+      const next = await visit(w.stranger.client);
+      await w.stranger.client.post(`/api/streets/visits/${next.visitId}/views`);
+      next.lots.forEach((l) => shownOnce.add(l.gallery.id));
+    }
+    const total = Object.values(await reasonRows()).reduce((a, r) => a + r.impressions, 0);
+    expect(total).toBe(shownOnce.size);
+    expect(total).toBe(await db.$count(analyticsEvents, eq(analyticsEvents.type, 'gallery_impression')));
+    // 원본에서 다시 만든 수와 일별 표가 같다
+    const raw = await db.execute(sql`select props->>'reason' as reason, count(*)::int as n from analytics_events where type = 'gallery_impression' group by 1`);
+    for (const r of raw.rows as { reason: string; n: number }[]) expect((await reasonRows())[r.reason]!.impressions).toBe(r.n);
+  });
+
+  it('거리의 문으로 들어온 입장만 그 노출의 유형에 1 — 같은 노출로는 한 번, 다른 길·남의 visitId·노출 전·구성에 없는 전시관은 유형에 넣지 않는다', async () => {
+    const w = await world();
+    const guest = new Client(app);
+    const v = await visit(guest);
+    const target = v.lots.find((l) => !w.hidden.includes(l.gallery.id))!;
+    const other = v.lots.find((l) => l !== target)!;
+    // 노출을 알리기 전에는 이어 주지 않는다 (거리에 실제로 들어가지 않은 구성)
+    expect(((await (await enter(guest, target.gallery.id, { visitId: v.visitId })).json()) as { counted: boolean }).counted).toBe(true);
+    expect(Object.values(await reasonRows()).reduce((a, r) => a + r.enters, 0)).toBe(0);
+
+    // 다른 사람으로 다시: 노출을 알린 뒤 문으로 들어온다
+    const v2 = await visit(w.stranger.client);
+    await w.stranger.client.post(`/api/streets/visits/${v2.visitId}/views`);
+    const t2 = v2.lots[0]!;
+    // 브라우저가 유형을 보내도 무시된다 (스키마가 받지 않음) — 유형은 서버의 노출 기록에서
+    const fake = t2.reason === 'friends' ? 'curator' : 'friends';
+    expect((await enter(w.stranger.client, t2.gallery.id, { visitId: v2.visitId, reason: fake })).status).toBe(200);
+    let rows = await reasonRows();
+    expect(rows[t2.reason]!.enters).toBe(1);
+    expect(rows[fake]?.enters ?? 0).toBe(0);
+    // 30분 안에 다시 들어오면 방문 자체가 중복이라 아무것도 늘지 않는다
+    await enter(w.stranger.client, t2.gallery.id, { visitId: v2.visitId });
+    // 30분 뒤 같은 노출(6시간 안)로 다시 들어와도 방문은 세지만 유형 입장은 늘지 않는다 (노출 한 번에 입장 한 번)
+    const viewer = viewerOf({ get: (k: string) => (k === 'user' ? { id: w.stranger.id, role: 'user' } : undefined) } as never);
+    const later = await recordEnter({ id: t2.gallery.id, ownerId: w.maker.id }, viewer, new Date(Date.now() + 31 * 60_000), { fromStreet: true });
+    expect(later.counted).toBe(true);
+    rows = await reasonRows();
+    expect(rows[t2.reason]!.enters).toBe(1);
+
+    // 남의 visitId·구성에 없는 전시관·visitId 없이(탐색 목록·주소) — 방문은 세지만 유형에는 넣지 않는다
+    const t3 = v2.lots[1]!;
+    expect((await enter(w.viewer.client, t3.gallery.id, { visitId: v2.visitId })).status).toBe(200);
+    const outside = w.old.find((id) => !ids(v2).includes(id))!;
+    expect((await enter(w.stranger.client, outside, { visitId: v2.visitId })).status).toBe(200);
+    expect((await enter(w.stranger.client, t3.gallery.id)).status).toBe(200);
+    // 모양이 이상한 visitId 는 400 (임의 문자열을 받지 않는다)
+    expect((await enter(w.stranger.client, other.gallery.id, { visitId: 'x'.repeat(65) })).status).toBe(400);
+    expect((await enter(w.stranger.client, other.gallery.id, { visitId: '../../etc' })).status).toBe(400);
+    rows = await reasonRows();
+    expect(Object.values(rows).reduce((a, r) => a + r.enters, 0)).toBe(1);
+    // 원본: 유형이 붙은 입장은 하나이고 그 노출 행을 가리킨다
+    const tagged = await db.select().from(analyticsEvents).where(and(eq(analyticsEvents.type, 'gallery_enter'), sql`${analyticsEvents.props} ? 'reason'`));
+    expect(tagged).toHaveLength(1);
+    const [imp] = await db.select().from(analyticsEvents).where(eq(analyticsEvents.id, Number(tagged[0]!.props.impression)));
+    expect(imp!.type).toBe('gallery_impression');
+    expect(imp!.galleryId).toBe(t2.gallery.id);
+    expect(imp!.props.reason).toBe(t2.reason);
+  });
+
+  it('주인·운영 계정의 노출·입장은 유형에도 세지 않고, 관리자 개요는 최근 7일·30일의 유형별 수를 준다', async () => {
+    const w = await world();
+    const own = await visit(w.maker.client);
+    await w.maker.client.post(`/api/streets/visits/${own.visitId}/views`);
+    const mine = own.lots.find((l) => w.old.includes(l.gallery.id) || w.fresh.includes(l.gallery.id))!;
+    await enter(w.maker.client, mine.gallery.id, { visitId: own.visitId });
+    const makerOwned = new Set([...w.old, ...w.fresh]);
+    const counted = own.lots.filter((l) => !makerOwned.has(l.gallery.id)).length;
+    const total = Object.values(await reasonRows()).reduce((a, r) => a + r.impressions, 0);
+    expect(total).toBe(counted);
+    expect(Object.values(await reasonRows()).reduce((a, r) => a + r.enters, 0)).toBe(0);
+
+    const admin = await signUp(app, { nickname: '관리자' });
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, admin.user.id));
+    const av = await visit(admin.client);
+    await admin.client.post(`/api/streets/visits/${av.visitId}/views`);
+    expect(Object.values(await reasonRows()).reduce((a, r) => a + r.impressions, 0)).toBe(total);
+
+    // 다른 사람이 문으로 들어온다
+    const g = new Client(app);
+    const gv = await visit(g);
+    await g.post(`/api/streets/visits/${gv.visitId}/views`);
+    await enter(g, gv.lots[0]!.gallery.id, { visitId: gv.visitId });
+    const overview = (await (await admin.client.get('/api/admin/overview')).json()) as AdminOverviewDto;
+    expect(overview.recommend.since).toBe(statsDay(new Date()));
+    expect(overview.recommend.last7.map((r) => r.reason)).toEqual(['featured', 'new', 'discover', 'curator', 'friends']);
+    const rows = await reasonRows();
+    for (const r of overview.recommend.last7) {
+      expect(r.impressions).toBe(rows[r.reason]?.impressions ?? 0);
+      expect(r.enters).toBe(rows[r.reason]?.enters ?? 0);
+    }
+    expect(overview.recommend.last30).toEqual(overview.recommend.last7);
+    expect(overview.recommend.last7.reduce((a, r) => a + r.enters, 0)).toBe(1);
+    // 8일 전의 기록은 30일에만
+    const old = statsDay(Date.now() - 8 * DAY);
+    await db.insert(recommendDailyStats).values({ day: old, reason: 'new', impressions: 10, enters: 3 });
+    const o2 = (await (await admin.client.get('/api/admin/overview')).json()) as AdminOverviewDto;
+    expect(o2.recommend.since).toBe(old);
+    expect(o2.recommend.last30.find((r) => r.reason === 'new')!.impressions).toBe((rows.new?.impressions ?? 0) + 10);
+    expect(o2.recommend.last7.find((r) => r.reason === 'new')!.impressions).toBe(rows.new?.impressions ?? 0);
+    // 일반 회원은 볼 수 없다
+    expect((await w.viewer.client.get('/api/admin/overview')).status).toBe(403);
+  });
+
+  it('반복 요청에도 DB 는 유형 표 한 날에 5행을 넘지 않는다', async () => {
+    const w = await world();
+    for (let i = 0; i < 20; i++) {
+      const v = await visit(w.stranger.client);
+      await w.stranger.client.post(`/api/streets/visits/${v.visitId}/views`);
+    }
+    expect(await db.$count(recommendDailyStats)).toBeLessThanOrEqual(5);
+    expect(await db.$count(analyticsEvents)).toBeLessThanOrEqual(43); // 후보 43곳 — 같은 전시관은 6시간에 한 번
   });
 });

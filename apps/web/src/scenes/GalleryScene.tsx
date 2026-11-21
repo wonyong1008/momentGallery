@@ -3,6 +3,7 @@ import { api, sendEventOnUnload } from '../api/client';
 import { useAuth } from '../api/auth';
 import { fetchGallery } from '../data/galleries';
 import { noteInterest } from '../data/interests';
+import { takeStreetEntry } from '../data/streets';
 import { facedArtwork, ViewDwellTracker, type ViewTarget } from '../game/artViewing';
 import { visitDecision } from '../game/visitTracking';
 import { playerPosition } from '../game/playerState';
@@ -139,7 +140,11 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
     if (pending !== undefined) {
       window.clearTimeout(pending);
       pendingExits.delete(gallery.id);
-    } else void api.event({ type: 'gallery_enter', galleryId: gallery.id }).catch(() => {});
+    } else {
+      // 거리의 문으로 들어왔으면 그 방문 구성의 ID 를 붙인다 (추천 유형별 입장 수 — 유형은 서버가 자기 기록에서 정한다, D-172)
+      const visitId = takeStreetEntry(gallery.id);
+      void api.event({ type: 'gallery_enter', galleryId: gallery.id, ...(visitId ? { visitId } : {}) }).catch(() => {});
+    }
     let left = false;
     const leave = () => {
       if (left) return;

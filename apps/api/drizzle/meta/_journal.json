@@ -64,6 +64,13 @@
       "when": 1795219855243,
       "tag": "0008_friends_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795244717377,
+      "tag": "0009_recommend_stats",
+      "breakpoints": true
     }
   ]
 }

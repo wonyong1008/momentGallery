@@ -1,5 +1,6 @@
 // 운영: 작품 상태(사용자 비공개·관리자 숨김·삭제 처리), 신고, 행동 이벤트, 관리자 통계 응답 (D-105~D-111).
 // 웹(관리자 화면·관람 화면)과 API 가 같은 목록을 쓴다.
+import type { DiscoveryReason } from './discovery';
 import type { ArtworkKind } from './media';
 import type { Visibility } from './index';
 
@@ -141,6 +142,15 @@ export interface AdminOverviewDto {
   trend30: AdminTrendPoint[];
   topGalleries: { id: string; title: string; isCurator: boolean; visits: number }[];
   topArtworks: { id: string; title: string; kind: ArtworkKind; galleryId: string; galleryTitle: string; thumbUrl: string; views: number; expands: number; plays: number }[];
+  /** 추천 유형별 거리 노출과 그 노출에서 이어진 입장 (D-172). since = 기록이 처음 있는 날 (0.17.4 부터 센다, 없으면 null) */
+  recommend: { since: string | null; last7: RecommendReasonStat[]; last30: RecommendReasonStat[] };
+}
+
+/** 한 기간의 추천 유형 하나: 노출(거리에서 본 건물)과 그 노출에서 이어진 입장. 비율은 화면에서 enters ÷ impressions */
+export interface RecommendReasonStat {
+  reason: DiscoveryReason;
+  impressions: number;
+  enters: number;
 }
 
 export interface AdminPage<T> {

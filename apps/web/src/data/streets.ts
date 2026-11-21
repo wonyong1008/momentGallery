@@ -4,7 +4,7 @@
 // - 이 거리에서 전시관에 들어갔다가 30분 안에 돌아오면 같은 구성을 이어 쓴다(방금 본 거리가 사라지지 않게).
 // - 실시간 Room 은 구성과 무관한 `street:<주제>:<기간>` (서버가 응답의 room 으로 준다). 같은 거리의 사람끼리 만난다.
 // - 서버에 닿지 않으면 번들된 예시(큐레이터 전시관)로 같은 규칙(drawStreetVisit)을 돌린다 — Room 은 없다.
-import { discoveryPeriod, drawStreetVisit, parseStreetAssignmentId, STREET_LOT_COUNT, streetAssignmentId, type DiscoveryReason, type StreetVisitDto } from '@gallery-town/shared';
+import { compareVisits, discoveryPeriod, drawStreetVisit, parseStreetAssignmentId, STREET_LOT_COUNT, streetAssignmentId, type DiscoveryReason, type StreetVisitDto } from '@gallery-town/shared';
 import { api } from '../api/client';
 import { useGame } from '../store';
 import { exampleGalleries, removeGallery, upsertGalleries } from './galleries';
@@ -28,6 +28,8 @@ export interface StreetPlan {
 export const STREET_RETURN_MS = 30 * 60_000;
 
 const cache = new Map<CategoryId, StreetPlan>();
+/** 개발 모드 확인용: 그 거리의 바로 앞 구성 (`__streets.diff` 가 자리 이동과 실제 교체를 나눠 센다) */
+const previous = new Map<CategoryId, StreetPlan>();
 const loading = new Map<CategoryId, Promise<StreetPlan | null>>();
 /** 이 거리에서 전시관에 들어갔다: 이 시각까지 돌아오면 같은 구성 */
 const returning = new Map<CategoryId, number>();
@@ -77,6 +79,8 @@ function fetchVisit(category: CategoryId): Promise<StreetPlan | null> {
     .streetVisit(category)
     .then((dto) => {
       const plan = fromDto(dto);
+      const before = cache.get(category);
+      if (before) previous.set(category, before);
       cache.set(category, plan);
       upsertGalleries(dto.lots.map((l) => l.gallery));
       bump();
@@ -113,15 +117,35 @@ export function enterStreet(category: CategoryId): Promise<StreetPlan | null> {
   // 같은 입장에서 두 번 불려도(React 개발 모드의 effect 두 번 실행) 한 번만 받는다
   if (loading.has(category)) return loading.get(category)!;
   if (cached) {
+    previous.set(category, cached);
     cache.delete(category);
     bump();
   }
   return fetchVisit(category);
 }
 
+/** 거리의 문으로 막 들어간 전시관 (입장을 알릴 때 그 방문 구성의 ID 를 함께 보낸다 — 추천 유형별 입장 수, D-172) */
+let streetEntry: { galleryId: string; visitId: string; at: number } | null = null;
+/** 문을 누른 뒤 전시관 장면이 입장을 알리기까지 기다려 주는 시간 (서버 연결·로그인 확인을 기다리는 동안) */
+export const STREET_ENTRY_MS = 2 * 60_000;
+
 /** 이 거리에서 전시관에 들어간다 — 30분 안에 돌아오면 같은 구성 */
-export function leaveStreetForGallery(category: CategoryId): void {
+export function leaveStreetForGallery(category: CategoryId, galleryId?: string): void {
   returning.set(category, Date.now() + STREET_RETURN_MS);
+  const visitId = streetPlan(category)?.visitId ?? null;
+  streetEntry = galleryId && visitId ? { galleryId, visitId, at: Date.now() } : null;
+}
+
+/**
+ * 이 전시관에 거리의 문으로 막 들어왔으면 그 방문 구성의 ID (한 번만 꺼낸다). 다른 길(탐색 목록·주소·친구 따라가기)로 왔으면 null.
+ * 서버는 이 ID 가 이 사람의 것인지, 그 구성에 이 전시관이 있었는지, 노출을 센 것인지 다시 확인하고 유형은 자기 기록에서 읽는다 —
+ * 브라우저는 유형을 보내지 않는다.
+ */
+export function takeStreetEntry(galleryId: string, now = Date.now()): string | null {
+  const entry = streetEntry;
+  if (!entry || entry.galleryId !== galleryId) return null;
+  streetEntry = null;
+  return now - entry.at <= STREET_ENTRY_MS ? entry.visitId : null;
 }
 
 /** 거리에 들어가 건물을 본 것을 서버에 알린다 (실제 노출, 한 방문에 한 번). 예시 구성이면 아무것도 하지 않는다 */
@@ -182,6 +206,13 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
     plan: (category: CategoryId) => {
       const p = cache.get(category);
       return p && { visitId: p.visitId, room: p.room, lots: p.lots.map((l) => ({ index: l.index, reason: l.reason, id: l.gallery.id, title: l.gallery.title, visibility: l.gallery.visibility })) };
+    },
+    /** 바로 앞 구성과 비교: kept(같은 자리) · moved(자리만 바뀜) · replaced(새 전시관) */
+    diff: (category: CategoryId) => {
+      const a = previous.get(category);
+      const b = cache.get(category);
+      const lots = (p: StreetPlan) => p.lots.map((l) => ({ index: l.index, galleryId: l.gallery.id }));
+      return a && b ? compareVisits(lots(a), lots(b)) : null;
     },
   };
 }

@@ -130,7 +130,7 @@ export const api = {
   /** 등록하기 전에 영상이 있는지·다른 사이트에서 재생할 수 있는지 확인한다 (제목·채널도 함께) */
   lookupVideo: (url: string) => request<VideoLookupDto>('GET', `/videos/youtube/lookup?url=${encodeURIComponent(url)}`),
   /** 행동 이벤트 (D-107). 서버가 중복·주인·운영 계정을 거른다. 결과를 기다리지 않아도 된다 */
-  event: (input: { type: ClientEventType; galleryId: string; artworkId?: string }) => request<{ counted: boolean }>('POST', '/events', input),
+  event: (input: { type: ClientEventType; galleryId: string; artworkId?: string; visitId?: string }) => request<{ counted: boolean }>('POST', '/events', input),
   reportArtwork: (id: string, input: { reason: ReportReason; detail: string }) => request<{ id: string }>('POST', `/artworks/${encodeURIComponent(id)}/reports`, input),
   updateArtwork: (id: string, input: { title?: string; description?: string; slot?: number; hidden?: boolean }) => request<ArtworkDto>('PATCH', `/artworks/${encodeURIComponent(id)}`, input),
   deleteArtwork: (id: string) => request<void>('DELETE', `/artworks/${encodeURIComponent(id)}`),

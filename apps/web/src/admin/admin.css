@@ -228,6 +228,9 @@ a.stat:hover {
   display: flex;
   gap: 4px;
 }
+.seg button {
+  white-space: nowrap;
+}
 .seg button[aria-pressed='true'] {
   background: var(--ink);
   color: #1b212a;

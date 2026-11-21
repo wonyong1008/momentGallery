@@ -11,6 +11,7 @@ import {
   MODERATION_RESULT,
   OPEN_REPORT_STATUSES,
   recentStatsDays,
+  DISCOVERY_REASONS,
   statsDay,
   statsDayStart,
   commentStatusOf,
@@ -142,9 +143,27 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
     group by a.id, a.title, a.kind, a.image_path, a.video_id, g.id, g.title having sum(s.views) > 0
     order by views desc, expands desc, a.id limit 10`);
 
+  // 추천 유형별 노출·입장 (D-172): 최근 7일·30일 (오늘 포함, 한국 시간). 기록이 없는 유형도 0 으로 보인다
+  const from7 = days30[days30.length - 7]!;
+  const recRows = await rows(sql`
+    select reason,
+           coalesce(sum(impressions) filter (where day >= ${from7}::date), 0) as imp7,
+           coalesce(sum(enters) filter (where day >= ${from7}::date), 0) as ent7,
+           coalesce(sum(impressions), 0) as imp30,
+           coalesce(sum(enters), 0) as ent30
+    from recommend_daily_stats where day >= ${from30}::date and day <= ${today}::date group by reason`);
+  const [recSince] = await rows(sql`select min(day) as since from recommend_daily_stats`);
+  const recBy = new Map(recRows.map((r) => [String(r.reason), r]));
+  const recommend = {
+    since: dayText(recSince?.since),
+    last7: DISCOVERY_REASONS.map((reason) => ({ reason, impressions: num(recBy.get(reason)?.imp7), enters: num(recBy.get(reason)?.ent7) })),
+    last30: DISCOVERY_REASONS.map((reason) => ({ reason, impressions: num(recBy.get(reason)?.imp30), enters: num(recBy.get(reason)?.ent30) })),
+  };
+
   return {
     generatedAt: now.toISOString(),
     today,
+    recommend,
     members: { total: num(m?.total), verified: num(m?.verified), today: num(m?.today), admins: num(m?.admins), system: num(m?.system) },
     galleries: {
       total: num(g?.total),
