@@ -36,6 +36,9 @@
 
 자료 구조(`UserDto`, `GalleryDto`, `ArtworkDto`, `AvatarCustomization`, `GalleryLayoutData`)와 허용 값(주제, 내부 테마, 외관, 외벽 색, 캐릭터 팔레트, 길이 제한)은 `packages/shared/src/index.ts` 가 기준입니다.
 
+- **회원 ID 를 내보내지 않음 (D-103, D-164, 0.17.1)**: `GalleryDto` 에는 주인의 회원 ID(UUID) 대신 가명 `ownerKey` 만 있습니다(0.17.0 까지의 `ownerId` 는 없어짐). 같은 주인의 전시관은 같은 값이고, 회원 ID 로 되돌릴 수 없습니다.
+- **접속 주소 (D-163)**: 요청 한도·WebSocket 연결 수·비회원 방문자 구분은 실제 클라이언트 주소로 셉니다. `TRUSTED_PROXIES` 에 든 프록시에서 온 요청만 `X-Forwarded-For` 를 오른쪽부터 읽고, 그 밖의 요청의 헤더는 무시합니다.
+
 ## 인증
 
 | 메서드 · 경로 | 요청 | 응답 |
@@ -49,7 +52,7 @@
 | `POST /auth/email-verification/confirm` | `{token}` | 204. 로그인하지 않은 브라우저에서도 됨. 400 `INVALID_TOKEN` |
 | `POST /auth/email-verification/resend` 🔒 | — | 204 (새 링크 발송, 이전 링크는 무효). 409 `ALREADY_VERIFIED`, 429 |
 
-- 비밀번호 8~128자, 별명 2~20자, 이메일은 소문자로 정규화합니다. `avatar` 는 `{bodyType, hairStyle, hairColor, topColor, pantsColor, shoesColor}` 이고 생략하면 기본 외형입니다. 색 네 가지는 팔레트 값이어야 하고, `bodyType`(`male`·`female`)과 `hairStyle`(`short`·`long`)은 생략하면 기본값으로 채우되 목록에 없는 값이면 400 입니다. 응답의 `avatar` 에는 항상 여섯 값이 모두 들어 있습니다. `UserDto` 는 `{id, email, nickname, avatar, emailVerified, createdAt}` 입니다.
+- 비밀번호 8~128자, 별명 2~20자, 이메일은 소문자로 정규화합니다. `avatar` 는 `{bodyType, hairStyle, hairColor, topColor, pantsColor, shoesColor}` 이고 생략하면 기본 외형입니다. 색 네 가지는 팔레트 값이어야 하고, `bodyType`(`male`·`female`)과 `hairStyle`(`short`·`long`)은 생략하면 기본값으로 채우되 목록에 없는 값이면 400 입니다. 응답의 `avatar` 에는 항상 여섯 값이 모두 들어 있습니다. `UserDto` 는 `{id, email, nickname, handle, avatar, emailVerified, isAdmin, ownerKey, createdAt}` 입니다 (본인에게만). `ownerKey` 는 내 전시관의 `GalleryDto.ownerKey` 와 같은 가명입니다.
 - 비밀번호는 Argon2id 해시로만 저장합니다.
 - 요청 제한: 가입·로그인·재설정 요청은 IP 당 분당 10회, IP+이메일 당 분당 5회.
 - 재설정 링크: `{WEB_ORIGIN 의 첫 주소}/reset-password?token=…`. 새로 요청하면 이전 링크는 무효가 되고, 링크는 한 번만 쓸 수 있습니다.

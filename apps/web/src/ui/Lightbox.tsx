@@ -21,7 +21,7 @@ export function Lightbox() {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const artworkId = lightbox?.artwork.id;
   const galleryId = lightbox?.gallery.id;
-  const ownerId = lightbox?.gallery.ownerId;
+  const ownerKey = lightbox?.gallery.ownerKey;
 
   // 확대 보기를 연 것을 알린다 (artwork_expand, D-108). 다음 작품으로 넘기면 그 작품의 것도. 주인·예시 데이터는 알리지 않는다
   // 조회 수에 방금 연 것까지 담기도록, 확대 이벤트의 답을 받은 뒤에 좋아요·댓글·조회 수를 읽는다 (주인은 이벤트가 없어 바로 읽는다)
@@ -29,7 +29,7 @@ export function Lightbox() {
   useEffect(() => {
     setReporting(false);
     if (!artworkId || !galleryId || source !== 'server') return;
-    if (useAuth.getState().user?.id === ownerId) {
+    if (useAuth.getState().user?.ownerKey === ownerKey) {
       setAnnounced(artworkId);
       return;
     }
@@ -41,7 +41,7 @@ export function Lightbox() {
     return () => {
       alive = false;
     };
-  }, [artworkId, galleryId, ownerId, source]);
+  }, [artworkId, galleryId, ownerKey, source]);
   useEffect(() => {
     if (!artworkId) setCommentsOpen(false);
   }, [artworkId]);
@@ -50,18 +50,18 @@ export function Lightbox() {
   // 영상: 플레이어가 실제로 재생을 시작하면 한 번 알린다 (video_play, D-125). 패널을 연 것(artwork_expand)과 다른 이벤트다.
   // 주인·예시 데이터는 알리지 않는다. 집계에 들어갔으면 화면의 재생 수도 하나 올린다
   const reportPlay = useCallback(() => {
-    if (!artworkId || !galleryId || source !== 'server' || useAuth.getState().user?.id === ownerId) return;
+    if (!artworkId || !galleryId || source !== 'server' || useAuth.getState().user?.ownerKey === ownerKey) return;
     void api
       .event({ type: 'video_play', galleryId, artworkId })
       .then((r) => r.counted && setSocial((s) => (s && s.artworkId === artworkId && s.playCount !== undefined ? { ...s, playCount: s.playCount + 1 } : s)))
       .catch(() => {});
-  }, [artworkId, galleryId, ownerId, source, setSocial]);
+  }, [artworkId, galleryId, ownerKey, source, setSocial]);
 
   if (!lightbox) return null;
   const { artwork, gallery } = lightbox;
   const index = gallery.artworks.findIndex((a) => a.id === artwork.id);
   const many = gallery.artworks.length > 1;
-  const mine = me?.id === gallery.ownerId;
+  const mine = Boolean(me) && me?.ownerKey === gallery.ownerKey;
   const status = artwork.status ?? 'active';
   // 댓글을 받지 않는 전시관에서는 주인에게만 댓글 수·패널을 보여 준다 (남아 있는 댓글을 관리할 수 있게)
   const showComments = Boolean(social && (social.commentsEnabled || mine));

@@ -234,8 +234,11 @@ export async function browseGalleries(opts: { category?: CategoryId; q?: string;
  */
 export async function recordStreetView(assignmentId: string, viewer: Viewer, now = new Date()): Promise<number> {
   const assignment = await streetAssignment(assignmentId, now);
+  // 응답의 전시관에는 주인의 회원 ID 가 없으므로(D-164) 자기 전시관을 거르려고 DB 에서 주인을 다시 읽는다
+  const ids = assignment.lots.map((l) => l.gallery.id);
+  const owners = ids.length ? await db.select({ id: galleries.id, ownerId: galleries.ownerId }).from(galleries).where(inArray(galleries.id, ids)) : [];
   return recordImpressions(
-    assignment.lots.map((l) => ({ id: l.gallery.id, ownerId: l.gallery.ownerId })),
+    owners,
     viewer,
     assignmentId,
     now,

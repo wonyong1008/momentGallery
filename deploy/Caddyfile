@@ -1,0 +1,40 @@
+# Gallery Town 운영 프록시 (0.17.1, deploy/README.md)
+# - HTTPS: SITE_ADDRESS 가 실제 도메인이면 Let's Encrypt 인증서를 자동으로 받는다. `localhost` 면 Caddy 내부 CA(로컬 검증용).
+# - /api/* (HTTP·WebSocket) → api:8787. 그 밖은 웹 빌드(/srv)와 SPA 라우팅.
+# - X-Forwarded-For: Caddy 는 trusted_proxies 를 두지 않으면 사용자가 보낸 값을 버리고 실제 접속 주소만 넣는다.
+#   API 는 이 컨테이너의 고정 주소(TRUSTED_PROXIES)에서 온 요청에서만 그 헤더를 읽는다 (D-163).
+# 인증서 만료 안내 메일을 받으려면 맨 위에 전역 블록 `{ email ops@example.com }` 을 더한다 (없어도 발급된다)
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	header {
+		# 웹 화면의 출처 허용 목록. YouTube 는 감상 패널의 플레이어만(스크립트·프레임·썸네일) — ARCHITECTURE 5.11, D-167
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' data: blob: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		# no-referrer 면 YouTube 플레이어가 오류 153 을 낸다 (출처만 보낸다)
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:8787 {
+			# 업로드(8MB)와 WebSocket 을 위해 본문·연결 시간을 제한하지 않는다 — 제한은 API 가 한다
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv
+		# 해시가 붙은 빌드 파일은 오래 캐시, index.html 은 매번 확인
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -26,7 +26,7 @@ function makeGallery(slots: number[], layout: Partial<Gallery['layout']> = {}, i
   const artworks = slots.map((slot, i) => ({ id: `a${i + 1}`, title: `작품 ${i + 1}`, description: '', kind: 'photo' as const, imageUrl: `/img/${i + 1}.webp`, slot, sortOrder: i }));
   return {
     id: 'g_test',
-    ownerId: 'u1',
+    ownerKey: 'u1',
     ownerName: '주인',
     title: '테스트 전시관',
     description: '',

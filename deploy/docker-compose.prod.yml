@@ -1,0 +1,93 @@
+# Gallery Town 단일 서버 운영 구성 (0.17.1). 설명·절차는 deploy/README.md.
+#   cp deploy/.env.prod.example deploy/.env.prod   # 값 채우기 (비밀값 — 저장소에 넣지 않는다)
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod up -d --build
+#
+# 전제 (D-165): 서버 한 대, API 프로세스 하나(실시간 Room·입장권·초대·채팅 기록·요청 한도가 그 프로세스의 메모리에 있다).
+# - api 는 container_name 을 고정해 `--scale api=2` 로 두 개가 뜨지 않게 한다.
+# - 바깥에 여는 포트는 Caddy 의 80·443 뿐. API(8787)·DB(5432)는 컨테이너 망 안에만 있다.
+# - 지워지면 안 되는 것은 이름 있는 볼륨: pgdata(DB), uploads(사진), caddy_data(인증서·키).
+name: ${COMPOSE_PROJECT_NAME:-gallerytown}
+
+services:
+  web:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: web }
+    container_name: ${COMPOSE_PROJECT_NAME:-gallerytown}-web
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:?SITE_ADDRESS 를 정하세요 — 예 gallery.example.com}"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        # API 가 이 주소에서 온 요청에서만 X-Forwarded-For 를 믿는다 (TRUSTED_PROXIES)
+        ipv4_address: 172.30.0.10
+
+  api:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: api }
+    container_name: ${COMPOSE_PROJECT_NAME:-gallerytown}-api
+    restart: unless-stopped
+    # 종료 신호를 node 에 전달하고 좀비 프로세스를 거둔다. 끝낼 때 열린 연결을 정리할 시간을 준다
+    init: true
+    stop_grace_period: 10s
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8787
+      DATABASE_URL: postgres://${POSTGRES_USER:-gallery_town}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 를 정하세요}@db:5432/${POSTGRES_DB:-gallery_town}
+      WEB_ORIGIN: "${WEB_ORIGIN:?WEB_ORIGIN 을 정하세요 — 예 https://gallery.example.com}"
+      TRUSTED_PROXIES: 172.30.0.10
+      UPLOAD_DIR: /data/uploads
+      SMTP_HOST: "${SMTP_HOST:?SMTP_HOST 를 정하세요 — 운영에서는 콘솔 메일러를 쓸 수 없다}"
+      SMTP_PORT: ${SMTP_PORT:-587}
+      MAIL_FROM: ${MAIL_FROM:-Gallery Town <no-reply@example.invalid>}
+    volumes:
+      - uploads:/data/uploads
+    networks:
+      edge:
+        ipv4_address: 172.30.0.20
+      internal: {}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  db:
+    image: postgres:17
+    container_name: ${COMPOSE_PROJECT_NAME:-gallerytown}-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gallery_town}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 를 정하세요}
+      POSTGRES_DB: ${POSTGRES_DB:-gallery_town}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  # DB 는 이 망에만 — Caddy 컨테이너에서도 닿지 않는다
+  internal:
+    internal: true
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

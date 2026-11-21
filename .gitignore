@@ -13,3 +13,8 @@ apps/api/storage/
 
 # 큐레이터 전시 사진의 원본 (받아서 변환만 하고 저장소에는 넣지 않는다)
 apps/web/.seed-cache/
+
+# 운영 비밀값·백업 파일 (deploy/README.md)
+deploy/.env.prod
+deploy/.env.localcheck
+deploy/backups/

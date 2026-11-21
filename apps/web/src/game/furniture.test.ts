@@ -45,7 +45,7 @@ function makeGallery(opts: { artworks?: number; frames?: Record<string, FramePla
   const slots = Object.fromEntries(artworks.map((a) => [a.id, a.slot]));
   return {
     id: 'g_furn',
-    ownerId: 'u1',
+    ownerKey: 'u1',
     ownerName: '주인',
     title: '가구 시험',
     description: '',

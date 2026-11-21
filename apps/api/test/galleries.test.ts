@@ -19,7 +19,7 @@ describe('전시관 만들기', () => {
     const gallery = (await res.json()) as GalleryDto;
     expect(gallery).toEqual({
       id: expect.stringMatching(/^g_[A-Za-z0-9_-]{12}$/),
-      ownerId: user.id,
+      ownerKey: user.ownerKey,
       ownerName: '전시주인',
       title: GALLERY_INPUT.title,
       description: GALLERY_INPUT.description,

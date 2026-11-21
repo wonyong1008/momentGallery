@@ -8,7 +8,8 @@ import { useGame } from '../store';
 import seed from './seed/galleries.json';
 import type { CategoryId, ExteriorStyle, Gallery, InteriorTheme } from './types';
 
-const OPERATOR_ID = '00000000-0000-4000-8000-000000000001';
+/** 번들 시드(서버에 닿지 않을 때의 예시) 큐레이터 전시관의 주인 가명. 어떤 회원의 ownerKey 와도 같지 않다 */
+const OPERATOR_KEY = 'operator';
 const SEED_TIME = '2026-11-18T00:00:00.000Z';
 
 export const OPERATOR_NAME = 'Gallery Town 운영팀';
@@ -32,7 +33,7 @@ const SEED_GALLERIES: Gallery[] = (seed as SeedGallery[]).map((g) => {
     title: g.title,
     category: g.category as CategoryId,
     description: g.description,
-    ownerId: OPERATOR_ID,
+    ownerKey: OPERATOR_KEY,
     ownerName: OPERATOR_NAME,
     exterior: g.exterior as ExteriorStyle,
     exteriorColor: g.exteriorColor,

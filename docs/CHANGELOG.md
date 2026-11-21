@@ -1,5 +1,29 @@
 # 변경 내역
 
+## 0.17.1 — 2026-11-21
+
+실제 서버에 올리기 전에 고쳐야 할 기술적 위험을 정리했습니다. 새 기능은 없고, 클라우드 리소스는 만들지 않았습니다(운영 구성을 이 Mac 의 Docker 로 띄워 검증). 결정은 D-163~D-167, 운영 절차는 `deploy/README.md`, 출시 준비는 `docs/BETA_READINESS.md`.
+
+### 고침
+
+- **리버스 프록시 뒤의 실제 클라이언트 주소** (D-163): `TRUSTED_PROXIES` 에 든 프록시에서 온 요청에서만 `X-Forwarded-For` 를 오른쪽부터 읽음. 바로 온 요청의 헤더는 무시(사칭·한도 우회 불가). 로그인·가입·재설정·사용자 검색 한도, WebSocket 주소당 40연결, 비회원 방문자 구분에 같은 주소. 전에는 프록시 뒤에서 모두가 한 주소라 41번째 사람부터 실시간 접속이 막혔음.
+- **공개 응답의 회원 내부 ID**(D-164): `GalleryDto.ownerId` 를 없애고 되돌릴 수 없는 가명 `ownerKey` 로. `UserDto` 에도 `ownerKey`.
+- **컨테이너 종료 때 WebSocket 이 비정상(1006)으로 끊기던 것**: node 가 종료 신호를 바로 받아 1001 로 닫고 DB 연결을 정리.
+
+### 운영 구성 (D-165~D-167)
+
+- `deploy/`: 운영 이미지(`Dockerfile` — api·web), `Caddyfile`(HTTPS·보안 헤더·`/api` 프록시·SPA), `docker-compose.prod.yml`(바깥 포트 80·443 뿐, DB 는 내부 망, 볼륨 `pgdata`·`uploads`·`caddy_data`, API 하나만 뜨게 이름·IP 고정), `.env.prod.example`, 로컬 검증용 덧붙임, `backup.sh`·`restore.sh`, `README.md`.
+- CSP·HSTS·nosniff·Referrer-Policy·X-Frame-Options·Permissions-Policy 를 Caddy 가 붙임 — YouTube 플레이어가 재생되는 범위만 허용.
+- `.dockerignore` 로 `docs/`(디자인 시안 이미지 포함)·`.env`·업로드를 이미지에서 뺌.
+- `docs/PRIVACY_DATA.md`: 개인정보 수집·보관 항목 정리 (**검토가 필요한 초안**, 법률 문서 아님).
+
+### 검증
+
+- 운영 구성을 로컬에서 실제 HTTPS(Caddy 내부 CA, CA 파일을 지정한 curl·node)로: Secure·HttpOnly·SameSite=Lax 쿠키, 가입·인증 메일(https 링크)·로그인·로그아웃, 다른 출처의 쓰기 403, WSS 연결·다른 출처 거절·API 재시작 뒤 다시 잇기, 업로드와 파일 권한(비공개 404), 오류 응답에 내부 정보 없음, 바깥에서 바꾼 XFF 로 한도를 피하지 못함, API·DB 바깥 포트 없음.
+- 같은 웹 이미지를 HTTP 주소로 하나 더 띄워 브라우저에서 CSP 위반 없이 3D·실시간·YouTube 재생 확인(브라우저는 로컬 CA 를 믿지 않아 HTTPS 화면은 열지 않음).
+- 백업 → 새 볼륨의 별도 구성에 복원 연습 (수·파일 체크섬·트리거·로그인·사진 일치).
+- API 338개(+12: 프록시 10, 공개 응답의 UUID·관리자 라우트 전수 2), 웹 361개, 타입 검사·빌드.
+
 ## 0.17.0 — 2026-11-21
 
 베타 출시 준비를 위한 통합 점검입니다. 새 대형 기능은 없고, 신규 사용자의 22단계 시나리오·PC/모바일 크기 UX·보안·성능·오류 화면을 실제로 돌려 보며 찾은 문제를 고쳤습니다. 결정은 D-158~D-162, 출시 전 남은 일은 `docs/BETA_READINESS.md`, 실기기 확인 방법은 `docs/DEVICE_TESTING.md`.

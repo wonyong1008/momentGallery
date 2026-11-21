@@ -30,6 +30,7 @@ import {
   type SceneSpace,
 } from '@gallery-town/shared';
 import { db } from '../db/client';
+import { resolveClientIp, trustedProxies } from '../lib/clientIp';
 import { galleries, galleryLayouts, streetAssignments, userBlocks, userRestrictions } from '../db/schema';
 import { env } from '../env';
 import { canView } from '../galleryData';
@@ -174,7 +175,8 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
       const origin = req.headers.origin;
       if (!origin || !env.webOrigins.includes(origin)) return reject(socket, 403, 'Forbidden');
       // 주소별 연결 수를 DB 를 보기 전에 먼저 — 넘친 연결 요청이 세션 조회를 일으키지 않게 (아래에서 한 번 더 본다)
-      const address = req.socket.remoteAddress ?? 'unknown';
+      // 실제 클라이언트 주소: 믿는 프록시를 거친 연결에서만 X-Forwarded-For 를 읽는다 (D-163)
+      const address = resolveClientIp(req.socket.remoteAddress, req.headers['x-forwarded-for'], trustedProxies());
       if (hub.admission(address)) return wss.handleUpgrade(req, socket, head, (ws) => ws.close(CLOSE_CODES.busy, 'busy'));
       // ② 누구인가: 세션 쿠키로만 정한다 (없거나 틀리면 손님)
       const session = await userOfSessionToken(cookieOf(req, SESSION_COOKIE));

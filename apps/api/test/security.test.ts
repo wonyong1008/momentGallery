@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../src/db/client';
 import { galleries, users } from '../src/db/schema';
 import { rateLimit } from '../src/lib/rateLimit';
-import { Client, GALLERY_INPUT, createGallery, makeTestApp, resetDb, signUp } from './helpers';
+import { Client, GALLERY_INPUT, createGallery, makeImage, makeTestApp, resetDb, signUp } from './helpers';
 
 const { app, mails } = makeTestApp();
 
@@ -50,5 +50,39 @@ describe('보안 점검 재현 (0.17.0)', () => {
     const g = await createGallery(client, { ...GALLERY_INPUT, title: '제목\r\n둘째⁦줄', description: '첫 줄‮\n\n\n\n둘째 단락\t끝' });
     const [stored] = await db.select({ title: galleries.title, description: galleries.description }).from(galleries).where(eq(galleries.id, g.id));
     expect(stored).toEqual({ title: '제목 둘째줄', description: '첫 줄\n\n둘째 단락 끝' });
+  });
+
+  it('공개 응답에는 주인의 회원 ID(UUID)가 없고 가명(ownerKey)만 — 내 정보의 ownerKey 와 같으면 내 전시관 (D-164)', async () => {
+    const owner = await signUp(app);
+    const g = await createGallery(owner.client);
+    await owner.client.upload(g.id, await makeImage('png'), { title: '하나' });
+    const me = (await (await owner.client.get('/api/me')).json()) as { ownerKey: string };
+    expect(me.ownerKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    const guest = new Client(app);
+    for (const url of [`/api/galleries/${g.id}`, '/api/galleries', '/api/plaza', '/api/streets/photo', '/api/users/' + (owner.user.handle ?? 'x'), '/api/explore?q=' + encodeURIComponent(g.title)]) {
+      const body = await (await guest.get(url)).text();
+      expect(body, url).not.toContain(owner.user.id);
+    }
+    const dto = (await (await guest.get(`/api/galleries/${g.id}`)).json()) as { ownerKey: string; ownerId?: string };
+    expect(dto.ownerKey).toBe(me.ownerKey);
+    expect(dto.ownerId).toBeUndefined();
+    // 다른 회원의 가명과는 다르다
+    const other = await signUp(app);
+    expect(((await (await other.client.get('/api/me')).json()) as { ownerKey: string }).ownerKey).not.toBe(me.ownerKey);
+  });
+
+  it('등록된 관리자 라우트는 모두 손님 401 · 일반 회원(인증 완료) 403 — 새 라우트가 requireAdmin 밖에 생기지 않게', async () => {
+    const routes = app.routes.filter((r) => r.path.startsWith('/api/admin/') && r.method !== 'ALL');
+    expect(routes.length).toBeGreaterThan(15);
+    const member = await signUp(app);
+    const guest = new Client(app);
+    for (const r of routes) {
+      const url = r.path.replace(/:[A-Za-z]+/g, '00000000-0000-4000-8000-000000000000');
+      const opts = r.method === 'GET' ? {} : { json: {} };
+      const asGuest = await guest.request(r.method, url, opts);
+      const asMember = await member.client.request(r.method, url, opts);
+      expect(asGuest.status, `${r.method} ${r.path}`).toBe(401);
+      expect(asMember.status, `${r.method} ${r.path}`).toBe(403);
+    }
   });
 });

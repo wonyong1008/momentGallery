@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { parseTrustedProxies, setTrustedProxies } from './lib/clientIp';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -27,6 +28,11 @@ const schema = z.object({
   SMTP_HOST: optional(z.string()),
   SMTP_PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65535).default(1025)),
   MAIL_FROM: z.preprocess(emptyToUndefined, z.string().default('Gallery Town <no-reply@gallery-town.local>')),
+  /**
+   * 믿는 리버스 프록시의 주소·CIDR (쉼표로). 여기서 온 요청에서만 X-Forwarded-For 로 실제 클라이언트 주소를 정한다 (D-163).
+   * 비워 두면(기본) 어떤 헤더도 믿지 않는다. 운영 예: Caddy 컨테이너의 고정 주소 `172.30.0.10`
+   */
+  TRUSTED_PROXIES: optional(z.string()),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -46,6 +52,13 @@ for (const origin of origins) {
   if (!ok) throw new Error(`환경 변수 설정이 올바르지 않습니다:\n  - WEB_ORIGIN: "${origin}" 은(는) 올바른 origin 이 아닙니다 (예: http://localhost:5173)`);
 }
 if (origins.length === 0) throw new Error('환경 변수 설정이 올바르지 않습니다:\n  - WEB_ORIGIN: 최소 한 개가 필요합니다');
+
+// 믿는 프록시 목록은 한 번 읽어 둔다 (잘못된 값이면 서버를 띄우지 않는다)
+try {
+  setTrustedProxies(parseTrustedProxies(parsed.data.TRUSTED_PROXIES));
+} catch (err) {
+  throw new Error(`환경 변수 설정이 올바르지 않습니다:\n  - ${(err as Error).message}`);
+}
 
 export const env = {
   ...parsed.data,

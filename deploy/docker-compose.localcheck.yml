@@ -1,0 +1,14 @@
+# 로컬 검증 전용 덧붙임 (운영에 쓰지 않는다). 운영 구성(docker-compose.prod.yml)을 이 Mac 에서 그대로 띄우되
+# - 메일은 이 구성 안의 Mailpit 이 받는다 (바깥으로 발송하지 않음)
+# - HTTPS 는 Caddy 내부 CA(SITE_ADDRESS=localhost) — 브라우저가 믿지 않으므로 검증은 그 CA 를 지정한 curl·node 로 한다
+# 사용법은 deploy/README.md 의 "로컬에서 운영 구성 검증".
+services:
+  api:
+    environment:
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+  mailpit:
+    image: axllent/mailpit
+    networks: [edge]
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-18025}:8025"

@@ -173,6 +173,8 @@ export interface UserDto {
   emailVerified: boolean;
   /** 관리자 화면(/admin)을 쓸 수 있는 운영 계정인지. 서버가 모든 관리자 요청에서 다시 확인한다 */
   isAdmin: boolean;
+  /** 내 전시관의 `GalleryDto.ownerKey` 와 같은 값 — 화면이 "내 전시관인가"를 정할 때 쓴다 */
+  ownerKey: string;
   createdAt: string;
 }
 
@@ -242,7 +244,11 @@ export function normalizeDecor(value: unknown): GalleryDecor {
 export interface GalleryDto {
   /** 변경되지 않는 고유 ID. 공유 URL `/gallery/{id}` 에 쓰인다. */
   id: string;
-  ownerId: string;
+  /**
+   * 주인을 가리키는 가명 (회원 내부 ID 에서 되돌릴 수 없게 만든 값, D-164). 내 정보(`UserDto.ownerKey`)와 같으면 내 전시관이다.
+   * 회원 내부 ID(UUID)는 다른 사람에게 가는 응답에 담지 않는다 (D-103)
+   */
+  ownerKey: string;
   ownerName: string;
   title: string;
   description: string;

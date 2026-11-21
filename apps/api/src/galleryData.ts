@@ -16,6 +16,7 @@ import {
   type InteriorTheme,
 } from '@gallery-town/shared';
 import { db } from './db/client';
+import { ownerKeyOf } from './lib/ownerKey';
 import { artworks, categories, galleries, galleryLayouts, users, type ArtworkRow, type GalleryRow, type UserRow } from './db/schema';
 import { forbidden, notFound } from './lib/errors';
 import { currentFrames } from './lib/frames';
@@ -121,7 +122,7 @@ export async function loadGalleries(where: SQL | undefined, viewer: GalleryViewe
     };
     return {
       id: gallery.id,
-      ownerId: gallery.ownerId,
+      ownerKey: ownerKeyOf(gallery.ownerId),
       ownerName,
       title: gallery.title,
       description: gallery.description,

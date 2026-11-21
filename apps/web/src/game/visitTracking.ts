@@ -19,7 +19,9 @@ export function visitDecision(s: {
   source: 'example' | 'server';
   /** 로그인 확인이 끝났는지 (useAuth 의 ready) */
   authReady: boolean;
+  /** 내 주인 가명(UserDto.ownerKey). 로그인하지 않았거나 내 전시관이 아니면 null 이어도 된다 */
   userId: string | null;
+  /** 전시관의 주인 가명(GalleryDto.ownerKey, D-164) */
   ownerId: string;
 }): VisitDecision {
   // 예시 데이터를 보여 주는 동안(서버에 닿지 않음)에는 알릴 곳이 없다. 닿으면 source 가 바뀌어 다시 판단한다

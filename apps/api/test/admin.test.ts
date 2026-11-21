@@ -161,7 +161,7 @@ describe('대시보드 수 (4)', () => {
 
 describe('행동 이벤트 (5~9)', () => {
   it('전시관 방문: 실제 입장만 세고, 같은 방문자는 30분에 한 번 (새로 고침·반복 입장)', async () => {
-    const { gallery } = await memberGallery();
+    const { gallery, user: ownerUser } = await memberGallery();
     const guest = anon();
     expect(await counted(await event(guest, { type: 'gallery_enter', galleryId: gallery.id }))).toBe(true);
     expect(await counted(await event(guest, { type: 'gallery_enter', galleryId: gallery.id }))).toBe(false); // 새로 고침
@@ -171,7 +171,7 @@ describe('행동 이벤트 (5~9)', () => {
 
     // 31분 뒤에는 다시 센다
     const viewer = { key: 'ip:unknown', userId: null, staff: false };
-    expect((await recordEnter({ id: gallery.id, ownerId: gallery.ownerId }, viewer, new Date(Date.now() + 31 * 60_000))).counted).toBe(true);
+    expect((await recordEnter({ id: gallery.id, ownerId: ownerUser.id }, viewer, new Date(Date.now() + 31 * 60_000))).counted).toBe(true);
     expect(await galleryStats(gallery.id)).toMatchObject({ visits: 2 });
 
     // 다른 회원은 따로 센다
@@ -197,9 +197,9 @@ describe('행동 이벤트 (5~9)', () => {
   });
 
   it('이탈: 입장 뒤 첫 이탈만, 체류 시간은 서버가 잰다', async () => {
-    const { gallery } = await memberGallery();
+    const { gallery, user } = await memberGallery();
     const viewer = { key: 'ip:x', userId: null, staff: false };
-    const g = { id: gallery.id, ownerId: gallery.ownerId };
+    const g = { id: gallery.id, ownerId: user.id };
     expect((await recordExit(g, viewer)).reason).toBe('no_session');
     const t0 = Date.now();
     await recordEnter(g, viewer, new Date(t0));

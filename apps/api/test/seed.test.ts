@@ -5,6 +5,7 @@ import { seedFrames, validateFrames, wallFeaturesOf, type GalleryDto, type SeedG
 import { db } from '../src/db/client';
 import { OPERATOR_NAME, OPERATOR_USER_ID, SEED_GALLERIES_PATH, runSeed } from '../src/db/seed';
 import { artworks, authIdentities, categories, galleries, galleryLayouts, users } from '../src/db/schema';
+import { ownerKeyOf } from '../src/lib/ownerKey';
 import { Client, createGallery, errorCode, makeImage, makeTestApp, resetDb, signUp } from './helpers';
 
 const { app } = makeTestApp();
@@ -77,7 +78,7 @@ describe('시드', () => {
     const source = seedJson[0]!;
     expect(first).toMatchObject({
       id: source.id,
-      ownerId: OPERATOR_USER_ID,
+      ownerKey: ownerKeyOf(OPERATOR_USER_ID),
       ownerName: OPERATOR_NAME,
       title: source.title,
       category: source.category,

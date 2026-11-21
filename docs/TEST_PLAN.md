@@ -454,6 +454,25 @@ API 서버와 DB 가 켜진 상태에서 확인합니다. 테스트 계정은 �
 7. **같은 주소의 연결 한도**: 같은 주소에서 봇 41개 이상 → 넘는 것은 `busy`(4007) — 운영 프록시 뒤에서 이 한도가 전원에게 걸리는 문제(BETA_READINESS P1)를 보여 줌.
 8. **실기기**: `docs/DEVICE_TESTING.md` 3절 — 사람이 직접.
 
+### U. 운영 구성 사전 검증 (0.17.1)
+
+`deploy/README.md` 의 "로컬에서 운영 구성 검증"대로 `gt-prodcheck` 프로젝트를 띄우고 Caddy 내부 CA 파일을 꺼낸다. 모든 HTTPS 요청은 `curl --cacert <CA>`(또는 node `ws` 의 `ca`)로 — `-k` 를 쓰지 않는다. 실제 배포 뒤에는 같은 항목을 실제 인증서·브라우저로 다시 한다.
+
+1. TLS: CA 를 지정하면 통과, 지정하지 않으면 거절.
+2. `/` 의 헤더: CSP·HSTS·nosniff·Referrer-Policy(strict-origin-when-cross-origin)·X-Frame-Options·Permissions-Policy, `Server` 없음. SPA 경로가 index.html.
+3. 가입(Origin 맞음) → `Set-Cookie` 에 `HttpOnly; Secure; SameSite=Lax`. 다른 Origin 의 쓰기 403. 인증 메일(Mailpit) 링크가 `https://…` 이고 인증 204.
+4. 전시관·사진 업로드 → 파일 200 → 비공개로 바꾸면 손님 404·주인 200.
+5. 잘못된 JSON·없는 API 경로의 응답이 일반 문구뿐인지(스택·SQL·경로 없음).
+6. 로그아웃 → 같은 쿠키로 `/api/me` 401.
+7. WSS: 입장 welcome, 다른 Origin 403, `restart api` 중 닫힘 코드 1001 → 다시 이음.
+8. 실제 주소: 바깥에서 `X-Forwarded-For` 를 매번 바꿔 로그인 11번 → 10번째 즈음 429(주소 한 개로 셈). API 컨테이너 안에서 `127.0.0.1:8787` 로 바로, 헤더를 바꿔 11번 → 11번째 429. 자동 테스트 `test/proxy.test.ts`(프록시 뒤 다른 주소는 따로, 같은 주소는 한도·40연결 유지, 직접 요청은 헤더 무시, 방문자 구분).
+9. 노출: `docker compose port api 8787`·`port db 5432` 가 비어 있음, web 컨테이너에서 `db:5432` 가 닿지 않음.
+10. CSP 와 앱: 같은 web 이미지를 `SITE_ADDRESS=http://localhost:8081` 로 하나 더 띄워 브라우저로 — 콘솔에 CSP 위반 없음, 실시간 채널 표시, YouTube 영상 재생(플레이어 상태 1). (HTTP 이므로 Secure·HSTS 는 여기서 보지 않는다)
+11. 볼륨: `up -d --build api` 로 컨테이너를 다시 만든 뒤 회원·사진이 그대로.
+12. 백업·복원: `deploy/backup.sh` → 구성을 내리고 새 프로젝트(`gt-restorecheck`, 새 볼륨)에 `deploy/restore.sh` → 표 수·사진 SHA-256·`admin_actions` 트리거·로그인·사진 받기.
+13. API 두 개: `up -d --scale api=2` 거부, API 가 떠 있을 때 `run api` 거부.
+14. 끝나면 두 프로젝트를 `down -v`, 개발 볼륨(`momentgallery_*`)이 그대로인지.
+
 ### I. 3D 글자와 배치 (안내판·간판·이름표·명패)
 
 3D 환경을 새로 만들거나 고친 뒤 PC 와 휴대폰 크기(375×812)에서 확인합니다. 기준은 DECISIONS D-071.

@@ -1,0 +1,13 @@
+# 운영 이미지에 들어가지 않는 것 (deploy/Dockerfile 의 빌드 맥락)
+**/node_modules
+**/dist
+.git
+.env
+.env.*
+!.env.example
+apps/api/storage
+# 문서와 디자인 시안은 배포하지 않는다 — docs/design-references 의 이미지는 사용 권리가 확인되지 않았다 (D-166)
+docs
+deploy/backups
+*.log
+.claude

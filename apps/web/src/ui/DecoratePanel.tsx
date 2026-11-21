@@ -21,7 +21,7 @@ import { FURNITURE_SPECS, type FurnitureGroup } from '@gallery-town/shared';
  * 화면에서 버튼을 보여 줄지 정하는 용도이고, 서버가 저장할 때 같은 조건을 다시 확인한다.
  */
 export function canDecorate(gallery: Gallery, user: UserDto | null): boolean {
-  return Boolean(user && user.emailVerified && gallery.ownerId === user.id && !gallery.isOperator);
+  return Boolean(user && user.emailVerified && gallery.ownerKey === user.ownerKey && !gallery.isOperator);
 }
 
 /**

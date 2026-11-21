@@ -77,7 +77,7 @@ function GuestbookPanel({ gallery }: { gallery: Gallery }) {
       <p className="panel-note thread-intro">
         <strong>{gallery.title}</strong> 에 남기는 인사입니다. 작품마다의 감상은 작품을 크게 본 화면의 댓글에 남겨 주세요.
       </p>
-      <CommentThread key={gallery.id} kind="guestbook" targetId={gallery.id} isOwner={me?.id === gallery.ownerId} onProfile={(handle) => useGame.getState().openProfile(handle)} />
+      <CommentThread key={gallery.id} kind="guestbook" targetId={gallery.id} isOwner={Boolean(me) && me?.ownerKey === gallery.ownerKey} onProfile={(handle) => useGame.getState().openProfile(handle)} />
     </>
   );
 }

@@ -5,6 +5,7 @@
 ## 명령
 
 - 실행: `npm run db:up` → `npm run dev:api`(8787) + `npm run dev`(5173). 처음이면 `cp .env.example .env`, `npm run db:migrate`, `npm run db:seed`.
+- 운영 구성(배포 전 예제)은 `deploy/`(Caddy + API 한 프로세스 + PostgreSQL, 백업·복원 스크립트) — 설명은 `deploy/README.md`. API 를 두 개 띄우지 않는다(실시간 상태가 메모리에 있음, D-165). 웹 화면의 CSP 는 `deploy/Caddyfile` 에 있으므로 새 외부 출처를 쓰면 함께 고친다 (D-167).
 - 웹 개발 서버는 127.0.0.1 에서만 열린다. 같은 Wi-Fi 의 휴대폰으로 확인할 때만 `npm run dev:lan`(사설 IP, `.env` 의 `WEB_ORIGIN` 에 그 주소를 더함) — 절차는 `docs/DEVICE_TESTING.md` (D-161). 베타 출시 전 남은 일의 기준은 `docs/BETA_READINESS.md`.
 - 작업 단위를 끝낼 때마다 `npm run typecheck:all && npm run test:all && npm run build` 를 모두 통과시킨다. API 테스트는 DB 컨테이너가 필요하다.
 - 관리 화면(`/admin`)을 쓰려면 가입한 계정을 `npm run admin:grant -- <로그인 이메일>`(거두기 `admin:revoke`). 행동 이벤트 원본의 보존 기간 정리는 `npm run analytics:prune`(서버도 하루 한 번 한다).
@@ -33,6 +34,8 @@
   - `/api/artworks/:id/…` 와 `/api/galleries/:id/…` 아래에는 누구나 읽는 소셜 라우트(`routes/social.ts`)가 함께 있다. 이 경로의 라우터에 `app.use(requireVerified)` 처럼 한꺼번에 거는 미들웨어를 두지 않고 라우트마다 건다.
   - `gallery_layouts.layout_data`(JSONB)를 다시 쓸 때는 기존 값을 펼친 뒤 바꿀 것만 바꾼다 (`lib/frames.ts` 의 `rewriteLayout(기존, slots, frames)`). 필드를 골라 새로 만들면 꾸미기 설정이 지워지고, `version` 을 1 로 고정해 쓰면 액자 배치가 있는 전시관이 어긋난다 (D-065, D-073).
   - 업로드: `lib/images.ts` 가 실제 디코딩으로 형식을 확인하고 WebP 로 다시 인코딩한다. 파일은 `/api/files/*` 로만 제공.
+  - 접속 주소: 요청 한도·WebSocket 연결 수·비회원 방문자 구분은 `lib/clientIp.ts` 의 `clientIp`/`resolveClientIp` 로만 정한다 — `X-Forwarded-For` 는 `TRUSTED_PROXIES` 에서 온 요청에서만, 오른쪽부터 읽는다 (D-163). 헤더를 직접 읽지 않는다.
+  - 다른 사람에게 가는 응답에 회원 내부 ID(UUID)를 담지 않는다 — 전시관의 주인은 가명 `ownerKey`(`lib/ownerKey.ts`, D-164)이고 웹은 `user.ownerKey === gallery.ownerKey` 로 내 전시관을 안다.
   - 요청 로그: `lib/requestLog.ts` 가 요청마다 한 줄(메서드·경로·상태·시간)을 남긴다. 쿼리 문자열·헤더·본문은 로그에 넣지 않는다 (D-052). 테스트에서는 꺼진다.
   - CORS 는 켜지 않는다. 웹은 개발 서버의 `/api` 프록시로 같은 출처처럼 부른다 (D-026, D-054).
 - `apps/web/src/game/` 은 three.js·React 없이 동작하는 순수 로직이고 단위 테스트 대상이다. 장면의 좌표·충돌체·NPC 경로와 NPC 자리는 `game/layouts/*` 에서만 정의한다. 장면의 치수와 큰 장애물(광장의 분수·건물·벤치·화단, 거리의 벤치·문 기둥, 전시관의 기본 벤치·화분·가구)은 `packages/shared/src/spaces.ts`, 충돌 풀이는 `packages/shared/src/collision.ts` 에 있고 배치 모듈은 그것으로 충돌체를 만든다 — 실시간 서버가 같은 정의로 이동을 검증하므로(D-140) **큰 장애물을 더하거나 옮기면 `spaces.ts` 에서 하고**, `realtime.test.ts` 의 "웹의 배치와 서버의 검증이 같은 치수를 쓴다" 테스트를 본다. 작은 소품은 배치 모듈에만 더해도 된다.

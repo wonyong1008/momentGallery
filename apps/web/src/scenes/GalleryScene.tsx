@@ -124,8 +124,8 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
   // 나갈 때(다른 장면으로 가기, 탭 닫기·새로 고침)는 이탈을 알린다 — 체류 시간은 서버가 입장 기록에서 잰다 (D-108).
   const source = useGame((s) => s.gallerySource);
   const authReady = useAuth((s) => s.ready);
-  const isOwner = useAuth((s) => s.user?.id === gallery.ownerId);
-  const visit = visitDecision({ source, authReady, userId: isOwner ? gallery.ownerId : null, ownerId: gallery.ownerId });
+  const isOwner = useAuth((s) => s.user?.ownerKey === gallery.ownerKey);
+  const visit = visitDecision({ source, authReady, userId: isOwner ? gallery.ownerKey : null, ownerId: gallery.ownerKey });
   useEffect(() => {
     if (visit === 'wait') return;
     if (visit === 'owner') {
@@ -352,7 +352,7 @@ function ArtViewTracker({ gallery }: { gallery: Gallery }) {
     if (acc.t < 0.25) return;
     const step = acc.t;
     acc.t = 0;
-    if (useGame.getState().gallerySource !== 'server' || useAuth.getState().user?.id === gallery.ownerId) return;
+    if (useGame.getState().gallerySource !== 'server' || useAuth.getState().user?.ownerKey === gallery.ownerKey) return;
     state.camera.getWorldDirection(forward);
     const faced = facedArtwork(targets, { player: { x: playerPosition.x, z: playerPosition.z }, camera: state.camera.position, forward });
     const done = tracker.update(faced, step);

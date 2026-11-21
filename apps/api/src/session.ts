@@ -1,5 +1,6 @@
 // 세션 쿠키와 로그인 상태. 쿠키에는 무작위 토큰을, DB 에는 그 SHA-256 만 둔다.
 import { and, eq, gt, inArray } from 'drizzle-orm';
+import { ownerKeyOf } from './lib/ownerKey';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
@@ -150,5 +151,6 @@ export const toUserDto = (user: UserRow): UserDto => ({
   avatar: normalizeAvatar(user.avatar),
   emailVerified: user.emailVerifiedAt !== null,
   isAdmin: user.role === 'admin',
+  ownerKey: ownerKeyOf(user.id),
   createdAt: user.createdAt.toISOString(),
 });
