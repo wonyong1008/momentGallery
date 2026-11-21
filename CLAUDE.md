@@ -6,7 +6,7 @@
 
 - 실행: `npm run db:up` → `npm run dev:api`(8787) + `npm run dev`(5173). 처음이면 `cp .env.example .env`, `npm run db:migrate`, `npm run db:seed`.
 - 운영 구성(배포 전 예제)은 `deploy/`(Caddy + API 한 프로세스 + PostgreSQL, 백업·복원 스크립트) — 설명은 `deploy/README.md`. API 를 두 개 띄우지 않는다(실시간 상태가 메모리에 있음, D-165). 웹 화면의 CSP 는 `deploy/Caddyfile` 에 있으므로 새 외부 출처를 쓰면 함께 고친다 (D-167).
-- 웹 개발 서버는 127.0.0.1 에서만 열린다. 같은 Wi-Fi 의 휴대폰으로 확인할 때만 `npm run dev:lan`(사설 IP, `.env` 의 `WEB_ORIGIN` 에 그 주소를 더함) — 절차는 `docs/DEVICE_TESTING.md` (D-161). 베타 출시 전 남은 일의 기준은 `docs/BETA_READINESS.md`.
+- 웹 개발 서버는 127.0.0.1 에서만 열린다. 같은 Wi-Fi 의 휴대폰으로 확인할 때만 `npm run dev:lan`(사설 IP, `.env` 의 `WEB_ORIGIN` 에 그 주소를 더함) — 절차는 `docs/DEVICE_TESTING.md` (D-161). 베타 출시 전 남은 일의 기준은 `docs/BETA_READINESS.md` — 첫 출시는 누구나 가입하는 **공개 베타**(D-177, 초대 코드·가입 승인 없음)이고 다음 버전 우선순위는 `docs/TODO.md` 맨 위.
 - 작업 단위를 끝낼 때마다 `npm run typecheck:all && npm run test:all && npm run build` 를 모두 통과시킨다. API 테스트는 DB 컨테이너가 필요하다.
 - 관리 화면(`/admin`)을 쓰려면 가입한 계정을 `npm run admin:grant -- <로그인 이메일>`(거두기 `admin:revoke`). 행동 이벤트 원본의 보존 기간 정리는 `npm run analytics:prune`(서버도 하루 한 번 한다).
 - 스키마를 고치면 `npm run db:generate` 로 마이그레이션을 만들고 `npm run db:migrate`. 이미 커밋된 마이그레이션 파일은 고치지 않는다.
