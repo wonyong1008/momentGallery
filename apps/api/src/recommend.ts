@@ -68,6 +68,18 @@ export function resetRecommendState(): void {
   state.candidates.clear();
 }
 
+/**
+ * 탈퇴한 회원을 잊는다 (D-173): 그 회원의 방문 구성·최근 본 것을 지우고, 그 회원의 전시관이 들어 있을 수 있는 공용 후보 캐시를 비운다.
+ * 캐시를 비우지 않아도 응답 직전의 권한 확인(`stillAllowed`·`loadGalleries`)이 지워진 전시관을 거르지만, 30초 동안 빈 부지가 생기지 않게 한다
+ */
+export function forgetRecommendViewer(userId: string): void {
+  const key = `u:${userId}`;
+  for (const id of state.visitsByViewer.get(key) ?? []) state.visits.delete(id);
+  state.visitsByViewer.delete(key);
+  state.recent.delete(key);
+  state.candidates.clear();
+}
+
 /** 지금 메모리에 든 수 (관리자 실시간 통계·테스트에서 폭증하지 않는지 본다) */
 export const recommendStats = () => ({ visits: state.visits.size, viewers: state.visitsByViewer.size, recent: state.recent.size, cachedCategories: state.candidates.size });
 

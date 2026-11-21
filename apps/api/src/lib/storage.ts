@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** 업로드 파일 저장소. 지금은 로컬 디스크 구현만 있고, 이후 객체 저장소 구현으로 바꿔 끼운다. */
@@ -30,7 +30,12 @@ export function createLocalStorage(rootDir: string): Storage {
       const full = resolveKey(key);
       if (!full) throw new Error(`잘못된 저장소 키: ${key}`);
       await mkdir(path.dirname(full), { recursive: true });
-      await writeFile(full, bytes);
+      // 같은 폴더의 마지막 파일을 지우며 폴더를 없애는 것과 겹치면 한 번 더 만든다
+      await writeFile(full, bytes).catch(async (err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOENT') throw err;
+        await mkdir(path.dirname(full), { recursive: true });
+        await writeFile(full, bytes);
+      });
     },
     async get(key) {
       const full = resolveKey(key);
@@ -47,6 +52,9 @@ export function createLocalStorage(rootDir: string): Storage {
       const full = resolveKey(key);
       if (!full) return;
       await rm(full, { force: true });
+      // 비게 된 폴더(이름이 전시관 ID)도 지운다 — 다른 파일이 있으면 그대로 둔다 (ENOTEMPTY 등은 무시)
+      const dir = path.dirname(full);
+      if (dir !== root) await rmdir(dir).catch(() => undefined);
     },
   };
 }

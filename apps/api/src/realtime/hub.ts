@@ -773,6 +773,41 @@ export class RealtimeHub {
     return n;
   }
 
+  /**
+   * 탈퇴한 회원을 메모리에서 지운다 (D-173): 연결을 모두 끝내고(브라우저는 지금의 쿠키 — 없으면 손님으로 — 다시 잇는다),
+   * 그 회원이 받거나 잡아 둔 입장권, 보내거나 받은 초대(받은 사람의 카드는 거둔다), 신고 확인용으로 들고 있던 그 회원의 채팅 글,
+   * 다른 회원의 차단 목록에 든 그 회원, 채팅 제한을 지운다. 지운 것의 수를 돌려준다 (테스트·로그용)
+   */
+  forgetUser(userId: string): { connections: number; tickets: number; invites: number; messages: number } {
+    const connections = this.closeMembers((m) => m.userId === userId);
+    let tickets = 0;
+    for (const [token, t] of this.tickets) {
+      if (t.userId === userId || t.targetId === userId) {
+        this.tickets.delete(token);
+        tickets++;
+      }
+    }
+    let invites = 0;
+    for (const inv of [...this.invites.values()]) {
+      if (inv.fromId === userId || inv.toId === userId) {
+        this.dropInvite(inv);
+        invites++;
+      }
+    }
+    let messages = 0;
+    for (const [id, m] of this.messages) {
+      if (m.senderId === userId) {
+        this.messages.delete(id);
+        messages++;
+      }
+    }
+    for (const room of this.rooms.values()) room.log = room.log.filter((m) => m.senderId !== userId);
+    this.blocks.delete(userId);
+    for (const set of this.blocks.values()) set.delete(userId);
+    this.chatBans.delete(userId);
+    return { connections, tickets, invites, messages };
+  }
+
   /** 응답이 없는 연결을 끊는다 (socket.ts 의 심장 박동이 부른다) */
   dropIdle(connId: string): void {
     const conn = this.conns.get(connId);

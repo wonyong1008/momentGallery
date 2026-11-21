@@ -33,6 +33,11 @@ const schema = z.object({
    * 비워 두면(기본) 어떤 헤더도 믿지 않는다. 운영 예: Caddy 컨테이너의 고정 주소 `172.30.0.10`
    */
   TRUSTED_PROXIES: optional(z.string()),
+  /**
+   * 탈퇴한 회원의 이메일을 알아볼 수 없는 값(HMAC-SHA256)으로 바꿀 때 쓰는 비밀값 (D-175). DB 만 새어도 이메일 목록으로 맞춰 볼 수 없게
+   * DB 밖에 둔다. 운영에서는 필수(32자 이상, `openssl rand -base64 48`). 바꾸면 이미 남긴 해시와 맞지 않게 된다(그 기간의 제재가 이어지지 않음)
+   */
+  ACCOUNT_HASH_SECRET: optional(z.string().min(32, '32자 이상이어야 합니다')),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -60,8 +65,14 @@ try {
   throw new Error(`환경 변수 설정이 올바르지 않습니다:\n  - ${(err as Error).message}`);
 }
 
+if (parsed.data.NODE_ENV === 'production' && !parsed.data.ACCOUNT_HASH_SECRET) {
+  throw new Error('환경 변수 설정이 올바르지 않습니다:\n  - ACCOUNT_HASH_SECRET: 운영에서는 필요합니다 (openssl rand -base64 48)');
+}
+
 export const env = {
   ...parsed.data,
+  /** 개발·테스트에서는 고정된 자리표시자 (실제 비밀이 아님) */
+  accountHashSecret: parsed.data.ACCOUNT_HASH_SECRET ?? 'gallery-town-development-only-account-hash-secret',
   isProduction: parsed.data.NODE_ENV === 'production',
   isTest: parsed.data.NODE_ENV === 'test',
   /** 상태 변경 요청을 허용하는 origin 목록 */

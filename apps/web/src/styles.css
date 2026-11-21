@@ -625,6 +625,19 @@ button.danger {
   font-weight: 700;
   margin-bottom: 14px;
 }
+.withdraw summary {
+  color: #ffb1a8;
+}
+.withdraw-lists {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.withdraw-lists ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
 .section summary em {
   font-style: normal;
   font-weight: 400;

@@ -512,6 +512,51 @@ export const userRestrictions = pgTable(
   (t) => [index('user_restrictions_user_idx').on(t.userId, t.kind), check('user_restrictions_kind_check', sql`${t.kind} in ('chat')`)],
 );
 
+/**
+ * 지워야 할 업로드 파일 (회원 탈퇴, D-173). DB 의 행을 지우는 트랜잭션 안에서 키를 적고, 확정된 뒤에 파일을 지우면서 행을 뺀다.
+ * 파일 삭제가 실패하거나 그사이 서버가 꺼져도 행이 남아 있으므로 정기 작업이 다시 지운다 — 고아 파일이 남지 않는다.
+ * 파일 라우트는 작품 행으로 권한을 확인하므로 여기에 남은 키의 파일은 이미 아무에게도 제공되지 않는다.
+ */
+export const pendingFileDeletions = pgTable('pending_file_deletions', {
+  key: text('key').primaryKey(),
+  attempts: integer('attempts').notNull().default(0),
+  lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/**
+ * 탈퇴한 회원의 공개 ID 예약 (D-175). 탈퇴 뒤 WITHDRAWAL_RULES.handleHoldDays(30일) 동안 아무도 그 ID 를 정할 수 없다 — 사칭 방지.
+ * 공개 ID 만 담는다(회원과 잇지 않음). 기간이 지나면 정기 작업이 지운다.
+ */
+export const reservedHandles = pgTable(
+  'reserved_handles',
+  {
+    handle: text('handle').primaryKey(),
+    reservedUntil: timestamp('reserved_until', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('reserved_handles_until_idx').on(t.reservedUntil)],
+);
+
+/**
+ * 이용 제한 중에 탈퇴한 회원의 제한을 같은 이메일의 새 계정에 다시 걸기 위한 기록 (D-175).
+ * 이메일 원문 대신 비밀값(ACCOUNT_HASH_SECRET)으로 만든 HMAC 만, 제한 중이던 회원만, 제한이 끝날 때까지만(「풀 때까지」면 임시 30일) 둔다.
+ * 사유·별명·회원 ID 는 담지 않는다. 재가입하면 제한을 걸고 행을 지우며, expires_at 이 지나면 정기 작업이 지운다.
+ */
+export const carriedRestrictions = pgTable(
+  'carried_restrictions',
+  {
+    emailHash: text('email_hash').notNull(),
+    kind: text('kind').$type<'chat'>().notNull(),
+    /** 원래 제한이 끝나는 시각. null 이면 풀 때까지 */
+    restrictionEndsAt: timestamp('restriction_ends_at', { withTimezone: true }),
+    /** 이 행을 지우는 시각 */
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.emailHash, t.kind] }), index('carried_restrictions_expires_idx').on(t.expiresAt), check('carried_restrictions_kind_check', sql`${t.kind} in ('chat')`)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type CommentRow = typeof comments.$inferSelect;
 export type GalleryRow = typeof galleries.$inferSelect;

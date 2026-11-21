@@ -2,13 +2,13 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { copyText } from './copyText';
 import { ARTWORK_STATUS_NAMES, DEFAULT_INTERIOR_THEME, EXTERIOR_COLORS, EXTERIOR_STYLES, INTERIOR_THEMES, LIMITS, normalizeDecor, type ExteriorStyle, type FramePlacement, type GalleryDto, type UserDto, type VideoLookupDto, VISIBILITIES, VISIBILITY_NAMES, HANDLE_MAX, HANDLE_MIN, handleIssue, normalizeHandle, parseYouTubeVideoId, VIDEO_CHECK_MESSAGES, YOUTUBE_URL_MAX, youtubeThumbUrl, youtubeWatchUrl } from '@gallery-town/shared';
-import { login, logout, refreshUser, signup, useAuth } from '../api/auth';
+import { login, logout, refreshUser, signup, useAuth, withdrawAccount } from '../api/auth';
 import { api, ApiError, type GalleryInput } from '../api/client';
 import { CATEGORIES } from '../data/categories';
-import { loadGalleriesFromApi, removeGallery, upsertGallery } from '../data/galleries';
+import { loadGalleriesFromApi, removeGalleriesOf, removeGallery, upsertGallery } from '../data/galleries';
 import { refreshStreets } from '../data/streets';
 import { FRAME_SIZE_NAMES, SLOT_NAMES, WALL_NAMES } from '../game/layouts/galleryLayout';
-import { goTo } from '../game/nav';
+import { FADE_MS, goTo } from '../game/nav';
 import { GALLERY_THEMES } from '../scenes/galleryThemes';
 import { useGame } from '../store';
 
@@ -93,11 +93,13 @@ export function AccountPanel() {
         <>
           <VerifyEmailNotice user={user} />
           <Profile user={user} />
+          <Withdraw user={user} />
         </>
       ) : (
         <>
           <MyGallery user={user} />
           <Profile user={user} />
+          <Withdraw user={user} />
         </>
       )}
     </>
@@ -224,6 +226,7 @@ function VerifyEmailNotice({ user }: { user: UserDto }) {
 function AuthForms() {
   const [resetToken] = useState(() => mailLinkToken('/reset-password'));
   const sessionExpired = useAuth((s) => s.sessionExpired);
+  const withdrawn = useAuth((s) => s.withdrawn);
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot' | 'reset'>(resetToken ? 'reset' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -273,6 +276,11 @@ function AuthForms() {
             회원가입
           </button>
         </div>
+      )}
+      {withdrawn && mode === 'login' && (
+        <p className="form-notice" role="status">
+          회원 탈퇴를 마쳤습니다. 계정과 전시관·작품·댓글·친구 관계를 지웠고 이 브라우저는 로그아웃되었습니다. 그동안 이용해 주셔서 고맙습니다.
+        </p>
       )}
       {mode === 'login' && (
         <>
@@ -412,6 +420,86 @@ function Profile({ user }: { user: UserDto }) {
       >
         로그아웃
       </button>
+    </details>
+  );
+}
+
+// ── 회원 탈퇴 (D-173) ─────────────────────────────────────
+/** 확인 칸에 그대로 적어야 하는 낱말 */
+const WITHDRAW_WORD = '탈퇴';
+
+function Withdraw({ user }: { user: UserDto }) {
+  const [agreed, setAgreed] = useState(false);
+  const [word, setWord] = useState('');
+  const [password, setPassword] = useState('');
+  const { busy, run, status } = useSubmit();
+  const ready = agreed && word.trim() === WITHDRAW_WORD && password.length > 0;
+
+  return (
+    <details className="section withdraw">
+      <summary>회원 탈퇴</summary>
+      {user.isAdmin ? (
+        <p className="panel-note">관리자 계정은 탈퇴할 수 없습니다. 운영 담당자에게 관리자 권한을 거둬 달라고 한 뒤에 탈퇴해 주세요.</p>
+      ) : (
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ready) return;
+            void run(async () => {
+              await withdrawAccount(password);
+              setPassword('');
+              removeGalleriesOf(user.ownerKey);
+              // 내 전시관이 더는 없다: 받아 둔 목록을 새로 받고 광장(첫 화면)으로 간다
+              await loadGalleriesFromApi({ reselect: false }).catch(() => undefined);
+              // 광장으로 옮긴 뒤 이 패널(로그아웃 화면)을 다시 열어 완료 안내를 보인다 — 장면 이동은 패널을 닫는다
+              if (window.location.pathname !== '/') {
+                goTo('/');
+                window.setTimeout(() => useGame.getState().setPanel('my'), FADE_MS + 100);
+              }
+            });
+          }}
+        >
+          <p className="panel-note">탈퇴하면 되돌릴 수 없습니다. 아래 내용을 확인해 주세요.</p>
+          <div className="withdraw-lists">
+            <div>
+              <strong>바로 지워지는 것</strong>
+              <ul>
+                <li>계정: 이메일, 비밀번호, 별명, 공개 ID{user.handle ? ` (@${user.handle})` : ''}, 캐릭터 모습, 로그인된 모든 기기</li>
+                <li>내 전시관 전부(공개 범위와 관계없이)와 작품·올린 사진 파일·영상 연결, 꾸미기·가구</li>
+                <li>내 전시관에 다른 사람이 남긴 댓글·방명록</li>
+                <li>내가 다른 전시관에 쓴 댓글·방명록과 누른 좋아요</li>
+                <li>친구·친구 요청·차단 목록, 받거나 보낸 초대</li>
+              </ul>
+            </div>
+            <div>
+              <strong>남는 것</strong>
+              <ul>
+                <li>누가 했는지 알 수 없는 방문·조회 수(통계)</li>
+                <li>신고와 운영팀의 조치 기록 — 운영에 필요한 내용(신고된 글·사유·처리 결과)만 남고, 신고에 적힌 이름은 「탈퇴한 회원」으로 바뀝니다</li>
+                <li>공개 ID{user.handle ? ` (@${user.handle})` : ''} 는 30일 동안 아무도 쓸 수 없게 예약됩니다(다시 가입해도). 그 뒤에는 다른 사람이 쓸 수 있습니다</li>
+                <li>채팅 이용 제한 중이라면: 같은 이메일로 다시 가입할 때 남은 제한을 다시 걸기 위해, 이메일을 알아볼 수 없는 값으로 바꿔 제한이 끝날 때까지만 보관합니다</li>
+                <li>이미 다른 사람의 화면에 떠 있던 채팅 글(채팅은 서버에 저장하지 않습니다)</li>
+              </ul>
+            </div>
+          </div>
+          <p className="panel-note">같은 이메일로 다시 가입하면 새 계정이 됩니다(예전 전시관·친구는 돌아오지 않습니다).</p>
+          <label className="check">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+            <span>위 내용을 확인했고, 지운 것은 되돌릴 수 없다는 것을 압니다</span>
+          </label>
+          <Field label={`확인을 위해 「${WITHDRAW_WORD}」라고 적어 주세요`}>
+            <input value={word} autoComplete="off" onChange={(e) => setWord(e.target.value)} />
+          </Field>
+          <Field label="비밀번호">
+            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          {status}
+          <button type="submit" className="danger wide" disabled={busy || !ready}>
+            {busy ? '탈퇴하는 중…' : '회원 탈퇴'}
+          </button>
+        </form>
+      )}
     </details>
   );
 }

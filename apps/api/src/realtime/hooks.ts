@@ -23,4 +23,6 @@ export const realtimeHooks = {
   friendsChanged: (_userIds: string[]): void => {},
   /** 그 회원이 이메일 인증을 마쳤다 (맺어 둔 연결에서 바로 채팅을 쓸 수 있게) */
   memberVerified: (_userId: string): void => {},
+  /** 그 회원이 탈퇴했다 (D-173). 연결을 끝내고 입장권·초대·신고 확인용 채팅 글·차단 상태를 메모리에서 지운다 */
+  accountDeleted: (_userId: string): void => {},
 };

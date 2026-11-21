@@ -71,9 +71,12 @@
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |
 | `GET /me` | — | `UserDto` |
-| `PATCH /me` | `{nickname?, avatar?, handle?}` | `UserDto` (`handle`: 공개 ID, 위 "공개 사용자". 409 `HANDLE_TAKEN`) |
+| `PATCH /me` | `{nickname?, avatar?, handle?}` | `UserDto` (`handle`: 공개 ID, 위 "공개 사용자". 409 `HANDLE_TAKEN` — 다른 회원이 쓰는 ID, 그리고 탈퇴한 회원의 ID 는 30일 동안(D-175). 두 경우 같은 응답) |
 | `POST /me/password` | `{currentPassword, newPassword}` | 204. 이 브라우저를 뺀 다른 세션이 모두 끊김 |
 | `GET /me/galleries` | — | `{galleries: GalleryDto[]}` (공개·비공개 모두) |
+| `POST /me/withdraw` | `{password}` | 204 + 세션 쿠키 삭제 (`Max-Age=0`). **회원 탈퇴** (0.17.5, D-173) — 지금 로그인한 계정만(본문의 다른 ID 는 무시). 400 비밀번호 틀림·빈 본문, 401 로그인 전(탈퇴 뒤의 옛 쿠키 포함), 403 허용되지 않은 출처, 409 `ADMIN_CANNOT_WITHDRAW`(관리자 — 권한을 먼저 거둠), 429 회원별 분당 10번. 같은 계정의 요청이 겹치면 뒤의 것도 204(한 번만 지움). 지우는 것·남는 것은 D-173, 결정 대기 항목은 D-174 |
+
+탈퇴하면: 그 회원의 모든 세션과 실시간 연결이 끝나고(`bye session`), 그 회원의 전시관(공개 범위 무관)·작품·파일·댓글·방명록·좋아요·친구 관계·차단이 지워집니다. 그 전시관 Room 에 있던 사람은 `denied {reason: 'gone'}`, 친구·요청 상대는 `social {kind: 'friends'}`, 받은 초대는 `inviteGone`. 이후 그 전시관·작품 이미지·프로필(`/users/:handle`)은 모두 404, 탐색·검색·광장·거리 구성(이미 받아 둔 visitId 를 다시 받는 것 포함)에서 빠집니다. 공개 ID 는 30일 동안 예약됩니다. 이용 제한 중에 탈퇴한 이메일로 `POST /auth/signup` 하면 응답은 같고(201) 남은 제한이 새 계정에 걸립니다(D-175).
 
 ## 공개 사용자 (0.10.0, D-103)
 

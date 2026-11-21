@@ -76,6 +76,8 @@ export const api = {
   logout: () => request<void>('POST', '/auth/logout'),
   updateMe: (input: { nickname?: string; avatar?: AvatarCustomization; handle?: string | null }) => request<{ user: UserDto } | UserDto>('PATCH', '/me', input).then(unwrapUser),
   changePassword: (input: { currentPassword: string; newPassword: string }) => request<void>('POST', '/me/password', input),
+  /** 회원 탈퇴 (D-173). 비밀번호를 다시 확인한다 */
+  withdraw: (password: string) => request<void>('POST', '/me/withdraw', { password }),
   requestPasswordReset: (email: string) => request<void>('POST', '/auth/password-reset/request', { email }),
   confirmPasswordReset: (token: string, newPassword: string) => request<void>('POST', '/auth/password-reset/confirm', { token, newPassword }),
   confirmEmailVerification: (token: string) => request<void>('POST', '/auth/email-verification/confirm', { token }),

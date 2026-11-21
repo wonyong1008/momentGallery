@@ -46,6 +46,11 @@ export async function startSession(c: Context<AppEnv>, userId: string): Promise<
   writeCookie(c, token);
 }
 
+/** 세션 쿠키를 지운다 (세션 행은 이미 지워졌을 때 — 회원 탈퇴) */
+export function clearSessionCookie(c: Context): void {
+  deleteCookie(c, SESSION_COOKIE, { path: '/', secure: env.isProduction });
+}
+
 export async function endSession(c: Context<AppEnv>): Promise<void> {
   const sessionId = c.get('sessionId');
   if (sessionId) {
@@ -53,7 +58,7 @@ export async function endSession(c: Context<AppEnv>): Promise<void> {
     // 로그아웃: 이 세션으로 맺은 실시간 연결을 서버가 끝낸다 — 브라우저가 스스로 닫기를 기다리지 않는다 (D-137)
     realtimeHooks.sessionEnded(sessionId);
   }
-  deleteCookie(c, SESSION_COOKIE, { path: '/', secure: env.isProduction });
+  clearSessionCookie(c);
 }
 
 /** 쿠키가 있으면 세션을 확인해 c.var.user 를 채운다. 남은 수명이 절반 아래면 연장한다. */

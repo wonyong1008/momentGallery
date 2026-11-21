@@ -12,6 +12,8 @@ interface AuthState {
   offline: boolean;
   /** 로그인해 있었는데 서버가 세션을 더 인정하지 않는 상태 (만료, 다른 기기에서 비밀번호 변경 등) */
   sessionExpired: boolean;
+  /** 이 브라우저에서 방금 회원 탈퇴를 마쳤다 (완료 안내를 보인다. 다시 로그인·가입하면 지운다) */
+  withdrawn: boolean;
   /** 캐릭터 외형을 계정에 저장한 결과. 실패하면 이 브라우저에만 남아 있다는 것을 화면에 알린다 */
   avatarSync: 'idle' | 'saving' | 'saved' | 'failed';
   setUser: (user: UserDto | null) => void;
@@ -22,6 +24,7 @@ export const useAuth = create<AuthState>((set) => ({
   ready: false,
   offline: false,
   sessionExpired: false,
+  withdrawn: false,
   avatarSync: 'idle',
   setUser: (user) => set({ user }),
 }));
@@ -74,18 +77,28 @@ export async function resyncAfterReconnect(): Promise<void> {
 export async function signup(input: { email: string; password: string; nickname: string }): Promise<void> {
   // 비회원으로 꾸민 외형을 그대로 계정에 싣는다.
   const user = await api.signup({ ...input, avatar: useGame.getState().avatar });
-  useAuth.setState({ user, sessionExpired: false, avatarSync: 'idle' });
+  useAuth.setState({ user, sessionExpired: false, withdrawn: false, avatarSync: 'idle' });
 }
 
 export async function login(input: { email: string; password: string }): Promise<void> {
   const user = await api.login(input);
   adoptAvatar(user);
-  useAuth.setState({ user, sessionExpired: false, avatarSync: 'idle' });
+  useAuth.setState({ user, sessionExpired: false, withdrawn: false, avatarSync: 'idle' });
 }
 
 export async function logout(): Promise<void> {
   await api.logout().catch(() => undefined);
   useAuth.setState({ user: null, sessionExpired: false, avatarSync: 'idle' });
+}
+
+/**
+ * 회원 탈퇴 (D-173). 서버가 계정과 세션을 지우고 쿠키를 지운다. 실패하면(비밀번호 틀림 등) 오류를 그대로 던지고 로그인 상태를 바꾸지 않는다.
+ * 성공하면 로그아웃 상태로 바꾼다 — 실시간 연결은 서버가 끊고 브라우저가 손님으로 다시 잇는다
+ */
+export async function withdrawAccount(password: string): Promise<void> {
+  await api.withdraw(password);
+  window.clearTimeout(saveTimer);
+  useAuth.setState({ user: null, sessionExpired: false, withdrawn: true, avatarSync: 'idle' });
 }
 
 let saveTimer: number | undefined;

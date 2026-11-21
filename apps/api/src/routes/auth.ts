@@ -1,3 +1,4 @@
+import { reapplyCarriedRestrictions } from '../account';
 import { realtimeHooks } from '../realtime/hooks';
 import { zValidator } from '@hono/zod-validator';
 import { and, eq, gt, isNull, lt } from 'drizzle-orm';
@@ -90,6 +91,8 @@ export function authRoutes(deps: { mailer: Mailer }) {
             .values({ email: input.email, nickname: input.nickname, avatar: input.avatar ?? DEFAULT_AVATAR })
             .returning();
           await tx.insert(authIdentities).values({ userId: created!.id, provider: 'email', providerUserId: input.email, passwordHash });
+          // 이용 제한 중에 탈퇴했던 이메일이면 남은 제한을 이어 건다 (D-175). 응답은 같다 — 탈퇴 이력을 드러내지 않는다
+          await reapplyCarriedRestrictions(tx, created!.id, input.email);
           return { user: created!, verifyToken: await createVerificationToken(tx, created!) };
         }));
       } catch (err) {

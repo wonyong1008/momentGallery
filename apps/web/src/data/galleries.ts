@@ -137,6 +137,14 @@ export function removeGallery(id: string): void {
   changed();
 }
 
+/** 그 주인의 전시관을 받아 둔 목록에서 뺀다 (회원 탈퇴 뒤 — 서버에는 이미 없다) */
+export function removeGalleriesOf(ownerKey: string): void {
+  const next = GALLERIES.filter((g) => g.ownerKey !== ownerKey);
+  if (next.length === GALLERIES.length) return;
+  GALLERIES = next;
+  changed();
+}
+
 const SEED_IDS: ReadonlySet<string> = new Set(SEED_GALLERIES.map((g) => g.id));
 
 /**

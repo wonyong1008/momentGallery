@@ -46,6 +46,8 @@ git clone <저장소> gallery-town && cd gallery-town
 cp deploy/.env.prod.example deploy/.env.prod   # 값 채우기, chmod 600
 ```
 
+비밀값 셋(`POSTGRES_PASSWORD`, `ACCOUNT_HASH_SECRET`, SMTP 계정)은 `openssl rand -base64 48` 처럼 무작위로 만든다. `ACCOUNT_HASH_SECRET`(0.17.5, D-175)은 탈퇴한 회원의 이메일을 HMAC 으로 바꾸는 키라 **DB 백업과 따로 보관**한다 — 백업이 새어도 이메일 목록으로 맞춰 볼 수 없게. 바꾸면 그 전에 남긴 제재 기록(최대 30일)이 재가입에 이어지지 않는다.
+
 ```bash
 docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod build
 ```

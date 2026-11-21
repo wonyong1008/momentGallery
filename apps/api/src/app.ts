@@ -74,7 +74,7 @@ export function createApp(deps: AppDeps) {
   app.use('/api/*', loadSession);
 
   app.route('/api/auth', authRoutes(deps));
-  app.route('/api/me', meRoutes());
+  app.route('/api/me', meRoutes(deps));
   app.get('/api/categories', async (c) => {
     const rows = await db.select({ slug: categories.slug, name: categories.name }).from(categories).orderBy(asc(categories.sortOrder));
     return c.json({ categories: rows });

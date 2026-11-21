@@ -47,6 +47,7 @@ services:
       SMTP_HOST: "${SMTP_HOST:?SMTP_HOST 를 정하세요 — 운영에서는 콘솔 메일러를 쓸 수 없다}"
       SMTP_PORT: ${SMTP_PORT:-587}
       MAIL_FROM: ${MAIL_FROM:-Gallery Town <no-reply@example.invalid>}
+      ACCOUNT_HASH_SECRET: "${ACCOUNT_HASH_SECRET:?ACCOUNT_HASH_SECRET 를 정하세요 — openssl rand -base64 48}"
     volumes:
       - uploads:/data/uploads
     networks:

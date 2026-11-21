@@ -289,6 +289,7 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
   realtimeHooks.blocksChanged = (a, b, blocked) => hub.setBlocked(a, b, blocked);
   realtimeHooks.chatRestrictionChanged = (userId, until) => hub.setChatRestriction(userId, until);
   realtimeHooks.memberVerified = (userId) => hub.setVerified(userId);
+  realtimeHooks.accountDeleted = (userId) => void hub.forgetUser(userId);
   realtimeHooks.friendsChanged = (userIds) => {
     for (const id of userIds) hub.notifyUser(id, { t: 'social', kind: 'friends' });
   };
@@ -335,6 +336,7 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
       realtimeHooks.chatRestrictionChanged = () => {};
       realtimeHooks.friendsChanged = () => {};
       realtimeHooks.memberVerified = () => {};
+      realtimeHooks.accountDeleted = () => {};
       // 서버가 내려간다는 것을 알 수 있게 정상 종료 코드(1001)로 닫는다 — 브라우저는 다시 잇는다
       for (const ws of sockets.values()) ws.close(1001, 'server shutting down');
       await new Promise<void>((resolve) => wss.close(() => resolve()));

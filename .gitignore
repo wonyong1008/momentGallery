@@ -5,6 +5,8 @@ dist/
 .env
 .env.*
 !.env.example
+# 운영 환경 변수 예시(자리표시자만)는 저장소에 둔다 — deploy/README 가 이 파일을 복사해 쓰라고 안내한다
+!deploy/.env.prod.example
 coverage/
 .vite/
 

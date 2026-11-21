@@ -144,6 +144,17 @@ export function normalizeAvatar(value: unknown): AvatarCustomization {
   return out;
 }
 
+// ── 회원 탈퇴 (D-173, D-175) ────────────────────────────────
+export const WITHDRAWAL_RULES = {
+  /** 탈퇴한 회원의 공개 ID 를 아무도(본인도) 쓰지 못하는 기간 — 사용자 결정(2026-11-21). 지나면 예약 행을 지운다 */
+  handleHoldDays: 30,
+  /**
+   * 「풀 때까지」 이용 제한 중에 탈퇴한 회원의 이메일 해시를 남겨 두는 기간(재가입하면 제한을 다시 건다).
+   * 기간이 정해진 제한은 그 제한이 끝날 때까지만 남긴다. **임시 값** — 공개 ID 예약 기간에 맞춘 것이고 보존 정책으로 확정해야 한다 (D-175)
+   */
+  indefiniteSanctionCarryDays: 30,
+} as const;
+
 // ── 제한 ────────────────────────────────────────────────
 export const LIMITS = {
   /** 지금은 회원당 1개. 데이터 구조는 여러 개를 허용하므로 이 숫자만 올리면 된다. */

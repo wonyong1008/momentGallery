@@ -31,6 +31,7 @@
   - 인증: 세션 쿠키 `gt_session`(HttpOnly, SameSite=Lax), DB 에는 토큰 해시만. 상태 변경 요청은 Origin 허용 목록 검사(app.ts). 로그인 실패는 계정 유무를 드러내지 않는다.
   - 이메일 인증: 전시관·작품을 만들고 고치는 라우트는 `requireVerified`(session.ts)를 쓴다 — 로그인 전 401, 인증 전 403 `EMAIL_NOT_VERIFIED`. 새 쓰기 라우트를 더할 때 `requireAuth` 로 충분한지(내 정보류) `requireVerified` 가 필요한지(남에게 보이는 콘텐츠) 정한다 (D-055). 메일로 보내는 토큰(인증·재설정)은 `randomToken()` 으로 만들고 DB 에는 `sha256Hex` 만 넣으며, 1회용·만료·요청 제한을 함께 둔다 (D-056).
   - 권한: 남의 것을 고치려 하면 비공개는 404, 공개는 403 (`galleryData.ts`).
+  - 회원 탈퇴 (D-173, D-174): `account.ts` — 계정 행 하나를 지우면 외래 키(`cascade`·`set null`)가 나머지를 정리한다. **회원을 가리키는 표를 새로 만들면 `onDelete` 를 꼭 정하고**(회원의 것은 cascade, 남겨야 하는 운영 기록은 set null) `account.test.ts` 에 확인을 더한다. 회원을 메모리에 두는 곳(허브·추천 등)을 더하면 `realtimeHooks.accountDeleted`·`forgetRecommendViewer` 처럼 탈퇴 때 지우는 길을 함께 만든다. 업로드 파일은 `pending_file_deletions` 를 거쳐 지운다. 탈퇴 뒤 남기는 것은 D-175 의 둘뿐이다 — 공개 ID 30일 예약(`reserved_handles`), 이용 제한 중일 때만 이메일 HMAC(`carried_restrictions`, 키 `ACCOUNT_HASH_SECRET`, 제한이 끝나면 삭제). 보존 기간이 정해지지 않은 기록(신고·조치 이력·백업)에 임의의 기간이나 정리 작업을 넣지 않는다(`docs/PRIVACY_DATA.md` 6절).
   - `/api/artworks/:id/…` 와 `/api/galleries/:id/…` 아래에는 누구나 읽는 소셜 라우트(`routes/social.ts`)가 함께 있다. 이 경로의 라우터에 `app.use(requireVerified)` 처럼 한꺼번에 거는 미들웨어를 두지 않고 라우트마다 건다.
   - `gallery_layouts.layout_data`(JSONB)를 다시 쓸 때는 기존 값을 펼친 뒤 바꿀 것만 바꾼다 (`lib/frames.ts` 의 `rewriteLayout(기존, slots, frames)`). 필드를 골라 새로 만들면 꾸미기 설정이 지워지고, `version` 을 1 로 고정해 쓰면 액자 배치가 있는 전시관이 어긋난다 (D-065, D-073).
   - 업로드: `lib/images.ts` 가 실제 디코딩으로 형식을 확인하고 WebP 로 다시 인코딩한다. 파일은 `/api/files/*` 로만 제공.

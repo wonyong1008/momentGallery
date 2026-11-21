@@ -1,5 +1,6 @@
 // 서버 기동: npm run dev:api
 import { serve } from '@hono/node-server';
+import { processFileDeletions, purgeWithdrawalHolds } from './account';
 import { pruneAnalytics } from './analytics';
 import { purgeChatEvidence } from './chatModeration';
 import { createApp } from './app';
@@ -21,7 +22,8 @@ function createMailer(): Mailer {
   return env.isProduction ? smtp : withFallback(smtp, createConsoleMailer());
 }
 
-const app = createApp({ storage: createLocalStorage(env.uploadDir), mailer: createMailer(), videos: createYouTubeLookup() });
+const storage = createLocalStorage(env.uploadDir);
+const app = createApp({ storage, mailer: createMailer(), videos: createYouTubeLookup() });
 
 const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {
   console.log(`Gallery Town API — http://${info.address}:${info.port}  (${env.NODE_ENV}, 메일: ${env.SMTP_HOST ? `SMTP ${env.SMTP_HOST}:${env.SMTP_PORT}` : '콘솔 출력'})`);
@@ -42,9 +44,25 @@ const purgeChat = () =>
     (n) => n && console.log(`[chat] 보존 기간이 지난 채팅 신고 증거 ${n}건을 지웠습니다`),
     (err: unknown) => console.error('[chat] 신고 증거 정리 실패:', err),
   );
+// 탈퇴한 회원의 파일 가운데 지우지 못하고 남은 것을 다시 지운다 (D-173)
+const retryFiles = () =>
+  processFileDeletions(storage).then(
+    (n) => n && console.error(`[storage] 탈퇴 회원의 파일 ${n}개를 아직 지우지 못했습니다 (다음에 다시)`),
+    (err: unknown) => console.error('[storage] 남은 파일 정리 실패:', err),
+  );
+// 기간이 지난 공개 ID 예약(30일)과 탈퇴 회원의 제재 기록을 지운다 (D-175)
+const purgeHolds = () =>
+  purgeWithdrawalHolds().then(
+    (r) => (r.handles || r.restrictions) && console.log(`[account] 기간이 지난 공개 ID 예약 ${r.handles}개, 제재 기록 ${r.restrictions}개를 지웠습니다`),
+    (err: unknown) => console.error('[account] 탈퇴 기록 정리 실패:', err),
+  );
 void prune();
 void purgeChat();
+void purgeHolds();
+setInterval(() => void purgeHolds(), 24 * 3600_000).unref();
+void retryFiles();
 setInterval(() => void purgeChat(), 24 * 3600_000).unref();
+setInterval(() => void retryFiles(), 3600_000).unref();
 setInterval(() => void prune(), 24 * 3600_000).unref();
 
 function shutdown() {

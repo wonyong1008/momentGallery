@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { FRAME_SLOTS } from '../game/layouts/galleryLayout';
 import { GALLERY_THEMES } from '../scenes/galleryThemes';
 import { CATEGORIES } from './categories';
-import { getGallery, listGalleries, listGalleriesByCategory, recommendGalleries } from './galleries';
+import { getGallery, listGalleries, listGalleriesByCategory, recommendGalleries, removeGalleriesOf, removeGallery, upsertGallery } from './galleries';
+import { useGame } from '../store';
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '../../public');
 
@@ -113,5 +114,23 @@ describe('운영자 시드 전시관', () => {
       expect(rec[0].category).toBe(g.category);
       expect(new Set(rec.map((r) => r.id)).size).toBe(3);
     }
+  });
+});
+
+describe('회원 탈퇴 뒤 받아 둔 목록 정리 (D-173)', () => {
+  it('removeGalleriesOf 는 그 주인의 전시관만 빼고 장면을 다시 그리게 한다', () => {
+    const base = getGallery('city-nights')!;
+    const mine = { ...base, id: 'g_withdrawn01', ownerKey: 'owner-key-of-withdrawn', isOperator: false };
+    upsertGallery(mine);
+    expect(getGallery('g_withdrawn01')).toBeDefined();
+    const before = useGame.getState().dataVersion;
+    removeGalleriesOf('owner-key-of-withdrawn');
+    expect(getGallery('g_withdrawn01')).toBeUndefined();
+    expect(getGallery('city-nights')).toBeDefined();
+    expect(useGame.getState().dataVersion).toBe(before + 1);
+    // 없는 주인이면 바꾸지 않는다
+    removeGalleriesOf('nobody');
+    expect(useGame.getState().dataVersion).toBe(before + 1);
+    removeGallery('g_withdrawn01');
   });
 });

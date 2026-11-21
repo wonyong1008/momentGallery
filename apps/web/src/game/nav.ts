@@ -10,7 +10,7 @@ let busy = false;
 /** 전시관에 들어온 위치를 기억해 두었다가 나갈 때 그 건물 앞으로 돌려보낸다. */
 const returnPoints = new Map<string, { path: string; spawn: Spawn }>();
 
-const FADE_MS = 220;
+export const FADE_MS = 220;
 
 export function setNavigator(fn: NavigateFn): void {
   navigateFn = fn;

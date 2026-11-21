@@ -122,6 +122,9 @@ user_restrictions                 운영자의 이용 제한 (chat) — 풀면 l
 | `user_blocks` (0.16.0) | id(uuid), blocker_id, blocked_id, created_at | UNIQUE(쌍), CHECK(나를 차단 불가), 인덱스(blocked_id). CASCADE |
 | `chat_reports` (0.16.0) | id, reporter_id·reported_user_id(SET NULL), reported_name·handle, room, channel, room_label, message_id, message_body, message_at, context(JSONB), reason, detail, status, handled_by·at, resolution_note, evidence_purged_at | 처리 전 (message_id, reporter_id) 부분 UNIQUE, reason·status CHECK |
 | `user_restrictions` (0.16.0) | id, user_id, kind(chat), reason, ends_at(null = 풀 때까지), created_by, created_at, lifted_at, lifted_by | kind CHECK, 인덱스(user_id, kind) |
+| `pending_file_deletions` (0.17.5) | key(PK, 저장소 키), attempts, last_attempt_at, created_at | 탈퇴한 회원의 지우지 못한 업로드 파일. 지우면 행을 뺀다 (D-173) |
+| `reserved_handles` (0.17.5) | handle(PK), reserved_until, created_at | 탈퇴한 회원의 공개 ID 30일 예약. 회원과 잇지 않음, 기한 뒤 삭제 (D-175) |
+| `carried_restrictions` (0.17.5) | email_hash(HMAC), kind, restriction_ends_at, expires_at | PK(email_hash, kind). 제한 중 탈퇴한 경우만, 제한이 끝날 때까지(풀 때까지면 임시 30일). 재가입 시 다시 걸고 삭제 (D-175) |
 
 `galleries` 에는 0.12.0 에 `comments_enabled`·`guestbook_enabled`(기본 true)가, `users` 에는 0.16.0 에 `presence_visible`·`location_shared`(기본 true, D-149)가 더해졌습니다 (D-115).
 
@@ -134,6 +137,10 @@ user_restrictions                 운영자의 이용 제한 (chat) — 풀면 l
 - **배치·꾸미기 데이터** (D-029, D-064, D-073): `layout_data = { version: 1 | 2, slots: { 작품ID: 번호 }, frames?: { 작품ID: 액자 배치 }, frameStyle?, wallColor?, floorStyle? }`. version 1 은 번호가 곧 자리(정해진 10곳), version 2 는 `frames` 가 작품마다 벽·위치·크기를 정하고 번호는 순서일 뿐입니다 (D-079). `frames` 를 다루는 계산은 `lib/frames.ts`(읽을 때 풀기, 다시 쓰기, 저장 전 검증)에 있고 규칙은 공용 패키지의 것을 씁니다. 응답의 `artworks[].slot` 은 여기서 풀어 줍니다. 꾸미기 항목은 선택 필드라 없으면 내부 테마의 기본 모습이고, 읽을 때 공용 목록에 있는 값만 내보냅니다(`normalizeDecor`). `layout_data` 를 다시 쓰는 경로는 모두 기존 값을 보존합니다 (D-065).
 - **image_path**: `/` 로 시작하면 웹의 정적 파일(운영자 시드), 아니면 저장소 키.
 - theme·exterior 는 CHECK 제약 없이 API 경계에서 검증합니다 (테마 추가에 마이그레이션이 필요 없도록).
+
+#### 회원 탈퇴 (0.17.5, D-173)
+
+`apps/api/src/account.ts`. 회원을 가리키는 외래 키는 모두 `cascade`(회원의 것) 또는 `set null`(신고처럼 남겨야 하는 운영 기록)이라 **계정 행 하나를 지우는 것**으로 정리한다 — 회원을 가리키는 표를 새로 만들면 이 둘 가운데 하나를 꼭 정한다(외래 키 없이 회원 ID 를 적는 표는 `admin_actions`·`friendships.requested_by` 뿐). 순서: 비밀번호 확인 → 트랜잭션(계정 행 `for update` → 그 회원의 전시관 `for update` → 파일 키를 `pending_file_deletions` 에 → `delete users`) → 확정 뒤 훅(`userSessionsEnded`·`accountDeleted`·`galleryChanged`·`friendsChanged`)과 추천 메모리 정리(`forgetRecommendViewer`) → 파일 삭제(실패분은 행으로 남아 `server.ts` 가 켤 때·1시간마다 `processFileDeletions`). DB 가 실패하면 파일·메모리를 건드리기 전에 끝난다. 같은 트랜잭션에서 (D-175) 공개 ID 를 `reserved_handles` 에 30일 예약하고(`PATCH /me` 가 `handleReserved` 로 확인), 걸려 있는 이용 제한이 있으면 이메일 HMAC(`withdrawnEmailHash`, 키 `ACCOUNT_HASH_SECRET`)을 `carried_restrictions` 에 남기고(가입이 `reapplyCarriedRestrictions` 로 읽고 지움), 신고에 적힌 이름을 "탈퇴한 회원"으로 바꾼다(`minimizeReports`). 기한이 지난 예약·기록은 `purgeWithdrawalHolds`(켤 때·하루 한 번).
 
 ### 4.2 인증과 보안
 
