@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db } from '../db/client';
 import { artworkStatusOf, REPORT_DETAIL_MAX, REPORT_REASONS } from '@gallery-town/shared';
 import { artworkReports, artworks, galleries, galleryLayouts } from '../db/schema';
-import { artworkOrder, canView, requireOwnedArtwork, storageKeysOf, toArtworkDtos } from '../galleryData';
+import { artworkOrder, canViewGallery, requireOwnedArtwork, storageKeysOf, toArtworkDtos } from '../galleryData';
 import { badRequest, conflict, isUniqueViolation, notFound } from '../lib/errors';
 import { rateLimit } from '../lib/rateLimit';
 import { realtimeHooks } from '../realtime/hooks';
@@ -93,7 +93,7 @@ export function artworkRoutes(deps: { storage: Storage }) {
       .where(eq(artworks.id, id))
       .limit(1);
     // 볼 수 없는 작품(비공개 전시관, 숨긴 작품)은 없는 것처럼
-    if (!row || !canView(row.gallery, user) || (row.gallery.ownerId !== user.id && artworkStatusOf(row.artwork) !== 'active')) throw artworkNotFound();
+    if (!row || !(await canViewGallery(row.gallery, user.id)) || (row.gallery.ownerId !== user.id && artworkStatusOf(row.artwork) !== 'active')) throw artworkNotFound();
     if (row.gallery.ownerId === user.id) throw badRequest('내 작품은 신고할 수 없습니다. 고치거나 내리려면 내 전시관에서 하세요.');
     rateLimit.hit(`report-hour:${user.id}`, REPORTS_PER_HOUR, 3600_000);
     rateLimit.hit(`report-day:${user.id}`, REPORTS_PER_DAY, 86_400_000);

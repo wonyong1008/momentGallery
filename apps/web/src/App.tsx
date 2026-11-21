@@ -235,7 +235,7 @@ export function App() {
       {route.scene === 'notFound' && (
         <div className="not-found">
           <h1>전시관을 찾을 수 없습니다</h1>
-          <p>주소가 잘못되었거나 비공개 전시관입니다.</p>
+          <p>주소가 잘못되었거나, 비공개 또는 친구에게만 공개된 전시관입니다. 친구 공개 전시관은 만든 사람과 친구가 되면 들어갈 수 있습니다.</p>
           <Link to="/">메인 광장으로 가기</Link>
         </div>
       )}
@@ -243,7 +243,7 @@ export function App() {
       {route.scene === 'revoked' && (
         <div className="not-found" role="alert">
           <h1>지금은 볼 수 없는 전시관입니다</h1>
-          <p>둘러보는 사이에 비공개로 바뀌었거나 없어진 전시관입니다.</p>
+          <p>둘러보는 사이에 공개 범위가 바뀌었거나(비공개·친구 공개), 친구 관계가 끝났거나, 없어진 전시관입니다.</p>
           <Link to="/">메인 광장으로 가기</Link>
         </div>
       )}

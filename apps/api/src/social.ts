@@ -17,7 +17,7 @@ import {
 import { db } from './db/client';
 import { artworkLikes, artworks, commentReports, comments, galleries, users, type ArtworkRow, type CommentRow, type GalleryRow, type UserRow } from './db/schema';
 import { decodeCursor, encodeCursor } from './discovery';
-import { canView } from './galleryData';
+import { canViewGallery } from './galleryData';
 import { ApiError, badRequest, conflict, forbidden, isUniqueViolation, notFound } from './lib/errors';
 import { rateLimit } from './lib/rateLimit';
 import { isIdLike } from './validation';
@@ -47,7 +47,7 @@ export interface ArtworkTarget {
 export async function requireArtworkTarget(id: string, user: UserRow | null): Promise<ArtworkTarget> {
   if (!isIdLike(id)) throw artworkNotFound();
   const [row] = await db.select({ artwork: artworks, gallery: galleries }).from(artworks).innerJoin(galleries, eq(galleries.id, artworks.galleryId)).where(eq(artworks.id, id)).limit(1);
-  if (!row || !canView(row.gallery, user)) throw artworkNotFound();
+  if (!row || !(await canViewGallery(row.gallery, user?.id ?? null))) throw artworkNotFound();
   const isOwner = user !== null && row.gallery.ownerId === user.id;
   const active = artworkStatusOf(row.artwork) === 'active';
   if (!active && !isOwner) throw artworkNotFound();
@@ -201,9 +201,9 @@ async function findComment(id: string): Promise<{ comment: CommentRow; gallery: 
 }
 
 /** 이 사람이 지금 읽을 수 있는 글인지: 전시관·작품을 볼 수 있고, 지우거나 숨기지 않았고, 받지 않는 중이 아닌 것 */
-function readable(row: NonNullable<Awaited<ReturnType<typeof findComment>>>, user: UserRow): boolean {
+async function readable(row: NonNullable<Awaited<ReturnType<typeof findComment>>>, user: UserRow): Promise<boolean> {
   const isOwner = row.gallery.ownerId === user.id;
-  if (!canView(row.gallery, user)) return false;
+  if (!(await canViewGallery(row.gallery, user.id))) return false;
   if (row.comment.deletedAt || row.comment.moderation !== 'none') return false;
   if (row.artwork && artworkStatusOf(row.artwork) !== 'active' && !isOwner) return false;
   const enabled = row.comment.kind === 'artwork' ? row.gallery.commentsEnabled : row.gallery.guestbookEnabled;
@@ -220,7 +220,7 @@ export async function deleteComment(id: string, user: UserRow, now = new Date())
   const isAuthor = row.comment.authorId === user.id;
   const isOwner = row.gallery.ownerId === user.id;
   if (!isAuthor && !isOwner) {
-    if (!readable(row, user)) throw commentNotFound();
+    if (!(await readable(row, user))) throw commentNotFound();
     throw forbidden('다른 사람의 글은 지울 수 없습니다.');
   }
   await db
@@ -232,7 +232,7 @@ export async function deleteComment(id: string, user: UserRow, now = new Date())
 /** 글 신고 (D-117). 읽을 수 있는 남의 글만. 처리 전인 같은 신고는 다시 받지 않는다. 신고만으로는 숨기지 않는다 */
 export async function reportComment(id: string, reporter: UserRow, input: { reason: CommentReportReason; detail: string }) {
   const row = await findComment(id);
-  if (!row || !readable(row, reporter)) throw commentNotFound();
+  if (!row || !(await readable(row, reporter))) throw commentNotFound();
   if (row.comment.authorId === reporter.id) throw badRequest('내가 쓴 글은 신고할 수 없습니다. 지우려면 삭제를 누르세요.');
   rateLimit.hit(`report-hour:${reporter.id}`, COMMENT_RULES.reportsPerHour, 3600_000);
   rateLimit.hit(`report-day:${reporter.id}`, COMMENT_RULES.reportsPerDay, 86_400_000);

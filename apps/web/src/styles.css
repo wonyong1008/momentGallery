@@ -1495,6 +1495,19 @@ strong > .curator-badge {
   font-weight: 700;
   vertical-align: 1px;
 }
+.friends-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(159, 220, 200, 0.18);
+  border: 1px solid var(--brand);
+  color: var(--brand);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: 1px;
+}
 .chip-row {
   display: flex;
   flex-wrap: wrap;

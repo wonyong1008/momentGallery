@@ -1,6 +1,7 @@
 // 운영: 작품 상태(사용자 비공개·관리자 숨김·삭제 처리), 신고, 행동 이벤트, 관리자 통계 응답 (D-105~D-111).
 // 웹(관리자 화면·관람 화면)과 API 가 같은 목록을 쓴다.
 import type { ArtworkKind } from './media';
+import type { Visibility } from './index';
 
 // ── 작품 상태 ───────────────────────────────────────────
 /**
@@ -126,7 +127,7 @@ export interface AdminOverviewDto {
   today: string;
   /** 회원 = role 'user' 인 실제 회원. 관리자 계정·운영팀 시스템 계정은 따로 센다. NPC 는 DB 에 없다 */
   members: { total: number; verified: number; today: number; admins: number; system: number };
-  galleries: { total: number; member: number; curator: number; byVisibility: Record<'public' | 'unlisted' | 'private', number> };
+  galleries: { total: number; member: number; curator: number; byVisibility: Record<Visibility, number> };
   artworks: { total: number; uploaded: number; curator: number; byStatus: Record<ArtworkStatus, number>; byKind: Record<ArtworkKind, number> };
   visitsToday: number;
   openReports: number;
@@ -171,7 +172,7 @@ export interface AdminGalleryRow {
   ownerHandle: string | null;
   isCurator: boolean;
   category: string;
-  visibility: 'public' | 'unlisted' | 'private';
+  visibility: Visibility;
   artworkCount: number;
   hiddenArtworkCount: number;
   visitsTotal: number;
@@ -192,7 +193,7 @@ export interface AdminArtworkRow {
   thumbUrl: string;
   galleryId: string;
   galleryTitle: string;
-  galleryVisibility: 'public' | 'unlisted' | 'private';
+  galleryVisibility: Visibility;
   ownerName: string;
   isCurator: boolean;
   status: ArtworkStatus;

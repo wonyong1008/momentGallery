@@ -11,7 +11,7 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   CATEGORY_SLUGS,
@@ -33,7 +33,7 @@ import { db } from '../db/client';
 import { resolveClientIp, trustedProxies } from '../lib/clientIp';
 import { galleries, galleryLayouts, streetAssignments, userBlocks, userRestrictions } from '../db/schema';
 import { env } from '../env';
-import { canView } from '../galleryData';
+import { acceptedFriendIds, canViewGallery, canViewKnowing } from '../galleryData';
 import { SESSION_COOKIE, liveSessions, userOfSessionToken } from '../session';
 import { RealtimeHub, type HubStats, type Identity, type MemberState } from './hub';
 import { realtimeHooks } from './hooks';
@@ -105,7 +105,7 @@ export async function authorize(target: RoomTarget, userId: string | null, now =
   }
   const gallery = await findGallery(target.galleryId);
   // 없는 전시관과 볼 수 없는 전시관은 같은 답
-  if (!gallery || !canView(gallery, userId ? { id: userId } : null)) return { ok: false, reason: 'gone' };
+  if (!gallery || !(await canViewGallery(gallery, userId))) return { ok: false, reason: 'gone' };
   return { ok: true, base: roomBaseOf(target), space: spaceOfGallery(gallery) };
 }
 
@@ -250,7 +250,9 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
     const base = roomBaseOf({ kind: 'gallery', galleryId });
     if (hub.count(base) === 0) return;
     const gallery = await findGallery(galleryId);
-    await hub.revalidate(base, (userId) => Boolean(gallery && canView(gallery, userId ? { id: userId } : null)));
+    // 친구 공개면 주인의 친구 목록을 한 번 읽어 들어와 있는 사람마다 본다 (D-168)
+    const friends = gallery?.visibility === 'friends' ? await acceptedFriendIds(gallery.ownerId) : new Set<string>();
+    await hub.revalidate(base, (userId) => Boolean(gallery && canViewKnowing(gallery, userId, userId !== null && friends.has(userId))));
     if (gallery) hub.setSpace(base, spaceOfGallery(gallery));
   };
 
@@ -270,6 +272,18 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
   realtimeHooks.galleryChanged = (galleryId) => {
     accessEpoch++;
     void galleryChanged(galleryId).catch(logError('전시관 접근 다시 확인 실패'));
+  };
+  // 친구 관계가 끝났다(끊기·차단): 두 사람의 친구 공개 전시관에 들어와 있는 사람을 다시 확인한다 (D-168)
+  realtimeHooks.friendshipEnded = (a, b) => {
+    accessEpoch++;
+    const open = hub.activeBases().filter((base) => base.startsWith('gallery:')).map((base) => base.slice('gallery:'.length));
+    if (!open.length) return;
+    void db
+      .select({ id: galleries.id })
+      .from(galleries)
+      .where(and(inArray(galleries.id, open), inArray(galleries.ownerId, [a, b]), eq(galleries.visibility, 'friends')))
+      .then((rows) => Promise.all(rows.map((r) => galleryChanged(r.id))))
+      .catch(logError('친구 공개 전시관 다시 확인 실패'));
   };
   realtimeHooks.galleryContentChanged = (galleryId) => void hub.notifyChanged(roomBaseOf({ kind: 'gallery', galleryId }));
   realtimeHooks.blocksChanged = (a, b, blocked) => hub.setBlocked(a, b, blocked);
@@ -316,6 +330,7 @@ export function attachRealtime(server: Server, options: RealtimeOptions = {}): R
       realtimeHooks.userSessionsEnded = () => {};
       realtimeHooks.galleryChanged = () => {};
       realtimeHooks.galleryContentChanged = () => {};
+      realtimeHooks.friendshipEnded = () => {};
       realtimeHooks.blocksChanged = () => {};
       realtimeHooks.chatRestrictionChanged = () => {};
       realtimeHooks.friendsChanged = () => {};

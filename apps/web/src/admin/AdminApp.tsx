@@ -372,7 +372,7 @@ function Dashboard() {
               label="공개 범위"
               value={data.galleries.byVisibility.public}
               unit="전체 공개"
-              note={`링크 공개 ${n(data.galleries.byVisibility.unlisted)} · 비공개 ${n(data.galleries.byVisibility.private)}`}
+              note={`친구 공개 ${n(data.galleries.byVisibility.friends)} · 링크 공개 ${n(data.galleries.byVisibility.unlisted)} · 비공개 ${n(data.galleries.byVisibility.private)}`}
             />
             <Stat label="전체 작품" value={data.artworks.total} note={`회원 업로드 ${n(data.artworks.uploaded)} · 큐레이터 ${n(data.artworks.curator)}`} />
             <Stat label="영상 작품" value={data.artworks.byKind.youtube} unit="YouTube" note={`사진 ${n(data.artworks.byKind.photo)}`} to="/admin/artworks?media=youtube" />
@@ -712,7 +712,7 @@ function GalleriesSection() {
       <Toolbar onReload={reload} loading={loading}>
         <SearchBox value={f.values.q} onSearch={(q) => f.set({ q })} placeholder="제목·ID·소유자" />
         <Select label="구분" value={f.values.kind} options={[['', '전체'], ['member', '회원'], ['curator', '큐레이터']]} onChange={(kind) => f.set({ kind })} />
-        <Select label="공개" value={f.values.visibility} options={[['', '전체'], ['public', '전체 공개'], ['unlisted', '링크 공개'], ['private', '비공개']]} onChange={(visibility) => f.set({ visibility })} />
+        <Select label="공개" value={f.values.visibility} options={[['', '전체'], ['public', '전체 공개'], ['friends', '친구 공개'], ['unlisted', '링크 공개'], ['private', '비공개']]} onChange={(visibility) => f.set({ visibility })} />
         <Select label="주제" value={f.values.category} options={[['', '전체'], ...CATEGORIES.map((c): [string, string] => [c.id, c.name])]} onChange={(category) => f.set({ category })} />
         <Select label="정렬" value={f.values.sort} options={[['', '최근 만든 순'], ['visits7', '최근 7일 방문'], ['visits', '누적 방문']]} onChange={(sort) => f.set({ sort })} />
       </Toolbar>

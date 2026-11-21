@@ -90,7 +90,7 @@ export function GalleryRow({ g }: { g: GallerySummaryDto }) {
       <span>
         <strong>
           {g.title}
-          {g.isOperator ? <i className="curator-badge">큐레이터 전시</i> : isFresh(g) && <i className="new-badge">새로 공개</i>}
+          {g.isOperator ? <i className="curator-badge">큐레이터 전시</i> : g.friendsOnly ? <i className="friends-badge">친구 공개</i> : isFresh(g) && <i className="new-badge">새로 공개</i>}
         </strong>
         <em>
           {category?.name} · {g.isOperator ? g.ownerName : `만든 이 ${g.ownerName}`} · 작품 {g.artworkCount}점
@@ -381,6 +381,7 @@ export function useCategoryCounts(): Record<CategoryId, number> | null {
 
 /**
  * 공개 프로필 패널: 그 사람의 @아이디·별명과 전체 공개 전시관 (D-103). 링크 공개·비공개 전시관은 서버가 뺀다.
+ * 내가 그 사람의 친구면 친구 공개 전시관도 서버가 넣어 준다 (D-168)
  * 로그인한 회원에게는 친구 요청·차단 버튼이 함께 보인다 (D-147, D-148). 비회원은 프로필만 본다.
  */
 export function ProfilePanel() {
@@ -425,8 +426,12 @@ export function ProfilePanel() {
         </span>
       </div>
       <ProfileFriendActions handle={p.handle} />
-      <h3>전체 공개 전시관 {p.publicGalleryCount}곳</h3>
+      <h3>
+        전체 공개 전시관 {p.publicGalleryCount}곳
+        {p.galleries.some((g) => g.friendsOnly) && ` · 친구 공개 ${p.galleries.filter((g) => g.friendsOnly).length}곳`}
+      </h3>
       {p.galleries.length === 0 ? <p className="panel-note">아직 전체 공개한 전시관이 없습니다.</p> : p.galleries.map((g) => <GalleryRow key={g.id} g={g} />)}
+      {p.galleries.some((g) => g.friendsOnly) && <p className="panel-note">「친구 공개」 전시관은 친구인 나에게만 보입니다.</p>}
       {back}
     </>
   );

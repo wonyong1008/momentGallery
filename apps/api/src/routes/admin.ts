@@ -5,7 +5,7 @@ import { realtime } from '../realtime/socket';
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { RESTRICTION_DURATIONS, ADMIN_ACTION_TARGETS, ARTWORK_KINDS, ARTWORK_STATUSES, CATEGORY_SLUGS, COMMENT_KINDS, COMMENT_MODERATION_ACTIONS, COMMENT_STATUSES, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
+import { VISIBILITIES, RESTRICTION_DURATIONS, ADMIN_ACTION_TARGETS, ARTWORK_KINDS, ARTWORK_STATUSES, CATEGORY_SLUGS, COMMENT_KINDS, COMMENT_MODERATION_ACTIONS, COMMENT_STATUSES, MODERATION_ACTIONS, MODERATION_REASON_MAX, REPORT_STATUSES } from '@gallery-town/shared';
 import { listActions, listAdminComments, listArtworks, listCommentReports, listGalleries, listReports, listUsers, moderateArtwork, moderateComment, overview, updateCommentReport, updateReport } from '../admin';
 import { badRequest } from '../lib/errors';
 import { liftRestriction, listChatReports, listRestrictions, restrictUser, updateChatReport } from '../chatModeration';
@@ -66,7 +66,7 @@ export function adminRoutes() {
         ...paging,
         q,
         kind: z.enum(['curator', 'member']).optional(),
-        visibility: z.enum(['public', 'unlisted', 'private']).optional(),
+        visibility: z.enum(VISIBILITIES).optional(),
         category: z.enum(CATEGORY_SLUGS).optional(),
         sort: z.enum(['recent', 'visits7', 'visits']).default('recent'),
       }),

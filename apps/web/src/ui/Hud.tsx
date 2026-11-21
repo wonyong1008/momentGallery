@@ -257,7 +257,13 @@ function GalleryCard({ gallery, startOpen }: { gallery: Gallery; startOpen: bool
             </button>
           </div>
           {gallery.visibility !== 'public' && (
-            <p className="panel-note">{gallery.visibility === 'unlisted' ? '링크 공개 전시관입니다. 주소를 아는 사람만 들어올 수 있습니다.' : '비공개 전시관입니다. 나만 볼 수 있습니다.'}</p>
+            <p className="panel-note">
+              {gallery.visibility === 'unlisted'
+                ? '링크 공개 전시관입니다. 주소를 아는 사람만 들어올 수 있습니다.'
+                : gallery.visibility === 'friends'
+                  ? '친구 공개 전시관입니다. 만든 사람과 그 친구만 들어올 수 있습니다 — 링크를 받아도 친구가 아니면 볼 수 없습니다.'
+                  : '비공개 전시관입니다. 나만 볼 수 있습니다.'}
+            </p>
           )}
           <h3>다른 전시관 추천</h3>
           {related.map((g) => (

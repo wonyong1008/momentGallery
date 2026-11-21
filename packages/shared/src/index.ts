@@ -58,13 +58,16 @@ export const EXTERIOR_COLORS = ['#f6e3c5', '#f7c9c9', '#cfe6c4', '#c5dff0', '#e2
 /**
  * 전시관 공개 범위 (D-098). 서버가 강제한다.
  * - public: 전체 공개. 전시 거리·탐색·검색·추천에 나온다
+ * - friends: 친구 공개 (D-168). 주인과 **수락된** 친구만 들어갈 수 있다(요청 중은 친구가 아니다). 거리·탐색·검색에는 나오지 않고,
+ *   친구가 보는 공개 프로필에만 보인다. 친구가 아닌 사람에게는 비공개와 같다 (주소를 알아도 404)
  * - unlisted: 링크 공개. 주소를 아는 사람은 들어갈 수 있지만 거리·탐색·검색·추천에는 나오지 않는다
  * - private: 비공개. 주인만 들어갈 수 있다 (다른 사람에게는 없는 전시관처럼 404)
  */
-export const VISIBILITIES = ['public', 'unlisted', 'private'] as const;
+export const VISIBILITIES = ['public', 'friends', 'unlisted', 'private'] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
 export const VISIBILITY_NAMES: Record<Visibility, { name: string; summary: string }> = {
   public: { name: '전체 공개', summary: '전시 거리·탐색·검색·추천에 나옵니다' },
+  friends: { name: '친구 공개', summary: '나와 친구만 들어올 수 있습니다. 친구에게만 내 프로필에서 보이고, 거리·탐색·검색에는 나오지 않습니다' },
   unlisted: { name: '링크 공개', summary: '주소를 아는 사람만 들어올 수 있습니다. 거리·탐색·검색에는 나오지 않습니다' },
   private: { name: '비공개', summary: '나만 들어갈 수 있습니다' },
 };
@@ -288,6 +291,8 @@ export interface GallerySummaryDto {
   artworkCount: number;
   publishedAt: string | null;
   createdAt: string;
+  /** 친구 공개 전시관이면 true (친구가 보는 공개 프로필에만 나온다, D-168) */
+  friendsOnly?: boolean;
 }
 
 /** 다른 사람에게 보이는 사용자 정보. 이메일·내부 ID·인증 상태는 담지 않는다 (D-103) */

@@ -33,6 +33,7 @@ import {
   type ModerationAction,
   type ReportReason,
   type ReportStatus,
+  type Visibility,
 } from '@gallery-town/shared';
 import { db } from './db/client';
 import { adminActions, artworkReports, artworks, commentReports, comments, type UserRow } from './db/schema';
@@ -86,6 +87,7 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
     select count(*) as total,
            count(*) filter (where u.role = 'operator') as curator,
            count(*) filter (where g.visibility = 'public') as public,
+           count(*) filter (where g.visibility = 'friends') as friends,
            count(*) filter (where g.visibility = 'unlisted') as unlisted,
            count(*) filter (where g.visibility = 'private') as private
     from galleries g join users u on u.id = g.owner_id`);
@@ -148,7 +150,7 @@ export async function overview(now = new Date()): Promise<AdminOverviewDto> {
       total: num(g?.total),
       curator: num(g?.curator),
       member: num(g?.total) - num(g?.curator),
-      byVisibility: { public: num(g?.public), unlisted: num(g?.unlisted), private: num(g?.private) },
+      byVisibility: { public: num(g?.public), friends: num(g?.friends), unlisted: num(g?.unlisted), private: num(g?.private) },
     },
     artworks: {
       total: num(a?.total),
@@ -219,7 +221,7 @@ export async function listUsers(opts: { q?: string; role?: 'user' | 'admin' | 'o
 
 // ── 전시관 ──────────────────────────────────────────────
 export async function listGalleries(
-  opts: { q?: string; kind?: 'curator' | 'member'; visibility?: 'public' | 'unlisted' | 'private'; category?: string; sort: 'recent' | 'visits7' | 'visits'; page: number; pageSize: number },
+  opts: { q?: string; kind?: 'curator' | 'member'; visibility?: Visibility; category?: string; sort: 'recent' | 'visits7' | 'visits'; page: number; pageSize: number },
   now = new Date(),
 ): Promise<AdminPage<AdminGalleryRow>> {
   const from7 = recentStatsDays(7, now)[0]!;

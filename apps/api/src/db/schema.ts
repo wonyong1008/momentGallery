@@ -110,7 +110,7 @@ export const galleries = pgTable(
     exterior: text('exterior').notNull(),
     exteriorColor: text('exterior_color').notNull(),
     /** public(전체 공개) · unlisted(링크 공개) · private(비공개). 서버가 강제한다 (D-098) */
-    visibility: text('visibility').$type<'public' | 'unlisted' | 'private'>().notNull().default('public'),
+    visibility: text('visibility').$type<'public' | 'friends' | 'unlisted' | 'private'>().notNull().default('public'),
     /** 처음 전체 공개한 시각. 수정·공개 범위 변경으로 다시 정해지지 않는다 ("새로 공개" 노출 기간의 기준) */
     publishedAt: timestamp('published_at', { withTimezone: true }),
     /** 작품 댓글·방명록을 받는지 (주인이 정한다). 꺼도 기존 글은 지우지 않는다 (D-115) */
@@ -124,7 +124,7 @@ export const galleries = pgTable(
     index('galleries_owner_id_idx').on(t.ownerId),
     // 최신 공개순 목록 (keyset 페이지 나누기)
     index('galleries_visibility_published_idx').on(t.visibility, t.publishedAt, t.id),
-    check('galleries_visibility_check', sql`${t.visibility} in ('public', 'unlisted', 'private')`),
+    check('galleries_visibility_check', sql`${t.visibility} in ('public', 'friends', 'unlisted', 'private')`),
   ],
 );
 

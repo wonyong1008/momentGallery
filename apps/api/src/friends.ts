@@ -36,6 +36,7 @@ import { ApiError, badRequest, conflict, notFound } from './lib/errors';
 import { rateLimit } from './lib/rateLimit';
 import { realtimeHooks } from './realtime/hooks';
 import { authorize, realtime } from './realtime/socket';
+import { acceptedFriendIds } from './galleryData';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -157,6 +158,8 @@ export async function removeFriend(me: UserRow, friendshipId: string): Promise<v
   const other = row.userLow === me.id ? row.userHigh : row.userLow;
   await db.delete(friendships).where(eq(friendships.id, friendshipId));
   realtime.hub()?.dropInvitesBetween(me.id, other);
+  // 두 사람의 친구 공개 전시관에 들어와 있던 상대는 바로 나가게 된다 (D-168)
+  realtimeHooks.friendshipEnded(me.id, other);
   notify(me.id, other);
 }
 
@@ -187,6 +190,7 @@ export async function listFriends(me: UserRow): Promise<FriendsDto> {
   const galleryRows = galleryIds.length ? await db.select({ id: galleries.id, title: galleries.title, visibility: galleries.visibility, ownerId: galleries.ownerId }).from(galleries).where(inArray(galleries.id, galleryIds)) : [];
   const galleryById = new Map(galleryRows.map((g) => [g.id, g]));
 
+  const myFriends = new Set(rows.filter((r) => r.f.status === 'accepted').map((r) => r.other.id));
   const friends: FriendDto[] = [];
   const incoming: FriendRequestDto[] = [];
   const outgoing: FriendRequestDto[] = [];
@@ -202,7 +206,7 @@ export async function listFriends(me: UserRow): Promise<FriendsDto> {
     if (at) {
       const target = targetOfBase(at.base);
       if (target) {
-        const p = describePlace(target, me.id, galleryById);
+        const p = describePlace(target, me.id, galleryById, myFriends);
         place = {
           kind: target.kind,
           label: p.label,
@@ -231,6 +235,8 @@ function describePlace(
   target: RoomTarget,
   viewerId: string,
   galleryById: Map<string, { title: string; visibility: string; ownerId: string }>,
+  /** 보는 사람(나)의 수락된 친구들 — 친구 공개 전시관은 내가 그 주인의 친구일 때만 이름을 보이고 따라갈 수 있다 (D-168) */
+  viewerFriends: ReadonlySet<string> = new Set(),
 ): { label: string; allowed: boolean; stale: boolean; category: CategoryId | null } {
   if (target.kind === 'plaza') return { label: placeLabel('plaza'), allowed: true, stale: false, category: null };
   if (target.kind === 'street') {
@@ -241,7 +247,8 @@ function describePlace(
     return { label: placeLabel('street', CATEGORIES.find((c) => c.slug === category)?.name), allowed: category !== null && !stale, stale, category };
   }
   const g = galleryById.get(target.galleryId);
-  if (g && (g.visibility === 'public' || g.ownerId === viewerId)) return { label: placeLabel('gallery', null, g.title), allowed: true, stale: false, category: null };
+  if (g && (g.visibility === 'public' || g.ownerId === viewerId || (g.visibility === 'friends' && viewerFriends.has(g.ownerId))))
+    return { label: placeLabel('gallery', null, g.title), allowed: true, stale: false, category: null };
   return { label: placeLabel('gallery'), allowed: false, stale: false, category: null };
 }
 
@@ -282,6 +289,7 @@ export async function blockUser(me: UserRow, by: { handle: string } | { messageI
     return b!;
   });
   realtimeHooks.blocksChanged(me.id, target.id, true);
+  realtimeHooks.friendshipEnded(me.id, target.id);
   notify(me.id, target.id);
   return { id: row.id, user: friendUser(target), createdAt: row.createdAt.toISOString() };
 }
@@ -355,7 +363,7 @@ export async function followFriend(me: UserRow, friendshipId: string): Promise<J
   const at = hub.locate(otherId);
   const target = at && targetOfBase(at.base);
   if (!at || !target) throw joinError('FRIEND_NOWHERE');
-  const place = describePlace(target, me.id, await galleryMap(target));
+  const place = describePlace(target, me.id, await galleryMap(target), target.kind === 'gallery' ? await acceptedFriendIds(me.id) : undefined);
   if (place.stale) throw joinError('PLACE_EXPIRED');
   if (!place.allowed || !(await authorize(target, me.id, realtime.now())).ok) throw joinError('PLACE_PRIVATE');
   const issued = hub.issueTicket(me.id, otherId, roomBaseOf(target), at.instance);
@@ -381,7 +389,7 @@ export async function inviteFriend(me: UserRow, friendshipId: string): Promise<{
   if (!at || !target) throw joinError('NOT_IN_PLACE');
   const period = target.kind === 'street' ? parseStreetAssignmentId(target.assignmentId)?.periodKey : undefined;
   if (period && !streetPeriodOpen(period, realtime.now())) throw joinError('INVITE_PLACE_EXPIRED');
-  if (!(await authorize(target, otherId, realtime.now())).ok) throw new ApiError(403, 'PLACE_PRIVATE', '친구가 볼 수 없는 곳입니다. 비공개 전시관에는 친구를 초대할 수 없습니다.');
+  if (!(await authorize(target, otherId, realtime.now())).ok) throw new ApiError(403, 'PLACE_PRIVATE', '친구가 볼 수 없는 곳입니다. 비공개 전시관, 또는 그 친구가 주인과 친구가 아닌 친구 공개 전시관에는 초대할 수 없습니다.');
   const gm = await galleryMap(target);
   const g = target.kind === 'gallery' ? gm.get(target.galleryId) : undefined;
   const label = target.kind === 'gallery' ? placeLabel('gallery', null, g?.title) : describePlace(target, me.id, gm).label;

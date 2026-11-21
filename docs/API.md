@@ -107,7 +107,7 @@
 - 전시관 ID 는 바뀌지 않습니다. 운영자 전시관은 `world-landscapes` 같은 이름, 사용자 전시관은 `g_` + 무작위 12자.
 - `title` 1~40자, `description` 0~300자. `interiorTheme` 은 `wood·white·classic·dark·concrete·sage·brick`, `exterior` 는 `classic·modern·cottage`, `exteriorColor` 는 지정된 파스텔 8색 중 하나.
 - 운영자 전시관은 시스템 계정 소유라 API 로 고칠 수 없습니다 (403).
-- **공개 범위** `visibility` (0.10.0, D-098): `public`(전체 공개 — 거리·탐색·검색·추천에 나옴) · `unlisted`(링크 공개 — 주소를 아는 사람은 들어옴, 목록에는 안 나옴) · `private`(비공개 — 주인만). 이전 클라이언트의 `isPublic`(true = public, false = private)도 받고, 둘 다 오면 `visibility` 가 우선입니다. 응답의 `isPublic` 은 `visibility === 'public'` 입니다.
+- **공개 범위** `visibility` (0.10.0, D-098): `public`(전체 공개 — 거리·탐색·검색·추천에 나옴) · `friends`(친구 공개, 0.17.2·D-168 — 주인과 수락된 친구만. 친구가 아니면 404, 목록에는 안 나오고 친구가 보는 `GET /users/:handle` 에만 `friendsOnly: true` 로) · `unlisted`(링크 공개 — 주소를 아는 사람은 들어옴, 목록에는 안 나옴) · `private`(비공개 — 주인만). 이전 클라이언트의 `isPublic`(true = public, false = private)도 받고, 둘 다 오면 `visibility` 가 우선입니다. 응답의 `isPublic` 은 `visibility === 'public'` 입니다.
 - `commentsEnabled`·`guestbookEnabled` (0.12.0, D-115): 작품 댓글·방명록을 받는지. 기본 true, 만들 때도 보낼 수 있습니다. 꺼도 기존 글은 지워지지 않고 방문자에게만 가려집니다 (아래 "좋아요·댓글·방명록").
 - `publishedAt`: 처음 전체 공개한 시각. 수정하거나 내렸다 다시 공개해도 바뀌지 않습니다. 한 번도 전체 공개하지 않았으면 `null`.
 
@@ -229,7 +229,7 @@
 
 ## 좋아요·댓글·방명록 (0.12.0, D-112~D-120)
 
-읽기는 로그인 없이 됩니다. 모든 요청이 전시관의 공개 범위와 작품의 공개 상태를 지납니다 — 비공개 전시관, 숨긴 작품(사용자 비공개·관리자 숨김·삭제 처리)은 주인이 아니면 404 입니다.
+읽기는 로그인 없이 됩니다. 모든 요청이 전시관의 공개 범위와 작품의 공개 상태를 지납니다 — 비공개 전시관, 친구가 아닌 사람의 친구 공개 전시관, 숨긴 작품(사용자 비공개·관리자 숨김·삭제 처리)은 주인이 아니면 404 입니다.
 
 | 메서드 · 경로 | 요청 | 응답 |
 | --- | --- | --- |

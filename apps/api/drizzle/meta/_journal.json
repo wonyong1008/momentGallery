@@ -57,6 +57,13 @@
       "when": 1795192042637,
       "tag": "0007_friends_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795219855243,
+      "tag": "0008_friends_visibility",
+      "breakpoints": true
     }
   ]
 }

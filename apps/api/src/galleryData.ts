@@ -17,7 +17,7 @@ import {
 } from '@gallery-town/shared';
 import { db } from './db/client';
 import { ownerKeyOf } from './lib/ownerKey';
-import { artworks, categories, galleries, galleryLayouts, users, type ArtworkRow, type GalleryRow, type UserRow } from './db/schema';
+import { artworks, categories, friendships, galleries, galleryLayouts, users, type ArtworkRow, type GalleryRow, type UserRow } from './db/schema';
 import { forbidden, notFound } from './lib/errors';
 import { currentFrames } from './lib/frames';
 import { resolveSlots } from './lib/slots';
@@ -160,25 +160,65 @@ async function findGallery(id: string): Promise<GalleryRow | undefined> {
 }
 
 /**
- * 볼 수 있는 전시관만 돌려준다 (D-098). 전체 공개·링크 공개는 누구나(주소를 아는 사람),
- * 비공개 전시관은 주인이 아니면 ID 를 직접 넣어도 없는 것처럼 404.
+ * 볼 수 있는 전시관만 돌려준다 (D-098, D-168). 전체 공개·링크 공개는 누구나(주소를 아는 사람), 친구 공개는 주인과 수락된 친구,
+ * 비공개 전시관은 주인만 — 볼 수 없으면 ID 를 직접 넣어도 없는 것처럼 404.
  */
 export async function requireViewableGallery(id: string, user: UserRow | null): Promise<GalleryRow> {
   const gallery = await findGallery(id);
-  if (!gallery || !canView(gallery, user)) throw galleryNotFound();
+  if (!gallery || !(await canViewGallery(gallery, user?.id ?? null))) throw galleryNotFound();
   return gallery;
 }
 
-/** 이 사람이 이 전시관(과 그 이미지)을 볼 수 있는지 */
-export const canView = (gallery: Pick<GalleryRow, 'visibility' | 'ownerId'>, user: Pick<UserRow, 'id'> | null | undefined): boolean =>
-  gallery.visibility !== 'private' || gallery.ownerId === user?.id;
+type AccessRow = Pick<GalleryRow, 'visibility' | 'ownerId'>;
+
+/**
+ * 이 사람이 이 전시관(과 그 작품·이미지·댓글·방명록·실시간 Room)을 볼 수 있는지 — **모든 경로가 이 한 곳을 쓴다** (D-098, D-168).
+ * 친구 공개는 친구 관계를 DB 에서 확인한다(요청 중은 친구가 아니다. 차단하면 관계 행이 지워지므로 친구가 아니게 된다).
+ */
+export async function canViewGallery(gallery: AccessRow, userId: string | null): Promise<boolean> {
+  if (gallery.visibility === 'public' || gallery.visibility === 'unlisted') return true;
+  if (userId === null) return false;
+  if (gallery.ownerId === userId) return true;
+  return gallery.visibility === 'friends' && (await areFriends(gallery.ownerId, userId));
+}
+
+/**
+ * 친구 관계를 이미 알 때 쓰는 같은 규칙 (여러 사람을 한꺼번에 다시 확인할 때 — 실시간 Room 의 재확인).
+ * `friendOfOwner` 는 그 사람이 주인의 수락된 친구인지
+ */
+export const canViewKnowing = (gallery: AccessRow, userId: string | null, friendOfOwner: boolean): boolean =>
+  gallery.visibility === 'public' ||
+  gallery.visibility === 'unlisted' ||
+  (userId !== null && (gallery.ownerId === userId || (gallery.visibility === 'friends' && friendOfOwner)));
+
+/** 두 회원이 수락된 친구인지 (한 쌍에 행 하나, user_low < user_high — D-147) */
+export async function areFriends(a: string, b: string): Promise<boolean> {
+  if (a === b) return false;
+  const [low, high] = a < b ? [a, b] : [b, a];
+  const [row] = await db
+    .select({ id: friendships.id })
+    .from(friendships)
+    .where(and(eq(friendships.userLow, low), eq(friendships.userHigh, high), eq(friendships.status, 'accepted')))
+    .limit(1);
+  return Boolean(row);
+}
+
+/** 그 회원의 수락된 친구 ID 들 */
+export async function acceptedFriendIds(userId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ low: friendships.userLow, high: friendships.userHigh })
+    .from(friendships)
+    .where(and(eq(friendships.status, 'accepted'), sql`(${friendships.userLow} = ${userId} or ${friendships.userHigh} = ${userId})`));
+  return new Set(rows.map((r) => (r.low === userId ? r.high : r.low)));
+}
 
 /** 고칠 수 있는 전시관만 돌려준다. 남의 전시관이면 공개는 403, 비공개는 404. */
 export async function requireOwnedGallery(id: string, user: UserRow): Promise<GalleryRow> {
   const gallery = await findGallery(id);
   if (!gallery) throw galleryNotFound();
   if (gallery.ownerId !== user.id) {
-    if (gallery.visibility === 'private') throw galleryNotFound();
+    // 볼 수 없는 전시관(비공개, 친구가 아닌 사람의 친구 공개)은 있는지도 알리지 않는다
+    if (!(await canViewGallery(gallery, user.id))) throw galleryNotFound();
     throw forbidden('다른 사람의 전시관은 수정할 수 없습니다.');
   }
   return gallery;
@@ -196,7 +236,7 @@ export async function requireOwnedArtwork(id: string, user: UserRow): Promise<{ 
     .limit(1);
   if (!row) throw artworkNotFound();
   if (row.gallery.ownerId !== user.id) {
-    if (row.gallery.visibility === 'private') throw artworkNotFound();
+    if (!(await canViewGallery(row.gallery, user.id))) throw artworkNotFound();
     throw forbidden('다른 사람의 작품은 수정할 수 없습니다.');
   }
   return row;

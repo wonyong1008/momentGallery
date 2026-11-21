@@ -402,6 +402,7 @@ a.stat:hover {
 /* 상태 배지는 글자로 상태를 말한다 (색만으로 구분하지 않는다) */
 .badge.status-owner_hidden,
 .badge.vis-unlisted,
+.badge.vis-friends,
 .badge.report-reviewing {
   color: #cfd6e0;
 }

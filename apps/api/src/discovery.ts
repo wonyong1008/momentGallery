@@ -73,6 +73,7 @@ export const toSummary = (g: GalleryDto): GallerySummaryDto => ({
   artworkCount: g.artworks.length,
   publishedAt: g.publishedAt,
   createdAt: g.createdAt,
+  ...(g.visibility === 'friends' ? { friendsOnly: true } : {}),
 });
 
 /** ID 순서대로 전시관을 불러온다 (없는 것은 빠진다) */

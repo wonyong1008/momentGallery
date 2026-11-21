@@ -132,7 +132,7 @@ describe('대시보드 수 (4)', () => {
     expect(o.galleries.curator).toBe(30);
     expect(o.galleries.member).toBe(3);
     expect(o.galleries.total).toBe(33);
-    expect(o.galleries.byVisibility).toEqual({ public: 31, unlisted: 1, private: 1 });
+    expect(o.galleries.byVisibility).toEqual({ public: 31, friends: 0, unlisted: 1, private: 1 });
     expect(o.artworks.uploaded).toBe(3);
     expect(o.artworks.total).toBe(o.artworks.curator + 3);
     expect(o.artworks.byStatus.active).toBe(o.artworks.total);

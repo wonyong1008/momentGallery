@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { artworkStatusOf } from '@gallery-town/shared';
 import { db } from '../db/client';
 import { artworks, galleries } from '../db/schema';
-import { canView } from '../galleryData';
+import { canViewGallery } from '../galleryData';
 import { notFound } from '../lib/errors';
 import { isValidStorageKey, type Storage } from '../lib/storage';
 import type { AppEnv } from '../session';
@@ -47,14 +47,15 @@ export function fileRoutes(deps: { storage: Storage }) {
     const status = artworkStatusOf(row);
     const allowed =
       isAdmin ||
-      (status === 'active' && canView(row, user)) ||
+      (status === 'active' && (await canViewGallery(row, user?.id ?? null))) ||
       // 사용자 비공개·관리자 숨김은 주인에게는 보인다 (자기 사진). 삭제 처리는 주인에게도 주지 않는다
       ((status === 'owner_hidden' || status === 'admin_hidden') && isOwner);
     if (!allowed) throw missing();
 
     // 누구나 받을 수 있는 이미지(전체 공개 전시관의 정상 공개 작품)만 공용 캐시에 둘 수 있다. 그래도 쓸 때마다 확인한다
     const everyone = status === 'active' && row.visibility === 'public';
-    const cacheControl = everyone ? 'public, no-cache' : status === 'active' && row.visibility === 'unlisted' ? 'private, no-cache' : 'private, no-store';
+    // 친구 공개는 친구를 끊으면 바로 막혀야 하므로 매번 확인하게(no-cache) 브라우저에만 둔다
+    const cacheControl = everyone ? 'public, no-cache' : status === 'active' && (row.visibility === 'unlisted' || row.visibility === 'friends') ? 'private, no-cache' : 'private, no-store';
     // 키는 무작위이고 내용이 바뀌지 않으므로 키에서 ETag 를 만든다 (파일을 읽기 전에 304 로 끝낼 수 있다)
     const etag = `"${createHash('sha256').update(key).digest('base64url').slice(0, 22)}"`;
     if (cacheControl !== 'private, no-store' && c.req.header('if-none-match') === etag) {

@@ -17,6 +17,8 @@ export const realtimeHooks = {
   blocksChanged: (_a: string, _b: string, _blocked: boolean): void => {},
   /** 운영자의 채팅 이용 제한이 걸리거나 풀렸다 (D-153). until 은 끝나는 시각(ms), 풀 때까지면 Infinity, 풀렸으면 null */
   chatRestrictionChanged: (_userId: string, _until: number | null): void => {},
+  /** 두 회원의 친구 관계가 끝났다(끊기·차단, D-168). 두 사람의 친구 공개 전시관에 들어와 있는 사람의 권한을 다시 본다 */
+  friendshipEnded: (_a: string, _b: string): void => {},
   /** 그 회원들의 친구 목록이 바뀌었다 (요청·수락·끊기). 연결된 브라우저가 목록을 다시 받게 알린다 (무엇이 바뀌었는지는 보내지 않는다) */
   friendsChanged: (_userIds: string[]): void => {},
   /** 그 회원이 이메일 인증을 마쳤다 (맺어 둔 연결에서 바로 채팅을 쓸 수 있게) */

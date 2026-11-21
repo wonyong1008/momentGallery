@@ -1,0 +1,2 @@
+ALTER TABLE "galleries" DROP CONSTRAINT "galleries_visibility_check";--> statement-breakpoint
+ALTER TABLE "galleries" ADD CONSTRAINT "galleries_visibility_check" CHECK ("galleries"."visibility" in ('public', 'friends', 'unlisted', 'private'));
