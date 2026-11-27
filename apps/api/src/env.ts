@@ -27,7 +27,7 @@ const schema = z.object({
   UPLOAD_DIR: z.preprocess(emptyToUndefined, z.string().default('apps/api/storage/uploads')),
   SMTP_HOST: optional(z.string()),
   SMTP_PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65535).default(1025)),
-  MAIL_FROM: z.preprocess(emptyToUndefined, z.string().default('Gallery Town <no-reply@gallery-town.local>')),
+  MAIL_FROM: z.preprocess(emptyToUndefined, z.string().default('아뜰 ATEL <no-reply@gallery-town.local>')),
   /**
    * 믿는 리버스 프록시의 주소·CIDR (쉼표로). 여기서 온 요청에서만 X-Forwarded-For 로 실제 클라이언트 주소를 정한다 (D-163).
    * 비워 두면(기본) 어떤 헤더도 믿지 않는다. 운영 예: Caddy 컨테이너의 고정 주소 `172.30.0.10`

@@ -18,6 +18,7 @@ import { useEnvironment, useGame } from '../store';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
 import { Benches, FlowerBeds, Lamps, OutdoorEnvironment, styleTrees, Trees, type FlowerSpot, type TreeItem } from '../three/Scenery';
+import { SceneReady } from '../three/SceneReady';
 import { TextPlane } from '../three/TextPlane';
 
 export function StreetScene({ category }: { category: Category }) {
@@ -161,6 +162,8 @@ export function StreetScene({ category }: { category: Category }) {
       <NpcCrowd stage={layout} count={NPC_BASE_COUNT.street} seed={hashString(category.id) % 1000} />
       {/* 같은 Room 에 들어와 있는 다른 실제 사용자 (D-141). NPC 와 달리 서버가 알려 준 사람이고 이름표가 있다 */}
       <RemotePlayers />
+      {/* 건물 구성(서버가 뽑아 준 것 또는 예시)이 온 뒤에 준비된 것으로 본다 (D-179) */}
+      <SceneReady sceneKey={path} ready={streetPlan(category.id) !== null} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} />
     </>
   );

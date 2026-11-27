@@ -28,6 +28,7 @@ import { galleryVisitorCount } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { RemotePlayers } from '../three/RemotePlayers';
 import { usePresenceRoom } from '../net/presence';
+import { SceneReady } from '../three/SceneReady';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { glowTexture, patternTexture, playBadgeTexture, windowViewTexture } from '../three/proceduralTextures';
 import { TextPlane } from '../three/TextPlane';
@@ -330,6 +331,7 @@ export function GalleryScene({ gallery }: { gallery: Gallery }) {
       {!view && <NpcCrowd stage={layout} count={galleryVisitorCount(gallery.artworks.length)} seed={hashString(gallery.id) % 1000} />}
       {/* 같은 전시관에 들어와 있는 다른 실제 사용자. 꾸미는 동안에는 NPC 처럼 숨긴다 (내 연결은 그대로 둔다) */}
       {!view && <RemotePlayers />}
+      <SceneReady sceneKey={path} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} indoorCeiling={H - 0.45} paused={view !== null} hideWhilePaused={view === 'free'} />
       {view && <DecorCamera view={view} room={ROOM} bounds={layout.bounds} colliders={tallColliders} />}
       {view && <FrameDragger view={view} />}

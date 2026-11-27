@@ -129,7 +129,7 @@ export function ArtworkStats({ social, onChange, writable, showComments, comment
         </span>
         {/* 영상 작품: 이 전시관에서 재생을 시작한 횟수. YouTube 의 조회수가 아니다 (D-125) */}
         {social.playCount !== undefined && (
-          <span className="stat" role="img" aria-label={`Gallery Town 에서 재생 ${social.playCount}회`} title="Gallery Town 에서 재생을 시작한 횟수 (YouTube 조회수와 다릅니다)">
+          <span className="stat" role="img" aria-label={`아뜰에서 재생 ${social.playCount}회`} title="아뜰에서 재생을 시작한 횟수 (YouTube 조회수와 다릅니다)">
             <Icon name="play" />
             <span>{shortCount(social.playCount)}</span>
           </span>

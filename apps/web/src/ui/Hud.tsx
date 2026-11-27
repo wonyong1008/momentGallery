@@ -1,3 +1,5 @@
+import { BRAND } from '../brand/brand';
+import { BrandSymbol } from './loading/BrandLogo';
 import { useEffect, useState } from 'react';
 import { copyText } from './copyText';
 import { artworkImageUrl, type GallerySummaryDto } from '@gallery-town/shared';
@@ -27,6 +29,16 @@ const MENU: { id: PanelId; label: string; icon: string; secondary?: boolean }[] 
 const MORE_ICON = 'M5 12h.01 M12 12h.01 M19 12h.01';
 const GUESTBOOK_MENU = { id: 'guestbook' as PanelId, label: '방명록', icon: 'M6 4h11a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z M6 18a2 2 0 0 1 2-2h11 M10 8h5 M10 11h5' };
 
+/** 화면 왼쪽 위의 서비스 이름: 심볼 + 아뜰 ATEL */
+function BrandName() {
+  return (
+    <strong>
+      <BrandSymbol size={15} decorative />
+      {BRAND.nameKo} <em>{BRAND.nameEn}</em>
+    </strong>
+  );
+}
+
 interface Props {
   locationLabel: string;
   gallery: Gallery | null;
@@ -49,7 +61,7 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
       <>
         <header className="hud-top">
           <div className="brand glass">
-            <strong>Gallery Town</strong>
+            <BrandName />
             <span>{locationLabel}</span>
           </div>
         </header>
@@ -63,7 +75,7 @@ export function Hud({ locationLabel, gallery, touch }: Props) {
     <>
       <header className="hud-top">
         <div className="brand glass">
-          <strong>Gallery Town</strong>
+          <BrandName />
           <span>{locationLabel}</span>
           {/* 광장·거리: 지금 같은 곳에 있는 실제 사람 수 (전시관은 아래 카드에 있다) */}
           {!gallery && <PresenceCount />}

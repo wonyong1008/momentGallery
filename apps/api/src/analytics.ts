@@ -271,7 +271,7 @@ export async function recordArtworkExpand(artwork: ArtworkTarget, ownerId: strin
  * 영상 재생 시작 (video_play, D-125): 영상 작품의 감상 패널에서 YouTube 플레이어가 실제로 재생 상태가 된 것 (사용자가 플레이어를 눌렀다).
  * 같은 방문자·같은 작품은 30분에 한 번. 패널을 연 것(artwork_expand)·작품을 본 것(artwork_view)과 따로 센다 —
  * 재생은 패널을 연 뒤에만 일어나므로 조회는 이미 세어져 있어 여기서 다시 올리지 않는다.
- * Gallery Town 안에서의 재생 시작 수일 뿐 YouTube 의 조회수와는 관계가 없다. 사진 작품에는 없다 (라우트가 400 으로 거른다).
+ * 아뜰 안에서의 재생 시작 수일 뿐 YouTube 의 조회수와는 관계가 없다. 사진 작품에는 없다 (라우트가 400 으로 거른다).
  */
 export async function recordVideoPlay(artwork: ArtworkTarget, ownerId: string, viewer: Viewer, at = new Date()): Promise<RecordResult> {
   if (viewer.staff) return skip('staff');

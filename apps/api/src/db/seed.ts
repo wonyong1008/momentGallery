@@ -32,7 +32,7 @@ import { db, pool } from './client';
 import { artworks, categories, galleries, galleryLayouts, users } from './schema';
 
 export const OPERATOR_USER_ID = '00000000-0000-4000-8000-000000000001';
-export const OPERATOR_NAME = 'Gallery Town 운영팀';
+export const OPERATOR_NAME = '아뜰 운영팀';
 export const SEED_GALLERIES_PATH = path.join(REPO_ROOT, 'apps/web/src/data/seed/galleries.json');
 
 /** 운영자 전시관의 목록 순서를 JSON 순서와 같게 하려고 created_at 을 1분 간격으로 고정한다. */

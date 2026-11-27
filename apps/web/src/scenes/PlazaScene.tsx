@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { getGallery, loadGalleriesFromApi, plazaGallery } from '../data/galleries';
+import { getGallery, loadGalleriesFromApi, plazaGallery, plazaSettled } from '../data/galleries';
 import { enterGallery, goTo, spawnFor } from '../game/nav';
 import { useEnvironment, useGame } from '../store';
 import { buildPlazaLayout, FOUNTAIN_RADIUS, PLAZA_RADIUS } from '../game/layouts/plazaLayout';
@@ -14,6 +14,7 @@ import { NPC_BASE_COUNT } from '../game/npc/population';
 import { NpcCrowd } from '../three/NpcCrowd';
 import { RemotePlayers } from '../three/RemotePlayers';
 import { usePresenceRoom } from '../net/presence';
+import { SceneReady } from '../three/SceneReady';
 import { Player, walkToClick, type Interactable } from '../three/Player';
 import { patternTexture } from '../three/proceduralTextures';
 import { Benches, FlowerBeds, Lamps, OutdoorEnvironment, Planters, styleTrees, Trees, type FlowerSpot, type TreeItem } from '../three/Scenery';
@@ -43,6 +44,9 @@ export function PlazaScene() {
   // 건물 자리는 고정이고, 그 자리에 서는 대표 전시관은 서버가 정한다 (주제마다 지금 거리 배정의 첫 부지).
   // 대표 전시관이나 건물 양식이 바뀔 때만 배치(충돌체·NPC 자리)를 다시 만들고, 제목·대표 이미지는 받은 최신 것을 쓴다.
   const dataVersion = useGame((s) => s.dataVersion);
+  // 대표 전시관이 정해진 뒤에야(서버의 답 또는 예시) 광장이 준비된 것이다 — 첫 로딩이 이것을 기다린다 (D-179)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const settled = useMemo(() => plazaSettled(), [dataVersion]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const plazaKey = useMemo(() => CATEGORIES.map((c) => `${plazaGallery(c.id)?.id}:${plazaGallery(c.id)?.exterior}`).join('|'), [dataVersion]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -170,8 +174,8 @@ export function PlazaScene() {
           spec={INFO_SIGN}
           doubleSided
           text={{
-            lines: ['Gallery Town', '갤러리타운에 오신 걸 환영합니다!', '전시 골목을 거닐며', '새로운 작품을 발견해 보세요.'],
-            color: '#2f6f8f',
+            lines: ['아뜰 ATEL', '아뜰에 오신 걸 환영합니다!', '전시 골목을 거닐며', '새로운 작품을 발견해 보세요.'],
+            color: '#49335e',
             subColor: '#4a4a4a',
             bg: '#fffdf6',
             radius: 14,
@@ -203,6 +207,7 @@ export function PlazaScene() {
       <NpcCrowd stage={base} count={NPC_BASE_COUNT.plaza} seed={11} />
       {/* 같은 Room 에 들어와 있는 다른 실제 사용자 (D-141). NPC 와 달리 서버가 알려 준 사람이고 이름표가 있다 */}
       <RemotePlayers />
+      <SceneReady sceneKey="plaza" ready={settled} />
       <Player spawn={spawn} colliders={layout.colliders} bounds={layout.bounds} interactables={interactables} />
     </>
   );

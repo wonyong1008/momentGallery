@@ -1,5 +1,5 @@
 #!/bin/bash
-# Gallery Town 운영 백업: DB(pg_dump 사용자 정의 형식) + 업로드 사진(tar.gz). deploy/README.md 의 "백업과 복원".
+# 아뜰 운영 백업: DB(pg_dump 사용자 정의 형식) + 업로드 사진(tar.gz). deploy/README.md 의 "백업과 복원".
 #   deploy/backup.sh                     # deploy/backups/<시각>/ 에 db.dump, uploads.tgz, SHA256SUMS
 # 다른 compose 파일·env 로 쓰려면: GT_COMPOSE="docker compose -f ... --env-file ..." deploy/backup.sh
 # 서비스를 멈추지 않고 뜬다 (pg_dump 는 한 시점의 일관된 사본). 업로드는 그 사이 새로 올라온 파일이 빠질 수 있다 — DB 보다 먼저 받아

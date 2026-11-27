@@ -6,13 +6,14 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#9fd3f5" />
-    <meta name="description" content="누구나 자신만의 3D 전시관을 만들고 캐릭터로 탐험하는 소셜 전시관" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>Gallery Town</title>
+    <!-- 제목·설명·공유 미리보기·아이콘, 브랜드 색(CSS 변수), 첫 화면의 모양은 src/brand/brand.ts 에서 만들어 넣는다 (vite.config.ts 의 atelBrand) -->
+    <!--atel:head-->
+    <title>아뜰 ATEL</title>
+    <!--atel:style-->
   </head>
   <body>
     <div id="root"></div>
+    <!--atel:splash-->
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

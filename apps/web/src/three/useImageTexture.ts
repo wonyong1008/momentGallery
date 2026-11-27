@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { artworkImageUrl, hasImageVariants, VIDEO_THUMB_MIN_WIDTH, youtubeThumbUrl } from '@gallery-town/shared';
+import { beginAssetLoad } from '../game/assetLoads';
 import { playerPosition } from '../game/playerState';
 
 const loader = new THREE.TextureLoader();
@@ -39,9 +40,12 @@ export function useImageTexture(url: string | null, maxSize = MAX_TEXTURE_SIZE, 
     if (!url || unusable.has(url)) return;
     let cancelled = false;
     let loaded: THREE.Texture | null = null;
+    // 받는 중인 그림 수 (로딩 화면이 "그림이 다 왔는지"를 여기서 안다)
+    const settle = beginAssetLoad();
     loader.load(
       url,
       (tex) => {
+        settle();
         if (cancelled) {
           tex.dispose();
           return;
@@ -64,6 +68,7 @@ export function useImageTexture(url: string | null, maxSize = MAX_TEXTURE_SIZE, 
       },
       undefined,
       () => {
+        settle();
         if (minWidth > 0) unusable.add(url);
         if (!cancelled) setState(null);
       },

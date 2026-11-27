@@ -1,4 +1,4 @@
-# Gallery Town 운영 이미지 (0.17.1, deploy/README.md). 빌드 맥락은 저장소 루트:
+# 아뜰 운영 이미지 (0.17.1, deploy/README.md). 빌드 맥락은 저장소 루트:
 #   docker compose -f deploy/docker-compose.prod.yml build
 #
 # - api: Hono API + 실시간 WebSocket 을 한 프로세스로 (D-129, D-165). TypeScript 를 tsx 로 바로 실행한다(로컬과 같은 코드 경로).
@@ -13,6 +13,9 @@ RUN npm ci --no-audit --no-fund
 
 FROM deps AS build-web
 COPY . .
+# 공유 미리보기 태그의 사이트 주소 (도메인이 정해지면 --build-arg PUBLIC_ORIGIN=https://… 로 준다. 없으면 주소가 필요한 태그를 뺀다)
+ARG PUBLIC_ORIGIN=
+ENV PUBLIC_ORIGIN=$PUBLIC_ORIGIN
 RUN npm run build
 
 FROM deps AS api

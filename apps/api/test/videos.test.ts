@@ -385,7 +385,7 @@ describe('조회·재생 통계 (16, 17)', () => {
     expect(await rawCount('video_play')).toBe(2);
     expect(await rawCount('artwork_expand')).toBe(1);
     expect(await rawCount('artwork_view')).toBe(1);
-    // 작품 상세에 보이는 Gallery Town 내부 수
+    // 작품 상세에 보이는 아뜰 내부 수
     expect(await social(guest, video.id)).toMatchObject({ viewCount: 1, playCount: 2 });
   });
 

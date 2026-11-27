@@ -82,7 +82,7 @@ export async function artworkSocial(target: ArtworkTarget, user: UserRow | null)
     liked: Boolean(r.liked),
     commentCount: showComments ? r.comments : 0,
     viewCount: r.views,
-    // 재생 시작 수는 영상 작품에만 (Gallery Town 안에서 센 수, D-125)
+    // 재생 시작 수는 영상 작품에만 (아뜰 안에서 센 수, D-125)
     ...(target.artwork.kind === 'youtube' ? { playCount: r.plays } : {}),
     commentsEnabled: target.gallery.commentsEnabled,
   };

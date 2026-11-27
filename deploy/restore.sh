@@ -1,5 +1,5 @@
 #!/bin/bash
-# Gallery Town 복원: backup.sh 가 만든 폴더를 **빈** 운영 구성에 되살린다. deploy/README.md 의 "백업과 복원".
+# 아뜰 복원: backup.sh 가 만든 폴더를 **빈** 운영 구성에 되살린다. deploy/README.md 의 "백업과 복원".
 #   deploy/restore.sh deploy/backups/<시각>
 # 지금 DB 의 내용을 지우고 덮어쓴다 — 실수로 운영 DB 에 돌리지 않도록 확인 문구를 묻는다 (RESTORE_CONFIRM=yes 로 건너뜀).
 set -euo pipefail

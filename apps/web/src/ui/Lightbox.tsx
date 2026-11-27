@@ -97,7 +97,7 @@ export function Lightbox() {
               {social && social.artworkId === artwork.id && (
                 <ArtworkStats social={social} onChange={setSocial} writable={status === 'active'} showComments={showComments} commentsOpen={paneOpen} onToggleComments={() => setCommentsOpen((v) => !v)} />
               )}
-              {video && social && social.artworkId === artwork.id && <p className="video-metrics-note">좋아요·댓글·조회·재생 수는 Gallery Town 안에서 센 것입니다. YouTube 의 수와는 별개입니다.</p>}
+              {video && social && social.artworkId === artwork.id && <p className="video-metrics-note">좋아요·댓글·조회·재생 수는 아뜰 안에서 센 것입니다. YouTube 의 수와는 별개입니다.</p>}
               {mine && status !== 'active' && <ModerationNotice status={status} reason={artwork.moderationReason ?? null} />}
               <small>
                 {gallery.isOperator ? '큐레이터 전시 · ' : ''}

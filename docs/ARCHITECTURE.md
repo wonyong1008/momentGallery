@@ -179,6 +179,8 @@ user_restrictions                 운영자의 이용 제한 (chat) — 풀면 l
 src/
   main.tsx, App.tsx    진입점. 경로 → 장면, Canvas, HUD, 시작 시 세션·전시관 로딩
   store.ts             UI·설정 상태(zustand): 안내, 확대 보기, 패널, 캐릭터 외형, 품질, dataVersion, 꾸미기 모드(decor)
+  loadingState.ts      로딩·장면 전환 상태(zustand) — 규칙은 game/loading.ts, 화면은 ui/loading/* (D-179, docs/BRAND_LOADING.md)
+  brand/brand.ts       아뜰(ATEL) 이름·문구·색 토큰·로고 SVG·첫 화면 마크업의 단일 출처 (D-178)
   api/                 client(fetch 래퍼) · auth(로그인 상태)
   data/                types · categories · galleries(전시관 캐시) · seed/galleries.json
   game/                collision · input · controls · nav · galleryExit · quality · playerState · rng · decorate(꾸미기 임시 상태·액자 옮기기·위에서 보기 카메라 계산)

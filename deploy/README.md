@@ -76,6 +76,10 @@ docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod exe
 
 `run` 은 API 가 떠 있지 않을 때만 쓴다(고정 IP 때문에 두 번째 컨테이너가 뜨지 않음). 떠 있으면 `exec api ...`.
 
+## 사이트 주소 (공유 미리보기)
+
+도메인은 코드에 적혀 있지 않다(D-178). 공유 미리보기(Open Graph)의 주소를 절대 주소로 넣으려면 웹 이미지를 만들 때 준다: `docker compose -f deploy/docker-compose.prod.yml build --build-arg PUBLIC_ORIGIN=https://<도메인> web`. 주지 않으면 `og:url` 이 빠지고 그림 주소가 상대 경로로 들어간다(일부 서비스는 미리보기 그림을 못 읽는다).
+
 ## 업데이트
 
 ```bash

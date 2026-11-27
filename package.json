@@ -1,8 +1,8 @@
 {
   "name": "gallery-town",
   "private": true,
-  "version": "0.17.6",
-  "description": "Gallery Town — 브라우저 기반 3D 소셜 전시관 플랫폼 MVP",
+  "version": "0.18.0",
+  "description": "아뜰(ATEL) — 브라우저 기반 3D 소셜 전시관 플랫폼 MVP",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -28,6 +28,7 @@
     "admin:grant": "npm run admin:grant -w @gallery-town/api --",
     "admin:revoke": "npm run admin:revoke -w @gallery-town/api --",
     "analytics:prune": "npm run analytics:prune -w @gallery-town/api",
-    "rt:bots": "npm run rt:bots -w @gallery-town/api --"
+    "rt:bots": "npm run rt:bots -w @gallery-town/api --",
+    "brand:assets": "tsx scripts/brand-assets.mts"
   }
 }

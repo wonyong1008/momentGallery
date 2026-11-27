@@ -116,7 +116,7 @@ export interface AdminTrendPoint {
   impressions: number;
   artworkViews: number;
   artworkExpands: number;
-  /** 영상 작품의 재생 시작 수 (Gallery Town 안에서 센 것. YouTube 의 조회수가 아니다) */
+  /** 영상 작품의 재생 시작 수 (아뜰 안에서 센 것. YouTube 의 조회수가 아니다) */
   videoPlays: number;
   searches: number;
   /** 그날 이벤트를 하나 이상 남긴 방문자 수 (회원+비회원, 날마다 바뀌는 익명 식별값으로 센다) */

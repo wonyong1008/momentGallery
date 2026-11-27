@@ -397,7 +397,7 @@ export function Planters({ items }: { items: readonly InstanceItem[] }) {
 }
 
 // ── 가로등 ───────────────────────────────────────────
-/** 검은 주철 가로등. banner 를 켜면 기둥에 Gallery Town 깃발을 건다. */
+/** 검은 주철 가로등. banner 를 켜면 기둥에 아뜰 깃발을 건다. */
 export function Lamps({ items, banner }: { items: readonly InstanceItem[]; banner?: boolean }) {
   const { lampGlow } = useEnvironment().time;
   const geo = useMemo(() => {

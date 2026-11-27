@@ -12,7 +12,7 @@ import type { CategoryId, ExteriorStyle, Gallery, InteriorTheme } from './types'
 const OPERATOR_KEY = 'operator';
 const SEED_TIME = '2026-11-18T00:00:00.000Z';
 
-export const OPERATOR_NAME = 'Gallery Town 운영팀';
+export const OPERATOR_NAME = '아뜰 운영팀';
 
 /** 번들에 들어 있는 운영자 전시관. 서버(DB 시드)와 같은 규칙으로 푼다 (packages/shared 의 seed.ts) */
 const SEED_GALLERIES: Gallery[] = (seed as SeedGallery[]).map((g) => {
@@ -100,6 +100,24 @@ export function upsertGalleries(list: readonly Gallery[]): void {
  * `reselect: false` 로 지금 고른 것을 그대로 둔다 (지금 것이 없는 주제만 채운다).
  */
 export async function loadGalleriesFromApi(opts: { reselect?: boolean } = {}): Promise<boolean> {
+  try {
+    return await loadPlaza(opts);
+  } finally {
+    // 받았든 못 받았든 광장에 세울 것이 정해졌다 (못 받았으면 번들 예시) — 첫 로딩이 이것을 기다린다
+    if (!plazaDecided) {
+      plazaDecided = true;
+      changed();
+    }
+  }
+}
+
+let plazaDecided = false;
+/** 광장의 대표 전시관이 정해졌는지: 서버의 답을 받았거나, 서버에 닿지 않아 예시로 가기로 했다 */
+export function plazaSettled(): boolean {
+  return plazaDecided;
+}
+
+async function loadPlaza(opts: { reselect?: boolean }): Promise<boolean> {
   try {
     const list = await api.plaza();
     const picked = Object.fromEntries(list.map((g) => [g.category, g.id]));

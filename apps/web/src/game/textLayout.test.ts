@@ -21,7 +21,7 @@ describe('layoutText', () => {
   });
 
   it('긴 줄은 자르지 않고 판 폭에 맞게 줄인다 (광장 안내판의 마지막 줄)', () => {
-    const lines = ['Gallery Town', '아치를 지나면 주제별 전시 거리', '건물 문 앞에서 E 키로 입장', '걸어 다니는 관람객은 NPC 입니다'];
+    const lines = ['아뜰', '아치를 지나면 주제별 전시 거리', '건물 문 앞에서 E 키로 입장', '걸어 다니는 관람객은 NPC 입니다'];
     // 고치기 전 안내판의 크기: 이 폭에서는 마지막 줄이 넘쳐 말줄임표로 잘렸다.
     const out = layoutText({ lines, width: 384, height: 205, fontSize: 58, subScale: 0.48 }, measure);
     expect(out.truncated).toBe(false);

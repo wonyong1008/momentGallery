@@ -12,6 +12,7 @@ import { draftOf, isDirty, layoutRequestOf, moveFrameToWall, resizeFrame, setDec
 import { input } from '../game/input';
 import { FRAME_SIZE_NAMES, WALL_DIRECTIONS, WALL_NAMES } from '../game/layouts/galleryLayout';
 import { FLOOR_STYLE_SETTINGS, FRAME_STYLE_SETTINGS, GALLERY_THEMES } from '../scenes/galleryThemes';
+import { cancelLoading } from '../loadingState';
 import { useGame, type DecorState } from '../store';
 import { FURNITURE_TABS, FurnitureTab } from './FurniturePanel';
 import { FURNITURE_SPECS, type FurnitureGroup } from '@gallery-town/shared';
@@ -311,8 +312,8 @@ export function DecoratePanel({ gallery }: { gallery: Gallery }) {
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
   const blocked = blocker.state === 'blocked';
   useEffect(() => {
-    // 이동하려고 화면을 어둡게 하던 중이었으면 다시 밝힌다.
-    if (blocked) useGame.getState().setFading(false);
+    // 이동하려고 로딩 화면을 띄우던 중이었으면 내린다 (이동이 붙잡혔다).
+    if (blocked) cancelLoading();
   }, [blocked]);
   // 저장을 기다린 뒤에 부르는 함수들이 그때의 상태를 보도록 최신 값을 따로 들고 있는다.
   const latestBlocker = useRef(blocker);

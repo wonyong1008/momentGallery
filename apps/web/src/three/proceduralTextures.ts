@@ -1,6 +1,7 @@
 // 코드로 그려 만드는 재질 텍스처. 외부 이미지 파일 없이 바닥·벽·지붕에 질감을 준다.
 // 무늬는 흰색~회색으로만 그리고 실제 색은 재질의 color 로 입히므로, 하나의 무늬를 여러 색에 재사용한다.
 import * as THREE from 'three';
+import { beginAssetLoad } from '../game/assetLoads';
 import { makeRng } from '../game/rng';
 
 export type PatternKind = 'speckle' | 'grass' | 'tiles' | 'cobble' | 'planks' | 'shingles' | 'fabric' | 'plaster' | 'brick' | 'concrete' | 'stripes' | 'carpet';
@@ -214,7 +215,7 @@ function draw(kind: PatternKind): HTMLCanvasElement {
 
 let banner: THREE.Texture | null = null;
 
-/** 가로등에 거는 깃발: 보라색 바탕에 집 모양 표식과 Gallery Town 글자 (직접 그린 것) */
+/** 가로등에 거는 깃발: 보라색 바탕에 집 모양 표식과 아뜰·ATEL 글자 (직접 그린 것) */
 export function bannerTexture(): THREE.Texture {
   if (banner) return banner;
   const w = 192;
@@ -224,8 +225,9 @@ export function bannerTexture(): THREE.Texture {
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#9a78e0');
-  g.addColorStop(1, '#7d5fcf');
+  // 아뜰의 브랜드 보라 (brand/brand.ts 의 secondary → primary)
+  g.addColorStop(0, '#8370a7');
+  g.addColorStop(1, '#5b4275');
   ctx.fillStyle = g;
   // 아래가 제비꼬리처럼 갈라진 깃발
   ctx.beginPath();
@@ -254,10 +256,12 @@ export function bannerTexture(): THREE.Texture {
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(86, 146, 20, 34);
-  ctx.font = '600 44px "Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif';
+  ctx.font = '700 58px "Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('Gallery', w / 2, 252);
-  ctx.fillText('Town', w / 2, 304);
+  ctx.fillText('아뜰', w / 2, 262);
+  ctx.font = '600 30px "Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif';
+  // 자간을 넓힌 영문 이름 (canvas 의 letterSpacing 은 일부 브라우저에 없어 글자 사이에 공백을 둔다)
+  ctx.fillText('A T E L', w / 2, 308);
   banner = new THREE.CanvasTexture(canvas);
   banner.colorSpace = THREE.SRGBColorSpace;
   banner.anisotropy = 4;
@@ -460,7 +464,10 @@ function loadPhoto(name: PhotoTextureName, onLoad: (img: HTMLImageElement) => vo
     photoSources.set(name, created);
     entry = created;
     const img = new Image();
+    const settle = beginAssetLoad();
+    img.onerror = settle;
     img.onload = () => {
+      settle();
       created.image = img;
       created.waiting.splice(0).forEach((fn) => fn(img));
     };

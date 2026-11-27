@@ -473,6 +473,7 @@
 | 그림 텍스처 (Gallery Town 깃발, 줄무늬 차양, 분수 물막, 전시관 창밖 풍경) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
 | 무늬 텍스처 (돌바닥, 타일, 잔디, 마루, 기와, 회벽, 벽돌, 콘크리트, 카펫) | 캔버스에 코드로 그림 | `apps/web/src/three/proceduralTextures.ts` |
 | 간판·명패 글자 | 캔버스 + 시스템 글꼴 (폰트 파일 없음) | `apps/web/src/three/textTexture.ts` |
+| 아뜰(ATEL) 로고 — 심볼·글자(아뜰, ATEL)·favicon·홈 화면 아이콘·공유 미리보기 그림 (0.18.0) | 사용자가 준 로고 시안을 보고 코드로 직접 그린 SVG. 글자도 글꼴 없이 선으로 그림. 외부 글꼴·이미지를 쓰지 않음 | `apps/web/src/brand/brand.ts` → `apps/web/public/brand/*`, `favicon.svg` (`npm run brand:assets`) |
 | 아이콘, 파비콘 | 직접 그린 SVG | `apps/web/src/ui/Hud.tsx`, `apps/web/public/favicon.svg` |
 
 ## 참고 자료 (제품에 포함되지 않음)

@@ -980,7 +980,7 @@ function VideoForm({
         <input maxLength={LIMITS.artworkDescriptionMax} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
       <p className="panel-note">
-        다른 사이트에서 재생이 허용된 공개 영상만 걸 수 있습니다. 영상 파일은 Gallery Town 에 저장되지 않고 YouTube 의 플레이어로 재생됩니다. 영상을 걸어도 그 영상의 권리가 생기지는 않습니다 — 남의 영상은 원본 채널의
+        다른 사이트에서 재생이 허용된 공개 영상만 걸 수 있습니다. 영상 파일은 아뜰에 저장되지 않고 YouTube 의 플레이어로 재생됩니다. 영상을 걸어도 그 영상의 권리가 생기지는 않습니다 — 남의 영상은 원본 채널의
         것으로 표시됩니다.
       </p>
       <button type="submit" className="primary" disabled={busy || !videoId || blocked}>

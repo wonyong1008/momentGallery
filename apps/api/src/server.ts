@@ -26,7 +26,7 @@ const storage = createLocalStorage(env.uploadDir);
 const app = createApp({ storage, mailer: createMailer(), videos: createYouTubeLookup() });
 
 const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {
-  console.log(`Gallery Town API — http://${info.address}:${info.port}  (${env.NODE_ENV}, 메일: ${env.SMTP_HOST ? `SMTP ${env.SMTP_HOST}:${env.SMTP_PORT}` : '콘솔 출력'})`);
+  console.log(`아뜰(ATEL) API — http://${info.address}:${info.port}  (${env.NODE_ENV}, 메일: ${env.SMTP_HOST ? `SMTP ${env.SMTP_HOST}:${env.SMTP_PORT}` : '콘솔 출력'})`);
 });
 
 // 실시간 Room: 같은 HTTP 서버가 /api/realtime 의 WebSocket 연결을 받는다 (D-129). 서버 한 대의 메모리에 둔다

@@ -44,7 +44,7 @@ async function put(ownerId: string, o: { category?: string; visibility?: 'public
 async function operator() {
   await db
     .insert(users)
-    .values({ id: OPERATOR, email: 'operator@gallery-town.invalid', nickname: 'Gallery Town 운영팀', avatar: { bodyType: 'male', hairStyle: 'short', hairColor: '#63402c', topColor: '#f2b134', pantsColor: '#2f3a5f', shoesColor: '#3a86c8' }, role: 'operator' })
+    .values({ id: OPERATOR, email: 'operator@gallery-town.invalid', nickname: '아뜰 운영팀', avatar: { bodyType: 'male', hairStyle: 'short', hairColor: '#63402c', topColor: '#f2b134', pantsColor: '#2f3a5f', shoesColor: '#3a86c8' }, role: 'operator' })
     .onConflictDoNothing();
   return OPERATOR;
 }

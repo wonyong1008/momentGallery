@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { App } from './App';
+import { dismissSplash } from './ui/loading/splash';
 import './styles.css';
 
 function hasWebGL(): boolean {
@@ -29,8 +30,9 @@ if (hasWebGL()) {
     </StrictMode>,
   );
 } else {
+  dismissSplash();
   root.render(
-    <div className="not-found">
+    <div className="load-error">
       <h1>3D 화면을 표시할 수 없습니다</h1>
       <p>이 브라우저 또는 기기에서 WebGL 을 사용할 수 없습니다. 최신 브라우저에서 하드웨어 가속을 켜고 다시 시도해 주세요.</p>
     </div>,

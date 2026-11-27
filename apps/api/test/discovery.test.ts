@@ -39,7 +39,7 @@ async function curatorGalleries(category: string, count: number) {
   const opId = '00000000-0000-4000-8000-000000000001';
   await db
     .insert(users)
-    .values({ id: opId, email: 'operator@gallery-town.invalid', nickname: 'Gallery Town 운영팀', avatar: { bodyType: 'male', hairStyle: 'short', hairColor: '#63402c', topColor: '#f2b134', pantsColor: '#2f3a5f', shoesColor: '#3a86c8' }, role: 'operator' })
+    .values({ id: opId, email: 'operator@gallery-town.invalid', nickname: '아뜰 운영팀', avatar: { bodyType: 'male', hairStyle: 'short', hairColor: '#63402c', topColor: '#f2b134', pantsColor: '#2f3a5f', shoesColor: '#3a86c8' }, role: 'operator' })
     .onConflictDoNothing();
   const [cat] = await db.select().from(categories).where(eq(categories.slug, category));
   const ids: string[] = [];

@@ -142,8 +142,6 @@ interface GameState {
   /** 공개 프로필 패널에 보여 줄 사용자의 공개 ID (D-103) */
   profileHandle: string | null;
   openProfile: (handle: string) => void;
-  fading: boolean;
-  setFading: (f: boolean) => void;
   /** 내 캐릭터 외형. 비회원은 이 브라우저에, 회원은 계정에도 저장된다. */
   avatar: AvatarCustomization;
   setAvatar: (a: AvatarCustomization) => void;
@@ -273,8 +271,6 @@ export const useGame = create<GameState>((set) => ({
   setPanel: (panel) => set({ panel }),
   profileHandle: null,
   openProfile: (handle) => set({ panel: 'profile', profileHandle: handle }),
-  fading: false,
-  setFading: (fading) => set({ fading }),
   avatar: loadAvatar(),
   setAvatar: (value) => {
     const avatar = normalizeAvatar(value);

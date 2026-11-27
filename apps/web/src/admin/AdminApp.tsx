@@ -1,5 +1,7 @@
 // 관리자 화면 (/admin). 3D 캔버스 없이 따로 그린다. 관리자인지는 서버가 모든 요청에서 다시 확인하고(401·403),
 // 이 화면은 그 결과를 보여 줄 뿐이다 (D-105). 자동으로 다시 불러오지 않는다 — "새로 고침" 을 눌러야 받는다.
+import { BRAND } from '../brand/brand';
+import { dismissSplash } from '../ui/loading/splash';
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -63,7 +65,9 @@ export function AdminApp() {
   const section = location.pathname.replace(/^\/admin\/?/, '').split('/')[0] ?? '';
 
   useEffect(() => {
-    document.title = '관리자 · Gallery Town';
+    // 관리 화면에는 3D 장면의 첫 로딩이 없다: index.html 의 첫 화면을 바로 치운다
+    dismissSplash();
+    document.title = `관리자 · ${BRAND.nameKo}`;
     void loadSession();
   }, []);
 
@@ -88,7 +92,7 @@ export function AdminApp() {
     <div className="admin-shell">
       <header className="admin-top">
         <Link to="/admin" className="admin-brand">
-          Gallery Town <span>관리자</span>
+          {BRAND.nameKo} <span>관리자</span>
         </Link>
         <nav className="admin-nav" aria-label="관리 메뉴">
           {SECTIONS.map((s) => (
@@ -442,7 +446,7 @@ function Dashboard() {
               <li>전시관 방문 = 다른 사람이 전시관에 들어온 것. 같은 방문자는 {ANALYTICS_RULES.enterDedupeMinutes}분에 한 번(새로 고침·들락날락 포함). 주인·관리자·NPC·시드는 세지 않습니다.</li>
               <li>작품 유효 조회 = 작품 앞 감상 거리에서 정면으로 {ANALYTICS_RULES.viewDwellSeconds}초 이상 보거나 상세 확대를 연 것. 같은 방문자·같은 작품은 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번. 화면에 잠깐 비친 것은 세지 않습니다.</li>
               <li>상세 확대 = 확대 보기를 연 횟수(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). 조회와 따로 셉니다. 영상 작품에서는 감상 패널(플레이어)을 연 횟수입니다.</li>
-              <li>영상 재생 시작 = 영상 작품의 감상 패널에서 방문자가 플레이어의 재생을 실제로 시작한 것(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). Gallery Town 안에서 센 수이며 YouTube 의 조회수와는 관계가 없습니다.</li>
+              <li>영상 재생 시작 = 영상 작품의 감상 패널에서 방문자가 플레이어의 재생을 실제로 시작한 것(같은 방문자·같은 작품 {ANALYTICS_RULES.artworkDedupeMinutes}분에 한 번). 아뜰 안에서 센 수이며 YouTube 의 조회수와는 관계가 없습니다.</li>
               <li>거리 노출 = 전시 거리에 들어가 그 건물을 본 것(같은 방문자에게 6시간에 한 번). 검색 = 탐색 패널의 제목 검색 첫 쪽.</li>
               <li>
                 추천 유형별 노출 = 거리 노출 가운데 서버가 그 방문에서 고른 유형(인기·새로 공개·새롭게 발견·큐레이터·친구)으로 센 것. 같은 전시관이 6시간 안에 다른 유형으로 다시 서면 처음 센

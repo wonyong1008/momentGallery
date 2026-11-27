@@ -1,4 +1,4 @@
-# PRD — Gallery Town
+# PRD — 아뜰 (ATEL, 이전 이름 Gallery Town)
 
 최종 수정: 2026-11-19
 

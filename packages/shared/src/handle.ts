@@ -21,6 +21,8 @@ export const RESERVED_HANDLES: readonly string[] = [
   'curator',
   'npc',
   'gallerytown',
+  'atel',
+  'ateul',
   'gallery_town',
   'gallery',
   'galleries',

@@ -1,4 +1,5 @@
 // 키보드·마우스·터치 입력을 input 전역 상태에 연결한다.
+import { loadingBusy, useLoading } from '../loadingState';
 import { useEffect, type RefObject } from 'react';
 import { useGame } from '../store';
 import { input, rotateCamera, zoomCamera } from './input';
@@ -82,10 +83,18 @@ export function useKeyboard(): void {
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
     window.addEventListener('blur', clear);
-    // 확대 보기나 패널이 열려 있으면 캐릭터가 움직이지 않게 한다.
-    const unsubscribe = useGame.subscribe((s) => {
-      input.locked = Boolean(s.lightbox || s.panel);
-    });
+    // 확대 보기나 패널이 열려 있으면, 그리고 로딩 화면이 덮고 있는 동안에는 캐릭터가 움직이지 않게 한다.
+    const sync = () => {
+      const s = useGame.getState();
+      input.locked = Boolean(s.lightbox || s.panel) || loadingBusy();
+    };
+    const unsubscribeGame = useGame.subscribe(sync);
+    const unsubscribeLoading = useLoading.subscribe(sync);
+    const unsubscribe = () => {
+      unsubscribeGame();
+      unsubscribeLoading();
+    };
+    sync();
     return () => {
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);

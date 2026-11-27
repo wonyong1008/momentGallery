@@ -53,8 +53,8 @@ function sendVerificationMail(mailer: Mailer, email: string, token: string, orig
   void mailer
     .send({
       to: email,
-      subject: '[Gallery Town] 이메일 주소를 확인해 주세요',
-      text: `Gallery Town 에 가입해 주셔서 감사합니다. 아래 링크를 눌러 이메일 주소를 확인해 주세요. 링크는 24시간 동안 한 번만 쓸 수 있습니다.\n\n${link}\n\n가입하신 적이 없다면 이 메일은 무시하셔도 됩니다.`,
+      subject: '[아뜰] 이메일 주소를 확인해 주세요',
+      text: `아뜰에 가입해 주셔서 감사합니다. 아래 링크를 눌러 이메일 주소를 확인해 주세요. 링크는 24시간 동안 한 번만 쓸 수 있습니다.\n\n${link}\n\n가입하신 적이 없다면 이 메일은 무시하셔도 됩니다.`,
     })
     .catch((err: unknown) => console.error('[mailer] 이메일 인증 메일 발송 실패:', err));
 }
@@ -197,7 +197,7 @@ export function authRoutes(deps: { mailer: Mailer }) {
       void deps.mailer
         .send({
           to: email,
-          subject: '[Gallery Town] 비밀번호 재설정 안내',
+          subject: '[아뜰] 비밀번호 재설정 안내',
           text: `아래 링크에서 새 비밀번호를 설정해 주세요. 링크는 30분 동안만 쓸 수 있습니다.\n\n${link}\n\n요청하신 적이 없다면 이 메일은 무시하셔도 됩니다.`,
         })
         .catch((err: unknown) => console.error('[mailer] 비밀번호 재설정 메일 발송 실패:', err));
